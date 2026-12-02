@@ -17,7 +17,16 @@ docker compose up -d --build
 docker compose ps
 ```
 
-開啟 [http://localhost:18080](http://localhost:18080)。初始帳號為 `admin`、`engineer`、`viewer`；密碼分別查看 `.env` 的 `INITIAL_ADMIN_PASSWORD`、`INITIAL_ENGINEER_PASSWORD`、`INITIAL_VIEWER_PASSWORD`。完整驗收步驟見 [DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md)。
+開啟 [http://localhost:18080](http://localhost:18080)。本機登入帳號如下：
+
+| 系統/角色 | 登入網址 | 帳號 | 密碼查閱位置 |
+|---|---|---|---|
+| 平台管理者 | [http://localhost:18080](http://localhost:18080) | `admin` | 專案根目錄 `.env` 的 `INITIAL_ADMIN_PASSWORD` |
+| 平台工程師 | [http://localhost:18080](http://localhost:18080) | `engineer` | 專案根目錄 `.env` 的 `INITIAL_ENGINEER_PASSWORD` |
+| 平台檢視者 | [http://localhost:18080](http://localhost:18080) | `viewer` | 專案根目錄 `.env` 的 `INITIAL_VIEWER_PASSWORD` |
+| FUXA HMI（僅啟用本機 override） | [http://127.0.0.1:1881](http://127.0.0.1:1881) | `admin` | 專案根目錄 `.env` 的 `FUXA_ADMIN_PASSWORD` |
+
+實際密碼由本機 `.env` 保存；此 README 只列出對應變數名稱，不存放密碼值，避免憑證被提交或推送到 GitHub。完整驗收步驟與 FUXA 本機啟用方式見 [DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md)。
 
 聊天模型由 [application.yaml](backend/src/main/resources/application.yaml) 的 `smartlineops.llm.model` 設定；修改後執行 `docker compose up -d --build backend` 套用。Gemini API key 僅從 `.env` 的 `GEMINI_API_KEY` 注入。暫停服務使用 `docker compose stop`；本機 PostgreSQL 資料留在 `data/postgres`，不要刪除該目錄。
 

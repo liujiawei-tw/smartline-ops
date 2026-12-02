@@ -1,0 +1,143 @@
+name: smartline-ops
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:-pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-smartline_ops}
+      POSTGRES_USER: ${POSTGRES_USER:-smartline_ops}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?請設定正式環境 DB_PASSWORD}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - max_connections=40
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    mem_limit: 1024m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  industrial:
+    image: ${INDUSTRIAL_IMAGE:?請設定含完整 SHA tag 的正式 INDUSTRIAL_IMAGE}
+    restart: unless-stopped
+    environment:
+      FUXA_ADMIN_PASSWORD: ${FUXA_ADMIN_PASSWORD:?請設定正式環境 FUXA_ADMIN_PASSWORD}
+      FUXA_SECRET_CODE: ${FUXA_SECRET_CODE:?請設定正式環境 FUXA_SECRET_CODE}
+      INDUSTRIAL_SHARED_SECRET: ${INDUSTRIAL_SHARED_SECRET:?請設定正式環境 INDUSTRIAL_SHARED_SECRET}
+    volumes:
+      - ./data/fuxa/appdata:/usr/src/app/FUXA/server/_appdata
+      - ./data/fuxa/db:/usr/src/app/FUXA/server/_db
+      - ./data/fuxa/logs:/usr/src/app/FUXA/server/_logs
+      - ./data/fuxa/images:/usr/src/app/FUXA/_images
+    expose:
+      - "1881"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('http').get('http://127.0.0.1:1881/',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 1280m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  backend:
+    image: ${BACKEND_IMAGE:?請設定含完整 SHA tag 的正式 BACKEND_IMAGE}
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-smartline_ops}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-smartline_ops}
+      SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:?請設定正式環境 DB_PASSWORD}
+      SESSION_COOKIE_SECURE: "true"
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      INDUSTRIAL_SHARED_SECRET: ${INDUSTRIAL_SHARED_SECRET:?請設定正式環境 INDUSTRIAL_SHARED_SECRET}
+      MCP_INTERNAL_SECRET: ${MCP_INTERNAL_SECRET:?請設定正式環境 MCP_INTERNAL_SECRET}
+      APP_SESSION_SECRET: ${APP_SESSION_SECRET:?請設定正式環境 APP_SESSION_SECRET}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:?請設定正式環境 INITIAL_ADMIN_PASSWORD}
+      INITIAL_ENGINEER_PASSWORD: ${INITIAL_ENGINEER_PASSWORD:?請設定正式環境 INITIAL_ENGINEER_PASSWORD}
+      INITIAL_VIEWER_PASSWORD: ${INITIAL_VIEWER_PASSWORD:?請設定正式環境 INITIAL_VIEWER_PASSWORD}
+      SYNTHETIC_DATA_PATH: /var/lib/smartline-ops/seed
+      SYNTHETIC_DOCUMENTS_PATH: /var/lib/smartline-ops/seed-documents
+      INDUSTRIAL_BASE_URL: http://industrial:1881
+      KNOWLEDGE_STORAGE_PATH: /var/lib/smartline-ops/knowledge
+    depends_on:
+      db:
+        condition: service_healthy
+      industrial:
+        condition: service_healthy
+    volumes:
+      - ./data/knowledge:/var/lib/smartline-ops/knowledge
+      - type: bind
+        source: ./config/seed/seed.json
+        target: /var/lib/smartline-ops/seed/seed.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./config/seed-documents
+        target: /var/lib/smartline-ops/seed-documents
+        read_only: true
+        bind:
+          create_host_path: false
+    expose:
+      - "8080"
+    mem_limit: 1536m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+  web:
+    image: ${WEB_IMAGE:?請設定含完整 SHA tag 的正式 WEB_IMAGE}
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    volumes:
+      - ./deployment/nginx/prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./acme:/var/www/acme:ro
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    ports:
+      - "80:8080"
+      - "443:8443"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - nginx -t && wget -q -O /dev/null http://backend:8080/actuator/health
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  default:
+    name: smartline-ops

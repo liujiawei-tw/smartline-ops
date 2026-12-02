@@ -12,6 +12,16 @@
 3. 確認正式 SSH profile/host key、sudo 權限、uname -m、/etc/os-release、free -m、df -h、docker ps、ss -lntp；保護現有服務。不得猜帳密、停其他容器或改 firewall 造成既有 SSH 斷線。
 4. CI 以 commit full SHA 建 image、測試並發布 private GHCR；未授權 registry 時用本機 build + docker save/load 安全傳輸。核對部署 image tag/digest。VPS 不 build。
 
+## 已備妥的正式端工件（尚未執行）
+
+- `.github/workflows/ci.yml`：PR 與 feature branch push 會執行 Maven、前端 build/audit、合成資料驗證及 Node.js 語法檢查。只有通過 verify 的 feature branch push job 擁有 `packages: write`，會以完整 commit SHA 發布 Backend、Industrial、Web 三個 private GHCR images，並在 Actions summary 列出 digest；不會自動部署。`main` 不會發布 image。
+- `compose.prod.yaml` 使用 `.env` 中 CI 回報的完整 digest、固定 PostgreSQL digest、正式 secrets 及 `/opt/smartline-ops/config/seed/seed.json`、`config/seed-documents` 唯讀 seed mounts。首次發版須把這兩項 seed 從同一驗收 commit 的本機 checkout 複製到主機；VPS 不建置 image。
+- `.env.prod.example` 只列環境變數名稱，不含可用憑證。安全複製為正式 `.env`，填入已驗證的完整 image digest 與主機端 secrets，並將檔案權限設為 `600`。真正的 `.env`、`.env.prod` 仍由 Git 忽略。
+- HTTP bootstrap 使用 `compose.prod.yaml` 加 `compose.prod.bootstrap.yaml`；overlay 只保留 80/tcp 的 ACME challenge，其他 HTTP 路徑回 404。先執行 `docker compose -f compose.prod.yaml -f compose.prod.bootstrap.yaml config -q`，再依下方 Certbot 步驟 staging 驗證、正式簽發。正式憑證安裝完成後，改用單獨 `compose.prod.yaml` 啟用 HTTPS；正式 Nginx 設定僅由 `/api/` 轉送至 backend，沒有公開 actuator、FUXA、Node-RED、MCP 或資料庫路徑。
+- `deployment/backup.sh` 會先確認 backend/industrial 原本在 running，再暫停這兩個可寫入服務，取得 DB dump、7 張關鍵表筆數及 knowledge/FUXA 檔案的一致快照與 SHA256 清單；完成後自動啟動服務，並只輪替含有專案來源標記且超過保留數的備份。執行期間 API、SSE 與模擬會短暫中斷，請安排維護時段。`deployment/restore-verify.sh` 僅將資料還原到 `--network none`、沒有 published port 的暫存 PostgreSQL 容器，核對表筆數並在結束時清除自己建立的暫存容器/檔案。
+
+尚未在 feature branch 最新 commit 上實際執行 GitHub Actions、GHCR 發布、VPS Compose、Certbot、備份或還原腳本；設定檔可解析不代表正式部署已成功。
+
 ## 正式檔案與啟動
 ```text
 /opt/smartline-ops/

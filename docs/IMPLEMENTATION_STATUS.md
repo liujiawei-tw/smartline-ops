@@ -37,6 +37,7 @@
 - 備份還原（E19 部分）：唯一臨時 DB `pg_dump -Fc` 後還原，關鍵表筆數一致（production_lines/equipment/fault_codes/incidents/maintenance_records/READY documents/chunks = `2|6|30|70|80|30|429`）。只清理由本測試建立的臨時 DB 與 dump；原 DB 與 `data/postgres` 均保留。Knowledge storage 檔案 hash 還原未驗證。
 - 瀏覽器/RWD：本機登入頁在 360、390、768、1024、1440 寬度檢查未見水平溢位；登入後核心頁面/操作與手機真機尚待使用者及真機驗收。首頁 HTTP 200。
 - 資源採樣（2026-12-02 最新短暫單點、閒置；非負載/長時間測試）：backend 394.7 MiB/1.5 GiB（25.7%，CPU 2.18%）、db 44.82 MiB/1 GiB（4.38%，CPU 0.67%）、industrial 96.89 MiB/1.25 GiB（7.57%，CPU 0.04%）、web 10.67 MiB/128 MiB（8.34%，CPU 0%）；合計約 547 MiB / 3.875 GiB 限額。這不是 CX33 或 15 分鐘/24 小時資源驗收。
+- 正式交付工件：production/bootstrap Compose `config -q` PASS；CI workflow YAML parse PASS，只有 feature push 發布 SHA tag GHCR images，沒有 deploy job；`backup.sh`、`restore-verify.sh`、Certbot hook 的 `bash -n` 語法檢查 PASS；新增 `.env.prod.example`、HTTP-only ACME bootstrap、HTTPS Nginx 與 Certbot reload hook、含七表筆數/SHA256 的備份與隔離還原 verifier。尚未推送此批工件、實際執行 workflow/GHCR、Nginx container、備份還原或連線正式 VPS。
 
 ## 尚未執行或需使用者操作
 

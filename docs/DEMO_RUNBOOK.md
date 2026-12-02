@@ -13,6 +13,19 @@ docker compose ps
 
 開啟 [http://localhost:18080](http://localhost:18080)。帳號為 `admin`、`engineer`、`viewer`；密碼請從本機 `.env` 的 `INITIAL_ADMIN_PASSWORD`、`INITIAL_ENGINEER_PASSWORD`、`INITIAL_VIEWER_PASSWORD` 讀取。不要在聊天或截圖中分享密碼或 API key。
 
+## 原生 FUXA HMI（僅本機展示）
+
+預設 Compose 與 Nginx 不發布 FUXA；`/hmi/` 及 FUXA 管理路由維持封鎖。完成上方完整服務啟動後，如需直接展示原生 HMI，從 repo 根目錄另執行本機專用 override：
+
+```powershell
+docker compose -f compose.yaml -f industrial\compose.hmi-local.yaml up -d --build industrial
+docker compose -f compose.yaml -f industrial\compose.hmi-local.yaml port industrial 1881
+```
+
+`port` 應顯示 `127.0.0.1:1881`。在同一台電腦開啟 [http://127.0.0.1:1881/](http://127.0.0.1:1881/)；以 FUXA 帳號 `admin` 登入，密碼使用本機 `.env` 的 `FUXA_ADMIN_PASSWORD`。此 override 只將 FUXA 連接埠綁到 loopback，重建 industrial 容器時保留既有資料掛載。
+
+這是本機展示保底入口：它發布整個 FUXA 監聽埠到 loopback，並非僅限 HMI 的 React 同源檢視器；FUXA 使用自己的登入，不沿用平台登入 session。匿名 FUXA viewer API 會回傳過濾後的 HMI 專案，但 Tag 值需要 FUXA 登入。Nginx `/hmi/`、`/api/project`、`/nodered/` 仍回 404；不要把此 override 用於正式 Compose 或對外主機。
+
 ## 核心操作
 
 1. 以 `admin` 登入，確認監控首頁顯示兩條產線、六台設備及更新中的設備狀態。

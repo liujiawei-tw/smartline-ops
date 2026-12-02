@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 
 import tools.jackson.databind.ObjectMapper;
+import com.smartlineops.config.SmartLineOpsProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -53,6 +54,6 @@ class KnowledgeServiceTest {
 
     private KnowledgeService service(JdbcTemplate jdbc, GeminiEmbeddingService embedding) {
         return new KnowledgeService(jdbc, new ObjectMapper(), mock(DocumentExtractor.class), embedding,
-                mock(TransactionTemplate.class), mock(ApplicationEventPublisher.class));
+                mock(TransactionTemplate.class), mock(ApplicationEventPublisher.class), new SmartLineOpsProperties());
     }
 }

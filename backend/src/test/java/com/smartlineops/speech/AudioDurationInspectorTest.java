@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
+import com.smartlineops.config.SmartLineOpsProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -25,7 +26,7 @@ class AudioDurationInspectorTest {
 
     @Test
     void serviceRejectsFormatsWhoseDurationCannotBeVerified() {
-        GeminiSpeechService service = new GeminiSpeechService(inspector);
+        GeminiSpeechService service = new GeminiSpeechService(inspector, new SmartLineOpsProperties());
         ReflectionTestUtils.setField(service, "apiKey", "test-key");
         MockMultipartFile mp3 = new MockMultipartFile("audio", "sample.mp3", "audio/mpeg", new byte[]{'I', 'D', '3'});
 

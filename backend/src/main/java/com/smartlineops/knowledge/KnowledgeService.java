@@ -21,9 +21,9 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
+import com.smartlineops.config.SmartLineOpsProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -41,36 +41,13 @@ import org.springframework.web.multipart.MultipartFile;
 public class KnowledgeService {
 
     private static final Pattern TOKEN = Pattern.compile("\\p{IsHan}|[\\p{L}\\p{N}_]+|[^\\s]");
-    private static final int DEFAULT_CHUNK_TOKENS = 500;
-    private static final int DEFAULT_OVERLAP_TOKENS = 80;
-
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final DocumentExtractor documentExtractor;
     private final GeminiEmbeddingService embeddingService;
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
-
-    @Value("${smartlineops.ingestion.storage-path:./data/knowledge}")
-    private String configuredStoragePath;
-
-    @Value("${smartlineops.ingestion.max-file-size-mb:20}")
-    private int maxFileSizeMb;
-
-    @Value("${smartlineops.ingestion.max-extracted-characters:1000000}")
-    private int maxExtractedCharacters;
-
-    @Value("${smartlineops.rag.chunk-size:500}")
-    private int configuredChunkSize;
-
-    @Value("${smartlineops.rag.chunk-overlap:80}")
-    private int configuredOverlap;
-
-    @Value("${smartlineops.rag.top-k:5}")
-    private int configuredTopK;
-
-    @Value("${smartlineops.rag.similarity-threshold:0.30}")
-    private double similarityThreshold;
+    private final SmartLineOpsProperties properties;
 
     public ApiDtos.PageResponse<ApiDtos.KnowledgeDocumentSummary> list(int page, int size) {
         validatePage(page, size);
@@ -99,7 +76,10 @@ public class KnowledgeService {
                                                    Authentication authentication) {
         if (!embeddingService.available()) throw ApiException.unavailable("尚未設定 Gemini API Key，目前無法新增或索引知識文件。");
         if (file == null || file.isEmpty()) throw ApiException.invalid("請選擇知識文件。");
-        if (file.getSize() > maxFileSizeMb * 1024L * 1024L) throw new ApiException("FILE_TOO_LARGE", "文件大小不可超過 20 MiB。", org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE);
+        int maxFileSizeMb = properties.getIngestion().getMaxFileSizeMb();
+        if (file.getSize() > maxFileSizeMb * 1024L * 1024L) {
+            throw new ApiException("FILE_TOO_LARGE", "文件大小不可超過 " + maxFileSizeMb + " MiB。", org.springframework.http.HttpStatus.PAYLOAD_TOO_LARGE);
+        }
         if (title == null || title.isBlank() || title.length() > 240) throw ApiException.invalid("title 必填且不可超過 240 字元。");
         if (documentType == null || documentType.isBlank() || documentType.length() > 32) throw ApiException.invalid("documentType 格式不正確。");
         String filename = Path.of(file.getOriginalFilename() == null ? "" : file.getOriginalFilename()).getFileName().toString();
@@ -171,12 +151,16 @@ public class KnowledgeService {
             updateStatus(id, "PARSING", null);
             List<DocumentExtractor.TextBlock> blocks = documentExtractor.extract(Path.of(document.storagePath()), document.filename());
             int extractedCharacters = blocks.stream().mapToInt(block -> block.text().length()).sum();
-            if (extractedCharacters > maxExtractedCharacters) throw new IllegalArgumentException("文件抽取文字超過 1,000,000 字元。");
+            int maxExtractedCharacters = properties.getIngestion().getMaxExtractedCharacters();
+            if (extractedCharacters > maxExtractedCharacters) {
+                throw new IllegalArgumentException("文件抽取文字超過 " + maxExtractedCharacters + " 字元。");
+            }
             List<ChunkDraft> chunks = chunk(blocks);
             if (chunks.isEmpty()) throw new IllegalArgumentException("文件沒有可建立索引的內容。");
             updateStatus(id, "EMBEDDING", null);
             List<float[]> vectors = embeddingService.embedDocuments(chunks.stream().map(ChunkDraft::content).toList());
             if (vectors.size() != chunks.size()) throw new IllegalStateException("embedding 數量與文件分塊不一致。");
+            // 新版分塊與 current_version 切換放在同一交易；失敗時舊版仍是唯一可檢索版本。
             transactionTemplate.executeWithoutResult(status -> {
                 jdbcTemplate.update("DELETE FROM document_chunks WHERE document_id=?", id);
                 for (int index = 0; index < chunks.size(); index++) {
@@ -206,7 +190,7 @@ public class KnowledgeService {
         String modelId = modelCode == null ? null : jdbcTemplate.query("SELECT id FROM equipment_models WHERE code=?",
                 rs -> rs.next() ? rs.getString(1) : null, modelCode);
         String vectorValue = vectorLiteral(vector);
-        int topK = Math.max(1, Math.min(limit, configuredTopK));
+        int topK = Math.max(1, Math.min(limit, properties.getRag().getTopK()));
         return jdbcTemplate.query("""
                 SELECT c.id AS chunk_id,d.id AS document_id,d.logical_document_id,d.title,d.document_type,m.code AS model_code,
                        d.version,c.content,c.location,(1 - (c.embedding <=> ?::vector)) AS similarity
@@ -220,7 +204,7 @@ public class KnowledgeService {
                 rs.getString("title"), rs.getString("document_type"), rs.getString("model_code"), rs.getInt("version"),
                 rs.getString("content"), readLocation(rs.getString("location")), rs.getDouble("similarity")),
                 vectorValue, modelId, modelId, vectorValue, topK).stream()
-                .filter(chunk -> chunk.similarity() >= similarityThreshold).toList();
+                .filter(chunk -> chunk.similarity() >= properties.getRag().getSimilarityThreshold()).toList();
     }
 
     public boolean hasReadyDocuments(String modelCode) {
@@ -238,8 +222,8 @@ public class KnowledgeService {
     }
 
     private List<ChunkDraft> chunk(List<DocumentExtractor.TextBlock> blocks) {
-        int maximum = Math.max(100, configuredChunkSize == 0 ? DEFAULT_CHUNK_TOKENS : configuredChunkSize);
-        int overlap = Math.max(0, Math.min(maximum - 1, configuredOverlap == 0 ? DEFAULT_OVERLAP_TOKENS : configuredOverlap));
+        int maximum = Math.max(100, properties.getRag().getChunkSize());
+        int overlap = Math.max(0, Math.min(maximum - 1, properties.getRag().getChunkOverlap()));
         List<ChunkDraft> output = new ArrayList<>();
         for (DocumentExtractor.TextBlock block : blocks) {
             Matcher matcher = TOKEN.matcher(block.text());
@@ -324,7 +308,7 @@ public class KnowledgeService {
         return id;
     }
 
-    private Path storageRoot() { return Path.of(configuredStoragePath).toAbsolutePath().normalize(); }
+    private Path storageRoot() { return Path.of(properties.getIngestion().getStoragePath()).toAbsolutePath().normalize(); }
     private String extension(String name) { int dot = name.lastIndexOf('.'); return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT); }
     private String sha256(Path path) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path))); }
     private String json(Object value) { try { return objectMapper.writeValueAsString(value); } catch (Exception exception) { throw new IllegalStateException("無法序列化文件索引資料。", exception); } }

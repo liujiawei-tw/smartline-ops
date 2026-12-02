@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.util.List;
 
 import tools.jackson.databind.ObjectMapper;
+import com.smartlineops.config.SmartLineOpsProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,7 +25,8 @@ class MaintenanceServiceTest {
     @Test
     void listFiltersAllowNullValuesWithExplicitPostgresCasts() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        MaintenanceService service = new MaintenanceService(jdbc, new ObjectMapper(), mock(TransactionTemplate.class));
+        MaintenanceService service = new MaintenanceService(jdbc, new ObjectMapper(), mock(TransactionTemplate.class),
+                new SmartLineOpsProperties());
         when(jdbc.queryForObject(contains("SELECT count(*) FROM maintenance_incidents"), eq(Long.class), any(Object[].class)))
                 .thenReturn(0L);
         when(jdbc.queryForObject(contains("SELECT count(*) FROM maintenance_records"), eq(Long.class), any(Object[].class)))

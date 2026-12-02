@@ -19,10 +19,15 @@ import org.apache.poi.xwpf.usermodel.IBodyElement;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
+import com.smartlineops.config.SmartLineOpsProperties;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class DocumentExtractor {
+
+    private final SmartLineOpsProperties properties;
 
     public List<TextBlock> extract(Path path, String filename) throws Exception {
         String extension = extension(filename);
@@ -38,7 +43,9 @@ public class DocumentExtractor {
     private List<TextBlock> extractPdf(Path path) throws Exception {
         List<TextBlock> blocks = new ArrayList<>();
         try (var pdf = Loader.loadPDF(path.toFile())) {
-            if (pdf.getNumberOfPages() > 200) throw new IllegalArgumentException("PDF 頁數不可超過 200 頁。");
+            int maxPages = properties.getIngestion().getMaxPdfPages();
+            // 解析前先限制頁數，避免單一文件佔用過多 CPU 與記憶體。
+            if (pdf.getNumberOfPages() > maxPages) throw new IllegalArgumentException("PDF 頁數不可超過 " + maxPages + " 頁。");
             PDFTextStripper stripper = new PDFTextStripper();
             for (int page = 1; page <= pdf.getNumberOfPages(); page++) {
                 stripper.setStartPage(page);
@@ -81,13 +88,14 @@ public class DocumentExtractor {
         List<TextBlock> blocks = new ArrayList<>();
         try (InputStream input = Files.newInputStream(path); Workbook workbook = WorkbookFactory.create(input)) {
             DataFormatter formatter = new DataFormatter();
+            int maxRows = properties.getIngestion().getMaxSheetRows();
             int totalRows = 0;
             for (int sheetIndex = 0; sheetIndex < workbook.getNumberOfSheets(); sheetIndex++) {
                 var sheet = workbook.getSheetAt(sheetIndex);
                 int first = sheet.getFirstRowNum();
                 int last = sheet.getLastRowNum();
                 for (int rowIndex = first; rowIndex <= last; rowIndex++) {
-                    if (++totalRows > 5000) throw new IllegalArgumentException("試算表總列數不可超過 5,000 列。");
+                    if (++totalRows > maxRows) throw new IllegalArgumentException("試算表總列數不可超過 " + maxRows + " 列。");
                     Row row = sheet.getRow(rowIndex);
                     if (row == null) continue;
                     List<String> cells = new ArrayList<>();

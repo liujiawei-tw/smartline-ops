@@ -5,6 +5,7 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -16,6 +17,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
+import com.smartlineops.config.SmartLineOpsProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -24,7 +26,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
 import org.springframework.http.HttpStatusCode;
-import org.springframework.beans.factory.annotation.Value;
 
 @Service
 @RequiredArgsConstructor
@@ -35,16 +36,19 @@ public class IndustrialService {
     private final ObjectMapper objectMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final RestClient industrialRestClient;
-
-    @Value("${smartlineops.security.industrial-secret:}")
-    private String industrialSecret;
+    private final SmartLineOpsProperties properties;
 
     @Transactional
     public ApiDtos.RunRegistrationResponse registerRun(ApiDtos.RunRegistration request) {
         if (request.runId() == null || request.startedAt() == null) throw ApiException.invalid("runId 與 startedAt 為必填。");
-        RunState state = jdbcTemplate.queryForObject("SELECT current_run_id,last_sequence FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE",
-                (rs, row) -> new RunState(rs.getObject("current_run_id", UUID.class), rs.getLong("last_sequence")));
-        if (state != null && request.runId().equals(state.runId())) {
+        // 鎖住 singleton 保證切換序列化；registry 永久保留歷代 UUID，避免舊訊號復活覆蓋新狀態。
+        jdbcTemplate.queryForObject("SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE",
+                (rs, row) -> rs.getObject("current_run_id", UUID.class));
+        int registered = jdbcTemplate.update("""
+                INSERT INTO industrial_run_registry(run_id,started_at) VALUES (?,?)
+                ON CONFLICT (run_id) DO NOTHING
+                """, request.runId(), Timestamp.from(request.startedAt()));
+        if (registered == 0) {
             throw ApiException.conflict("執行 run 不可重複註冊。");
         }
         jdbcTemplate.update("UPDATE industrial_run_state SET current_run_id=?,last_sequence=0,updated_at=now() WHERE singleton_id=1", request.runId());
@@ -66,10 +70,21 @@ public class IndustrialService {
         if (snapshot.sequence() <= current.lastSequence()) {
             throw ApiException.conflict("snapshot sequence 已過期，狀態未更新。");
         }
+        boolean runSequenceGap = snapshot.sequence() - current.lastSequence() > 1;
 
         for (ApiDtos.EquipmentSnapshot equipment : snapshot.equipment()) {
             EquipmentRef ref = equipmentRef(equipment.equipmentCode());
             validateOperatingState(equipment.operatingState());
+            EquipmentProgress previousProgress = equipmentProgress(ref.equipmentId());
+            List<String> gapTypes = new ArrayList<>();
+            if (runSequenceGap) gapTypes.add("SEQUENCE_GAP");
+            if (previousProgress != null && previousProgress.runId() != null) {
+                if (!previousProgress.runId().equals(snapshot.runId())) {
+                    gapTypes.add("RUN_CHANGE");
+                } else if (snapshot.sequence() - previousProgress.sequence() > 1) {
+                    gapTypes.add("EQUIPMENT_SEQUENCE_GAP");
+                }
+            }
             Map<String, ExistingAlarm> existing = activeAlarms(ref.equipmentId());
             Map<String, ApiDtos.ActiveAlarmSnapshot> incoming = new HashMap<>();
             Set<UUID> occurrenceIds = new HashSet<>();
@@ -84,11 +99,21 @@ public class IndustrialService {
                     throw ApiException.invalid("同一設備快照不可重複包含相同故障代碼。");
                 }
             }
-            // 快照是完整 active 集合；省略代表解除，且僅在本次觀測時間落庫。
+            // 快照是完整 active 集合；省略代表解除，清除時間只採本次觀測時間，不推估缺口內的時間。
             for (Map.Entry<String, ExistingAlarm> entry : existing.entrySet()) {
                 if (!incoming.containsKey(entry.getKey())) {
-                    jdbcTemplate.update("UPDATE fault_events SET status='CLEARED',cleared_at=? WHERE id=? AND status='ACTIVE'",
-                            Timestamp.from(snapshot.observedAt()), entry.getValue().id());
+                    if (gapTypes.isEmpty()) {
+                        jdbcTemplate.update("UPDATE fault_events SET status='CLEARED',cleared_at=? WHERE id=? AND status='ACTIVE'",
+                                Timestamp.from(snapshot.observedAt()), entry.getValue().id());
+                    } else {
+                        // 將缺口資訊合併進原 evidence，保留告警既有來源及其他證據。
+                        jdbcTemplate.update("""
+                                UPDATE fault_events
+                                   SET status='CLEARED',cleared_at=?,evidence=COALESCE(evidence,'{}'::jsonb)||?::jsonb
+                                 WHERE id=? AND status='ACTIVE'
+                                """, Timestamp.from(snapshot.observedAt()),
+                                dataGapEvidence(gapTypes, previousProgress, current, snapshot), entry.getValue().id());
+                    }
                 } else if (!entry.getValue().occurrenceId().equals(incoming.get(entry.getKey()).occurrenceId())) {
                     throw ApiException.conflict("同碼 active 告警不得在未觀測到解除時更換 occurrenceId。");
                 }
@@ -126,7 +151,7 @@ public class IndustrialService {
         if (request.scenarioId() != null) payload.put("scenarioId", request.scenarioId());
         try {
             var response = industrialRestClient.post().uri("/dashboard/industrial/commands")
-                    .header("X-Industrial-Secret", industrialSecret).body(payload).retrieve()
+                    .header("X-Industrial-Secret", properties.getSecurity().getIndustrialSecret()).body(payload).retrieve()
                     .onStatus(HttpStatusCode::isError, (req, res) -> {
                         log.warn("工業模擬命令 HTTP 失敗 status={}", res.getStatusCode().value());
                         throw ApiException.unavailable("工業模擬服務目前無法接受命令。");
@@ -224,6 +249,25 @@ public class IndustrialService {
         return result;
     }
 
+    private EquipmentProgress equipmentProgress(UUID equipmentId) {
+        return jdbcTemplate.query("SELECT run_id,sequence FROM equipment_status WHERE equipment_id=?",
+                rs -> rs.next() ? new EquipmentProgress(rs.getObject("run_id", UUID.class), rs.getLong("sequence")) : null,
+                equipmentId);
+    }
+
+    private String dataGapEvidence(List<String> gapTypes, EquipmentProgress previous,
+                                   RunState current, ApiDtos.IndustrialSnapshot snapshot) {
+        Map<String, Object> evidence = new HashMap<>();
+        evidence.put("types", gapTypes);
+        evidence.put("previousRunId", previous == null ? null : previous.runId());
+        evidence.put("currentRunId", snapshot.runId());
+        evidence.put("previousEquipmentSequence", previous == null ? null : previous.sequence());
+        evidence.put("previousRunSequence", current.lastSequence());
+        evidence.put("receivedSequence", snapshot.sequence());
+        evidence.put("observedAt", snapshot.observedAt());
+        return json(Map.of("dataGap", evidence));
+    }
+
     private void validateSnapshot(ApiDtos.IndustrialSnapshot snapshot) {
         if (snapshot == null || snapshot.eventId() == null || snapshot.runId() == null || snapshot.observedAt() == null
                 || snapshot.sequence() < 1 || snapshot.equipment() == null || snapshot.equipment().isEmpty()) {
@@ -247,6 +291,7 @@ public class IndustrialService {
     }
 
     private record RunState(UUID runId, long lastSequence) { }
+    private record EquipmentProgress(UUID runId, long sequence) { }
     private record EquipmentRef(UUID equipmentId, UUID modelId) { }
     private record ExistingAlarm(String code, UUID id, UUID occurrenceId) { }
 }

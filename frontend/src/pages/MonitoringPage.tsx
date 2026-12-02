@@ -42,7 +42,7 @@ export function MonitoringPage() {
 
   return (
     <main className="page">
-      <PageHeading eyebrow="OPERATIONS OVERVIEW" title="產線監控" detail="即時掌握設備狀態、告警與近期變化。" action={<button className="button button-secondary" onClick={() => void load()}><span aria-hidden="true">↻</span> 更新資料</button>} />
+      <PageHeading eyebrow="產線概況" title="產線監控" detail="即時掌握設備狀態、告警與近期變化。" action={<button className="button button-secondary" onClick={() => void load()}><span aria-hidden="true">↻</span> 更新資料</button>} />
       {(lineError || alarmError) && <ErrorNotice message={lineError || alarmError} onRetry={() => void load()} />}
       <section className="overview-strip" aria-label="產線摘要">
         <SummaryCard label="連線設備" value={`${equipment.length} / 6`} detail="設備狀態同步" icon="devices" accent="blue" />

@@ -9,33 +9,34 @@
 | 2 | IN_PROGRESS | S02、單碼解除/保留其他告警、OFFLINE/stale、重連快照與 RESTORE 後端 API 通過；完整 E01–E20 尚未全部完成。 |
 | 3 | IN_PROGRESS | 文件解析、索引、Gemini RAG 與 MCP 聊天已通過代表性真實呼叫；30 題完整評估未執行。 |
 | 4 | IN_PROGRESS | Gemini 語音轉寫已通過；維修草稿/確認/回饋全閉環尚未完成驗收。 |
-| 5 | IN_PROGRESS | 前端 production build、登入狀態、管理/檢視者權限 API 通過；登入頁五種視窗寬度無水平溢位。登入後核心瀏覽器流程、完整 RWD 與全部安全案例未完成。 |
+| 5 | IN_PROGRESS | 前端 production build、登入狀態、管理/檢視者權限 API 通過；本機 FUXA loopback HMI 可供展示。Nginx 同源 authenticated read-only HMI route/React link 尚未完成且 `/hmi/` 仍封鎖；登入後核心瀏覽器流程、完整 RWD 與全部安全案例未完成。 |
 | 6 | GATED_ON_USER | 本機 DB 備份還原筆數比對通過；使用者本機操作確認前，正式 VPS、TLS、GHCR 及正式環境測試均 NOT_RUN。 |
 
 ## 已確認環境與安全狀態
 
 - 工作根目錄與 GitHub remote 已確認；目前工作分支為 `feature/smartline-ops-mvp`。`.env` 由 Git 忽略，且不會輸出其內容。
-- Docker Compose 綁定本機 `127.0.0.1:18080`；PostgreSQL 使用 `data/postgres` 持久目錄，容器沒有發布資料庫連接埠。不可清除或重建該資料目錄。
+- 預設 Docker Compose 僅將 web 綁定本機 `127.0.0.1:18080`；PostgreSQL、backend、industrial 均不發布 host port。若使用 `industrial/compose.hmi-local.yaml`，FUXA 另綁 `127.0.0.1:1881` 作本機展示，詳見 `DEMO_RUNBOOK.md`；不得在正式部署套用。PostgreSQL 使用 `data/postgres` 持久目錄，禁止清除或重建該資料目錄。
 - 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換，預設 `gemini-3.5-flash-lite`；API key 只由 `.env` 注入。
 - 正式主機 SSH/既有服務、GHCR 發布憑證、IP TLS 簽發/續期尚未查驗。未連線或變更正式 VPS。
 
 ## 已執行檢查
 
 - 前端 `npm run build`：PASS，TypeScript 與 Vite build 成功（707 modules）；ECharts 裝置趨勢 chunk 約 532.72 kB，仍有 Vite 500 kB 提醒。`npm audit`：0 vulnerabilities。
-- 後端 `& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package`：PASS，18 tests、0 failures/errors/skipped，Boot JAR repackage 成功。涵蓋工業 HTTP request factory、未登入 401、角色/CSRF 403、密鑰/短效 scope、音訊檔案限制及資料庫查詢邊界等 targeted cases。
+- 後端 `& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package`：PASS，22 tests、0 failures/errors/skipped，Boot JAR repackage 成功。涵蓋工業 HTTP request factory、未登入 401、角色/CSRF 403、密鑰/短效 scope、音訊檔案限制、資料庫查詢邊界、run UUID 永久退役與序列/執行批次缺口證據；`SmartLineOpsPropertiesTest` 驗證自訂 `application.yaml` 組態綁定。
 - `powershell -ExecutionPolicy Bypass -File .\scripts\validate\validate.ps1`：PASS。核對固定資料筆數、FK、時間順序、四種文件解析、繁中 PDF 抽取、hash/manifest、12 情境與 30 題 gold 結構。生成前後 manifest SHA-256 相同：`42A2D01E7540328155C326D712C86BD4CF4216A6D75A0DD05FA8405C65D9EE25`。
 - `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File industrial\fuxa\smoke-local.ps1 -KeepArtifactsOnFailure`：PASS。涵蓋安全初始化、FUXA roles/secure mode、73 個 HMI tags、Node-RED 服務密鑰、S02 六設備快照、多告警、Tag 讀回、告警解除及重啟復原。
-- `docker compose config -q` 與完整 `docker compose up -d --build`：PASS。Flyway V1/V2 套用、PostgreSQL seed 匯入與四服務啟動成功。Spring Boot 4 需明確加入 `spring-boot-starter-flyway`，已納入後端依賴。
-- 本機 DB 觀察：2 條線、6 設備、30 故障碼、70 incidents、80 維修、72 telemetry、30 READY 知識文件及 429 chunks；重啟工業容器後 run 重新註冊，目前 sequence 74，active 告警 0。重啟前舊 run 曾到 sequence 1,064。這是本機合成資料，不代表正式資料。
+- `docker compose -f compose.yaml -f industrial\compose.hmi-local.yaml up -d --build industrial`：PASS。僅重建 industrial 並沿用既有 bind mounts；`port industrial 1881` 實際回 `127.0.0.1:1881`，FUXA `/` HTTP 200。從本機 `.env` 驗證 admin 登入成功，讀到 1 個原生 HMI view、73 個 Server Tags，4/4 個抽樣即時 Tag 值可讀；匿名 `GET /api/project` 為 200 但不含 Server Tags，匿名 `GET /api/getTagValue` 為 401。Nginx `/hmi/`、`/api/project`、`/nodered/flows` 均為 404；直連 loopback FUXA `/nodered/flows` 為 401。
+- `docker compose up -d --build backend`：PASS，backend 與 industrial 重建、db/web 保持運作。Flyway V3 永久 run registry migration 成功；`flyway_schema_history` 最新成功版本為 3。升級前後資料仍為 2 lines、6 equipment、80 maintenance records、30 READY documents、429 document chunks；registry 包含升級前 receipts/status/telemetry run UUID，並保留後續退役 run。Spring Boot 4 需明確加入 `spring-boot-starter-flyway`，已納入後端依賴。
+- 本機 DB 觀察：2 條線、6 設備、30 故障碼、70 incidents、80 維修、72 telemetry、30 READY 知識文件及 429 chunks；最新重啟後目前 sequence 24，active 告警 0。先前同一 run 測試曾到 sequence 1,064。這是本機合成資料，不代表正式資料。
 - 本機 API：管理者登入及監控/設備/告警/維修/文件查詢通過；檢視者登入及唯讀查詢通過，送出模擬控制回 403。Gemini 真實 API：嵌入、含 MCP/RAG 診斷聊天、無設備聊天及語音轉寫均有成功紀錄。未保存測試音檔。
-- 跨容器 S02/RESTORE：管理者登入後 `POST /api/simulation/commands` S02 回 accepted；CV-001 後續 API 快照為 3 個 active alarms。RESTORE 回 accepted，後續快照為 0 個 active alarms。修正工業 `RestClient` 使用 `SimpleClientHttpRequestFactory` 後已重建 Compose 並通過。
+- 跨容器 S02/RESTORE：管理者登入後 `POST /api/simulation/commands` S02 回 accepted；CV-001 後續 API 快照為 3 個 active alarms。RESTORE 回 accepted，後續快照為 0 個 active alarms。修正工業 `RestClient` 使用 `SimpleClientHttpRequestFactory` 後已重建 Compose 並通過。V3 套用後再次實測管理者登入 PASS、S02 後 3 個 active alarms、RESTORE 後 0 個 active alarms。
 - E03/E05 本機整合：S02 的 `CV-E007` 單碼解除後剩餘兩個 active alarms；industrial 停止 18 秒時 CV-001 為 `OFFLINE`、`stale=true` 且保留兩個告警；重連完整 snapshot 後恢復為 `STOPPED`、`stale=false`。最後 RESTORE 成功接受。
 - 安全回應：未登入 `GET /api/auth/me` 實測 401；viewer 登入成功，呼叫 admin-only simulation 實測 403。登入頁刷新後不再顯示初始 403 錯誤。
-- E16 網路界線：Compose 只有 web 發布 `127.0.0.1:18080`；backend/db/industrial 只在內網。Nginx 對 `/api/internal/`、`/mcp`、FUXA project、Node-RED、dashboard/HMI 路徑回 `404`；從 industrial 內網直打 backend 的 internal runs/MCP 缺密鑰回 `401`。
+- E16 網路界線：預設 Compose 只有 web 發布 `127.0.0.1:18080`；backend/db/industrial 只在內網。僅本機展示 override 額外發布 FUXA 到 `127.0.0.1:1881`；Nginx 對 `/api/internal/`、`/mcp`、FUXA project、Node-RED、dashboard/HMI 路徑仍回 `404`。此 loopback fallback 使用 FUXA 自身登入且涵蓋整個 FUXA listener，不是平台 session 驗證的唯讀 viewer，不可放入 production Compose；從 industrial 內網直打 backend 的 internal runs/MCP 缺密鑰回 `401`。
 - Docker 持久性：`docker compose restart` 後四服務正常、API 200；產線 2、設備 6、維修 80、READY 文件 30、chunks 429 保持，工業 run sequence 持續更新。
 - 備份還原（E19 部分）：唯一臨時 DB `pg_dump -Fc` 後還原，關鍵表筆數一致（production_lines/equipment/fault_codes/incidents/maintenance_records/READY documents/chunks = `2|6|30|70|80|30|429`）。只清理由本測試建立的臨時 DB 與 dump；原 DB 與 `data/postgres` 均保留。Knowledge storage 檔案 hash 還原未驗證。
 - 瀏覽器/RWD：本機登入頁在 360、390、768、1024、1440 寬度檢查未見水平溢位；登入後核心頁面/操作與手機真機尚待使用者及真機驗收。首頁 HTTP 200。
-- 資源採樣（短暫單點，非負載/長時間測試）：backend 392.1 MiB/1.5 GiB（25.53%，CPU 0.21%）、db 39.93 MiB/1 GiB（3.90%，CPU 0.02%）、industrial 103.7 MiB/1.25 GiB（8.10%，CPU 0.05%）、web 13.2 MiB/128 MiB（10.31%，CPU 0%）；合計約 549 MiB / 3.875 GiB 限額。這不是 CX33 或 15 分鐘/24 小時資源驗收。
+- 資源採樣（2026-12-02 最新短暫單點、閒置；非負載/長時間測試）：backend 394.7 MiB/1.5 GiB（25.7%，CPU 2.18%）、db 44.82 MiB/1 GiB（4.38%，CPU 0.67%）、industrial 96.89 MiB/1.25 GiB（7.57%，CPU 0.04%）、web 10.67 MiB/128 MiB（8.34%，CPU 0%）；合計約 547 MiB / 3.875 GiB 限額。這不是 CX33 或 15 分鐘/24 小時資源驗收。
 
 ## 尚未執行或需使用者操作
 

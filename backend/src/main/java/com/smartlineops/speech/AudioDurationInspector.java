@@ -30,6 +30,7 @@ public class AudioDurationInspector {
         };
     }
 
+    // 依 WAV chunk 標頭計算時長，逐段檢查長度以避免不可信的 chunk size 越界。
     private OptionalDouble wavDuration(byte[] bytes) {
         try {
             int sampleRate = 0;
@@ -50,6 +51,7 @@ public class AudioDurationInspector {
         return OptionalDouble.empty();
     }
 
+    // 讀取 MP4 mvhd 時間刻度；檔案副檔名或瀏覽器宣告的 MIME 不作為格式判斷依據。
     private OptionalDouble mp4Duration(byte[] bytes) {
         for (int i = 4; i + 28 < bytes.length; i++) {
             if (bytes[i] != 'm' || bytes[i + 1] != 'v' || bytes[i + 2] != 'h' || bytes[i + 3] != 'd') continue;
@@ -71,6 +73,7 @@ public class AudioDurationInspector {
         return OptionalDouble.empty();
     }
 
+    // WebM 使用 EBML 元素中的 timecode scale 與 duration，缺少 duration 時交由上層拒絕。
     private OptionalDouble webmDuration(byte[] bytes) {
         long timecodeScale = findUnsignedElement(bytes, new byte[]{0x2a, (byte) 0xd7, (byte) 0xb1}, 1_000_000L);
         OptionalDouble duration = findFloatElement(bytes, new byte[]{0x44, (byte) 0x89});

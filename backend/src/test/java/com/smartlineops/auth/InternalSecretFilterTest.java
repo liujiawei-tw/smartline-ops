@@ -5,13 +5,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.smartlineops.config.SmartLineOpsProperties;
 import com.smartlineops.mcp.McpUserScopeRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.test.util.ReflectionTestUtils;
 
 class InternalSecretFilterTest {
 
@@ -21,9 +21,10 @@ class InternalSecretFilterTest {
     @BeforeEach
     void setUp() {
         scopeRegistry = mock(McpUserScopeRegistry.class);
-        filter = new InternalSecretFilter(scopeRegistry);
-        ReflectionTestUtils.setField(filter, "industrialSecret", "industrial-test-secret");
-        ReflectionTestUtils.setField(filter, "mcpSecret", "mcp-test-secret");
+        SmartLineOpsProperties properties = new SmartLineOpsProperties();
+        properties.getSecurity().setIndustrialSecret("industrial-test-secret");
+        properties.getSecurity().setMcpInternalSecret("mcp-test-secret");
+        filter = new InternalSecretFilter(scopeRegistry, properties);
     }
 
     @Test

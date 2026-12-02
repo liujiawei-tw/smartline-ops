@@ -4,13 +4,13 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
+import com.smartlineops.config.SmartLineOpsProperties;
 import com.smartlineops.mcp.McpUserScopeRegistry;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -19,12 +19,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class InternalSecretFilter extends OncePerRequestFilter {
 
     private final McpUserScopeRegistry mcpUserScopeRegistry;
-
-    @Value("${smartlineops.security.industrial-secret:}")
-    private String industrialSecret;
-
-    @Value("${smartlineops.security.mcp-internal-secret:}")
-    private String mcpSecret;
+    private final SmartLineOpsProperties properties;
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
@@ -36,10 +31,12 @@ public class InternalSecretFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain filterChain) throws ServletException, IOException {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        String expected = path.startsWith("/api/internal/industrial/") ? industrialSecret : mcpSecret;
+        String expected = path.startsWith("/api/internal/industrial/")
+                ? properties.getSecurity().getIndustrialSecret() : properties.getSecurity().getMcpInternalSecret();
         String headerName = path.startsWith("/api/internal/industrial/")
                 ? "X-Industrial-Secret" : "X-Mcp-Internal-Secret";
         String provided = request.getHeader(headerName);
+        // 內部通道拒絕空設定，並以固定時間比較避免洩漏 secret 前綴。
         if (expected == null || expected.isBlank() || provided == null ||
                 !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8),
                         provided.getBytes(StandardCharsets.UTF_8))) {

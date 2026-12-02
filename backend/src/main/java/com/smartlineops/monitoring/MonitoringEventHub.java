@@ -33,7 +33,7 @@ public class MonitoringEventHub {
         }
     }
 
-    @Scheduled(fixedDelayString = "${smartlineops.monitoring.sse-heartbeat-seconds:15}000")
+    @Scheduled(fixedDelayString = "#{@smartLineOpsProperties.monitoring.sseHeartbeatSeconds * 1000}")
     public void heartbeat() {
         for (SseEmitter client : clients) {
             send(client, "heartbeat", Map.of("observedAt", Instant.now()));

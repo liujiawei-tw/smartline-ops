@@ -2,6 +2,7 @@ package com.smartlineops.auth;
 
 import java.util.UUID;
 
+import com.smartlineops.config.SmartLineOpsProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
@@ -18,9 +19,7 @@ public class InitialUsersBootstrap implements ApplicationRunner {
 
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
-
-    @Value("${smartlineops.security.initial-admin-password:}")
-    private String initialAdminPassword;
+    private final SmartLineOpsProperties properties;
 
     @Value("${INITIAL_ENGINEER_PASSWORD:}")
     private String initialEngineerPassword;
@@ -31,9 +30,11 @@ public class InitialUsersBootstrap implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users", Integer.class);
+        // 僅在空資料庫建立初始帳號，服務重啟時不重設既有憑證。
         if (count != null && count > 0) {
             return;
         }
+        String initialAdminPassword = properties.getSecurity().getInitialAdminPassword();
         if (!validPassword(initialAdminPassword) || !validPassword(initialEngineerPassword) || !validPassword(initialViewerPassword)) {
             throw new IllegalStateException("首次啟動請為 admin、engineer、viewer 各設定至少 16 字元的初始密碼。");
         }

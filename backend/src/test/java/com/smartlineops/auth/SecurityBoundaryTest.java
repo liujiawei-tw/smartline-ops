@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.smartlineops.mcp.McpUserScopeRegistry;
+import com.smartlineops.config.SmartLineOpsProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -20,7 +21,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @WebMvcTest(SecurityBoundaryTest.ProbeController.class)
-@Import({SecurityBoundaryTest.SecurityTestConfiguration.class, SecurityBoundaryTest.ProbeController.class})
+@Import({SecurityBoundaryTest.SecurityTestConfiguration.class, SecurityBoundaryTest.ProbeController.class,
+        SmartLineOpsProperties.class})
 class SecurityBoundaryTest {
 
     @Autowired

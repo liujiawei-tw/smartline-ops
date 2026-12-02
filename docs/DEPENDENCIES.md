@@ -11,7 +11,7 @@
 | PostgreSQL / pgvector | 17 / 0.8.7 | `pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd`；https://github.com/pgvector/pgvector |
 | Node.js | 24.15.0 | `node:24.15.0-alpine@sha256:d1b3b4da11eefd5941e7f0b9cf17783fc99d9c6fc34884a665f40a06dbdfc94f`；https://nodejs.org/en/about/previous-releases |
 | React / TypeScript / Vite / Router / ECharts | 19.3.1 / 7.0.2 / 8.4.1 / 8.5.3 / 6.1.0 | `frontend/package-lock.json`；前端 TypeScript + Vite build PASS（707 modules）；npm audit 報告 0 vulnerabilities（2026-12-02） |
-| PDFBox / POI | 3.0.8 / 5.5.1 | Maven compiler 依賴解析完成；文件實際解析待資料驗證；https://pdfbox.apache.org/download、https://poi.apache.org/download.html |
+| PDFBox / POI | 3.0.8 / 5.5.1 | 四格式文件實際解析通過；PDF 繁中內容可抽取。https://pdfbox.apache.org/download、https://poi.apache.org/download.html |
 | Google GenAI Java SDK | 2.6.0 | Maven dependency；本機 Gemini chat、768 維 embedding 與 audio transcription 真實呼叫通過；https://github.com/googleapis/java-genai |
 | Nginx | 1.30.8-alpine | `nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3`；https://nginx.org/en/download.html |
 | Maven builder | 3.9.16 / Temurin 21 | `maven:3.9.16-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320` |
@@ -20,6 +20,6 @@
 | Gemini embedding | gemini-embedding-001 768維 | https://ai.google.dev/gemini-api/docs/embeddings |
 | Certbot | >=5.4 stable | https://letsencrypt.org/2026/03/11/shorter-certs-certbot |
 
-目前實際檢查：`& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package` PASS（18 tests，0 failures/errors/skipped）；`Set-Location frontend; npm run build` PASS（TypeScript + Vite 8.4.1）；`node --check industrial/fuxa/start.cjs` PASS；`powershell -ExecutionPolicy Bypass -File .\scripts\validate\validate.ps1` PASS（固定資料/FK/時間/四種原始文件解析與繁中 PDF 文字抽取）；`pwsh.exe -NoProfile -ExecutionPolicy Bypass -File industrial\fuxa\smoke-local.ps1 -KeepArtifactsOnFailure` PASS（FUXA/Node-RED 獨立 Docker smoke）；`docker compose config -q` 與完整 `docker compose up -d --build` PASS。四服務啟動、Flyway、資料 seed、Gemini 聊天/embedding/audio、MCP/RAG、S02/單碼解除/OFFLINE 重連/RESTORE、未登入 401/角色權限 403 及 Compose restart 均已實測；本機 pg_dump/restore 關鍵表筆數一致。30 題完整品質評估、A/B/C 對照、手機真機、CX33 資源及正式環境測試尚未執行。
+目前實際檢查：`& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package` PASS（22 tests，0 failures/errors/skipped）；`Set-Location frontend; npm run build` PASS（TypeScript + Vite 8.4.1）；`node --check industrial/fuxa/start.cjs` PASS；`powershell -ExecutionPolicy Bypass -File .\scripts\validate\validate.ps1` PASS（固定資料/FK/時間/四種原始文件解析與繁中 PDF 文字抽取）；`pwsh.exe -NoProfile -ExecutionPolicy Bypass -File industrial\fuxa\smoke-local.ps1 -KeepArtifactsOnFailure` PASS（FUXA/Node-RED 獨立 Docker smoke）；`docker compose config -q` 與完整 `docker compose up -d --build` PASS；最新 `docker compose up -d --build backend` 亦 PASS，Flyway V3 已套用且持久資料筆數維持。四服務啟動、資料 seed、Gemini 聊天/embedding/audio、MCP/RAG、V3 後 S02 3 告警/RESTORE 0 告警、單碼解除/OFFLINE 重連、未登入 401/角色權限 403 及 Compose restart 均已實測；本機 pg_dump/restore 關鍵表筆數一致。30 題完整品質評估、A/B/C 對照、手機真機、CX33 資源及正式環境測試尚未執行。
 
 Phase 0 補充欄位：實際版本、artifact/image tag/digest、官方來源、解析命令、日期、相容性結果 PASS/FAIL/BLOCKED/NOT_RUN。特別驗證 FUXA 內建 Node-RED 啟動及持久化、MCP 真實 handshake、Gemini chat/embedding/audio 實際帳號，不能把發行頁面當成整合測試。

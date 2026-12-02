@@ -9,6 +9,7 @@ import java.util.UUID;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.smartlineops.api.ApiException;
+import com.smartlineops.config.SmartLineOpsProperties;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
@@ -27,10 +28,10 @@ public class McpProtocolClient {
 
     public McpProtocolClient(ObjectMapper objectMapper,
                              @Value("${server.port:8080}") int port,
-                             @Value("${smartlineops.security.mcp-internal-secret:}") String internalSecret,
+                             SmartLineOpsProperties properties,
                              @Value("${SMARTLINEOPS_MCP_BASE_URL:}") String configuredBaseUrl) {
         this.objectMapper = objectMapper;
-        this.internalSecret = internalSecret;
+        this.internalSecret = properties.getSecurity().getMcpInternalSecret();
         String base = configuredBaseUrl == null || configuredBaseUrl.isBlank() ? "http://127.0.0.1:" + port : configuredBaseUrl;
         this.endpoint = base.replaceAll("/$", "") + "/mcp";
     }

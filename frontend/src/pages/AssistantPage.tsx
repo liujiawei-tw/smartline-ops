@@ -189,7 +189,7 @@ export function AssistantPage({ user }: { user: User }) {
   };
 
   return <main className="page assistant-page">
-    <PageHeading eyebrow="ASSISTED TROUBLESHOOTING" title="AI 維修助手" detail="依據設備狀態、技術文件與歷史紀錄整理可追溯的排查方向。" action={<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button>} />
+    <PageHeading eyebrow="維修協助" title="AI 維修助手" detail="依據設備狀態、技術文件與歷史紀錄整理可追溯的排查方向。" action={<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button>} />
     {error && <ErrorNotice message={error} />}{notice && <div className="success-notice" role="status">{notice}</div>}
     <div className="assistant-layout">
       <aside className="session-panel"><div className="session-panel-heading"><span>對話紀錄</span><button className="icon-button" onClick={() => void newSession()} aria-label="建立新對話">＋</button></div>{sessions.length ? <div className="session-list">{sessions.map((session) => <button key={session.id} className={`session-item${session.id === sessionId ? " selected" : ""}`} onClick={() => { setSessionId(session.id); setDraft(null); }}><strong>{session.title || session.equipmentCode || "新對話"}</strong><small>{session.equipmentCode || "未指定設備"} · {timeLabel(session.updatedAt)}</small></button>)}</div> : <p className="session-empty">開始一段新對話。</p>}</aside>

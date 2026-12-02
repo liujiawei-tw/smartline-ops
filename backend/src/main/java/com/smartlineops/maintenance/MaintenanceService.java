@@ -19,8 +19,8 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
+import com.smartlineops.config.SmartLineOpsProperties;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.core.Authentication;
@@ -41,10 +41,8 @@ public class MaintenanceService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
+    private final SmartLineOpsProperties properties;
     private final SecureRandom secureRandom = new SecureRandom();
-
-    @Value("${smartlineops.maintenance.draft-expiry-minutes:30}")
-    private int draftExpiryMinutes;
 
     public ApiDtos.IncidentResponse createIncident(IncidentCreate request, Authentication authentication) {
         validateEquipment(request.equipmentCode());
@@ -153,6 +151,7 @@ public class MaintenanceService {
     }
 
     public String prepareDraftConfirmation(UUID id, Integer version, Authentication authentication) {
+        // 只有草稿所屬使用者能在版本、期限與必填欄位通過檢查後取得高熵確認 token；資料庫只保存雜湊。
         UUID user = userId(authentication.getName());
         DraftPrepareResult prepared = transactionTemplate.execute(status -> {
             DraftFull draft = draftFull(id, user, true);
@@ -178,6 +177,7 @@ public class MaintenanceService {
     }
 
     public ApiDtos.MaintenanceRecordResponse createDraftRecordFromMcp(UUID draftId, int version, String confirmationToken) {
+        // MCP 寫入必須先由使用者取得一次性確認 token；交易內再次檢查版本、期限與草稿所屬使用者。
         UUID recordId = transactionTemplate.execute(status -> {
             DraftFull draft = draftFull(draftId, null, true);
             if ("CONFIRMED".equals(draft.state())) throw ApiException.forbidden("草稿確認 token 已使用。");
@@ -197,6 +197,7 @@ public class MaintenanceService {
     }
 
     public UUID completeDraftFeedbackFromMcp(UUID draftId, int version, String confirmationToken) {
+        // 紀錄與回饋共用草稿確認 token，且與狀態切換一起提交，避免重送造成重複寫入。
         return transactionTemplate.execute(status -> {
             DraftFull draft = draftFull(draftId, null, true);
             if ("CONFIRMED".equals(draft.state())) throw ApiException.forbidden("草稿確認 token 已使用。");
@@ -337,7 +338,7 @@ public class MaintenanceService {
         validateDraftPayload(payload, false);
         if (sessionId != null) verifyChatSessionOwner(sessionId, user);
         UUID id = UUID.randomUUID();
-        Instant expires = Instant.now().plus(draftExpiryMinutes, ChronoUnit.MINUTES);
+        Instant expires = Instant.now().plus(properties.getMaintenance().getDraftExpiryMinutes(), ChronoUnit.MINUTES);
         jdbcTemplate.update("""
                 INSERT INTO maintenance_drafts(id,user_id,session_id,payload,version,state,expires_at,created_at)
                 VALUES (?,?,?,?::jsonb,0,'PENDING',?,now())
@@ -622,7 +623,6 @@ public class MaintenanceService {
         return row;
     }
 
-    private void jsonHolder() { }
     private Map<String, Object> readMap(String json) {
         try { return objectMapper.readValue(json, new TypeReference<>() { }); }
         catch (Exception exception) { return Map.of(); }

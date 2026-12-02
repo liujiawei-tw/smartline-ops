@@ -18,6 +18,7 @@ import java.util.UUID;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
+import com.smartlineops.config.SmartLineOpsProperties;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,15 +43,13 @@ public class SeedDataLoader implements ApplicationRunner {
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
+    private final SmartLineOpsProperties properties;
 
     @Value("${SYNTHETIC_DATA_PATH:./synthetic-data}")
     private String configuredSeedPath;
 
     @Value("${SYNTHETIC_DOCUMENTS_PATH:}")
     private String configuredDocumentsPath;
-
-    @Value("${smartlineops.ingestion.storage-path:./data/knowledge}")
-    private String configuredStoragePath;
 
     @Override
     public void run(ApplicationArguments args) {
@@ -103,7 +102,7 @@ public class SeedDataLoader implements ApplicationRunner {
     }
 
     private List<DocumentSource> prepareDocumentCopies(JsonNode documents, Path seedRoot, Path documentRoot) throws Exception {
-        Path storageRoot = Path.of(configuredStoragePath).toAbsolutePath().normalize();
+        Path storageRoot = Path.of(properties.getIngestion().getStoragePath()).toAbsolutePath().normalize();
         Files.createDirectories(storageRoot);
         List<DocumentSource> result = new ArrayList<>();
         for (JsonNode document : documents) {

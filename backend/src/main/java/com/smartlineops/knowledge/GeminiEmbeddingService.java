@@ -7,6 +7,7 @@ import java.util.Optional;
 import com.google.genai.Client;
 import com.google.genai.types.EmbedContentConfig;
 import com.smartlineops.api.ApiException;
+import com.smartlineops.config.SmartLineOpsProperties;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -16,11 +17,18 @@ public class GeminiEmbeddingService {
     private static final int DIMENSIONS = 768;
     private static final int BATCH_SIZE = 64;
 
+    private final SmartLineOpsProperties properties;
+
     @Value("${spring.ai.google.genai.api-key:}")
     private String apiKey;
 
-    @Value("${smartlineops.embedding.model:gemini-embedding-001}")
-    private String model;
+    public GeminiEmbeddingService(SmartLineOpsProperties properties) {
+        this.properties = properties;
+        // pgvector schema 固定為 768 維；不相容設定需在啟動時明確失敗。
+        if (properties.getEmbedding().getDimensions() != DIMENSIONS) {
+            throw new IllegalStateException("embedding 維度必須與資料庫 vector(768) 相同。");
+        }
+    }
 
     public boolean available() { return apiKey != null && !apiKey.isBlank(); }
 
@@ -42,7 +50,7 @@ public class GeminiEmbeddingService {
                     .taskType(taskType).outputDimensionality(DIMENSIONS).build();
             for (int start = 0; start < texts.size(); start += BATCH_SIZE) {
                 List<String> batch = texts.subList(start, Math.min(texts.size(), start + BATCH_SIZE));
-                var response = client.models.embedContent(model, batch, config);
+                var response = client.models.embedContent(properties.getEmbedding().getModel(), batch, config);
                 var embeddings = response.embeddings().orElseThrow(() -> new IllegalStateException("Gemini 未回傳 embedding。"));
                 if (embeddings.size() != batch.size()) throw new IllegalStateException("Gemini embedding 回應數量不符。");
                 for (var embedding : embeddings) {

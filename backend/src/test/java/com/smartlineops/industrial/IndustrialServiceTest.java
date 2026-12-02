@@ -21,13 +21,13 @@ import java.util.UUID;
 import tools.jackson.databind.ObjectMapper;
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
+import com.smartlineops.config.SmartLineOpsProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowMapper;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestClient;
 
 class IndustrialServiceTest {
@@ -36,13 +36,32 @@ class IndustrialServiceTest {
     private static final UUID EQUIPMENT_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
     private static final UUID MODEL_ID = UUID.fromString("33333333-3333-4333-8333-333333333333");
     private static final UUID FAULT_CODE_ID = UUID.fromString("44444444-4444-4444-8444-444444444444");
+    private static final UUID PREVIOUS_RUN_ID = UUID.fromString("55555555-5555-4555-8555-555555555555");
+    private static final UUID ACTIVE_EVENT_ID = UUID.fromString("66666666-6666-4666-8666-666666666666");
 
     @Test
     void registrationRejectsCurrentRunId() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(contains("SELECT current_run_id FROM industrial_run_state"), any(RowMapper.class)))
+                .thenReturn(RUN_ID);
+        when(jdbc.update(contains("INSERT INTO industrial_run_registry"), eq(RUN_ID), any(Timestamp.class)))
+                .thenReturn(0);
         IndustrialService service = service(jdbc, 0, null);
 
         assertThatThrownBy(() -> service.registerRun(new ApiDtos.RunRegistration(RUN_ID, Instant.now())))
+                .isInstanceOf(ApiException.class)
+                .hasMessageContaining("不可重複註冊");
+    }
+
+    @Test
+    void registrationRejectsRetiredRunId() throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(contains("SELECT current_run_id FROM industrial_run_state"), any(RowMapper.class)))
+                .thenReturn(PREVIOUS_RUN_ID);
+        when(jdbc.update(contains("INSERT INTO industrial_run_registry"), eq(RUN_ID), any(Timestamp.class)))
+                .thenReturn(0);
+
+        assertThatThrownBy(() -> service(jdbc, 0, null).registerRun(new ApiDtos.RunRegistration(RUN_ID, Instant.now())))
                 .isInstanceOf(ApiException.class)
                 .hasMessageContaining("不可重複註冊");
     }
@@ -99,6 +118,30 @@ class IndustrialServiceTest {
                 .hasMessageContaining("不可重複包含相同故障代碼");
     }
 
+    @Test
+    void sequenceGapMarksReconciledClearAndUsesObservedAt() throws Exception {
+        Instant observedAt = Instant.now().minusSeconds(1);
+        JdbcTemplate jdbc = jdbcWithAlarmToReconcile(RUN_ID);
+        ApiDtos.IndustrialSnapshot snapshot = snapshotAt(UUID.randomUUID(), RUN_ID, 6, observedAt,
+                List.of(new ApiDtos.EquipmentSnapshot("CV-001", "RUNNING", java.util.Map.of(), List.of())));
+
+        service(jdbc, 4, null).acceptSnapshot(snapshot);
+
+        assertReconciledAlarmHasGapEvidence(jdbc, observedAt, "SEQUENCE_GAP");
+    }
+
+    @Test
+    void runChangeMarksReconciledClearAsDataGap() throws Exception {
+        Instant observedAt = Instant.now().minusSeconds(1);
+        JdbcTemplate jdbc = jdbcWithAlarmToReconcile(PREVIOUS_RUN_ID);
+        ApiDtos.IndustrialSnapshot snapshot = snapshotAt(UUID.randomUUID(), RUN_ID, 1, observedAt,
+                List.of(new ApiDtos.EquipmentSnapshot("CV-001", "RUNNING", java.util.Map.of(), List.of())));
+
+        service(jdbc, 0, null).acceptSnapshot(snapshot);
+
+        assertReconciledAlarmHasGapEvidence(jdbc, observedAt, "RUN_CHANGE");
+    }
+
     private JdbcTemplate configuredSnapshotJdbc() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.query(contains("FROM industrial_event_receipts"), any(ResultSetExtractor.class), any(UUID.class)))
@@ -118,13 +161,23 @@ class IndustrialServiceTest {
         return jdbc;
     }
 
+    private JdbcTemplate jdbcWithAlarmToReconcile(UUID previousRunId) throws Exception {
+        JdbcTemplate jdbc = configuredSnapshotJdbc();
+        when(jdbc.query(contains("FROM fault_events f JOIN fault_codes fc"), any(RowMapper.class), eq(EQUIPMENT_ID)))
+                .thenReturn(List.of(record("com.smartlineops.industrial.IndustrialService$ExistingAlarm",
+                        "CV100-A01", ACTIVE_EVENT_ID, UUID.randomUUID())));
+        when(jdbc.query(contains("SELECT run_id,sequence FROM equipment_status"), any(ResultSetExtractor.class), eq(EQUIPMENT_ID)))
+                .thenReturn(record("com.smartlineops.industrial.IndustrialService$EquipmentProgress", previousRunId, 2L));
+        return jdbc;
+    }
+
     private IndustrialService service(JdbcTemplate jdbc, long sequence, Integer receipt) throws Exception {
         when(jdbc.queryForObject(contains("SELECT current_run_id,last_sequence"), any(RowMapper.class)))
                 .thenReturn(record("com.smartlineops.industrial.IndustrialService$RunState", RUN_ID, sequence));
         ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-        IndustrialService service = new IndustrialService(jdbc, new ObjectMapper(), events, mock(RestClient.class));
-        ReflectionTestUtils.setField(service, "industrialSecret", "test-secret");
-        return service;
+        SmartLineOpsProperties properties = new SmartLineOpsProperties();
+        properties.getSecurity().setIndustrialSecret("test-secret");
+        return new IndustrialService(jdbc, new ObjectMapper(), events, mock(RestClient.class), properties);
     }
 
     private ApiDtos.IndustrialSnapshot snapshot(UUID eventId, UUID runId, long sequence,
@@ -132,7 +185,12 @@ class IndustrialServiceTest {
         List<ApiDtos.EquipmentSnapshot> completeEquipment = equipment.isEmpty()
                 ? List.of(new ApiDtos.EquipmentSnapshot("CV-001", "RUNNING", java.util.Map.of(), List.of()))
                 : equipment;
-        return new ApiDtos.IndustrialSnapshot(eventId, runId, sequence, Instant.now(), completeEquipment);
+        return snapshotAt(eventId, runId, sequence, Instant.now(), completeEquipment);
+    }
+
+    private ApiDtos.IndustrialSnapshot snapshotAt(UUID eventId, UUID runId, long sequence, Instant observedAt,
+                                                    List<ApiDtos.EquipmentSnapshot> equipment) {
+        return new ApiDtos.IndustrialSnapshot(eventId, runId, sequence, observedAt, equipment);
     }
 
     private Object record(String className, Object... values) throws Exception {
@@ -145,5 +203,19 @@ class IndustrialServiceTest {
     private void assertJsonbCast(List<String> statements, String insert) {
         assertThat(statements).filteredOn(statement -> statement.contains(insert))
                 .singleElement().satisfies(statement -> assertThat(statement).contains("?::jsonb"));
+    }
+
+    private void assertReconciledAlarmHasGapEvidence(JdbcTemplate jdbc, Instant observedAt, String gapType) throws Exception {
+        ArgumentCaptor<String> statements = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, atLeastOnce()).update(statements.capture(), any(Object[].class));
+        assertThat(statements.getAllValues()).filteredOn(statement -> statement.contains("UPDATE fault_events"))
+                .singleElement().satisfies(statement -> assertThat(statement)
+                        .contains("evidence=COALESCE(evidence,'{}'::jsonb)", "||?::jsonb"));
+
+        ArgumentCaptor<Object[]> parameters = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(contains("UPDATE fault_events"), parameters.capture());
+        assertThat(parameters.getValue()[0]).isEqualTo(Timestamp.from(observedAt));
+        assertThat(new ObjectMapper().readTree((String) parameters.getValue()[1]).path("dataGap").path("types").toString())
+                .contains(gapType);
     }
 }

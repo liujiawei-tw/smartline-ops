@@ -26,7 +26,7 @@ public class SmartLineOpsProperties {
     @Getter @Setter
     public static class Llm {
         private String provider = "gemini";
-        private String model = "gemini-3.5-flash-lite";
+        private String model = "gemini-3.8-flash";
         private double temperature = 0.2;
         private int requestTimeoutSeconds = 90;
     }

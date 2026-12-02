@@ -1,6 +1,6 @@
 # SmartLine-Ops｜依賴版本與實際驗證
 
-更新日期：2026-12-02。核心版本依規格鎖定；模組與全 Compose 已建置啟動。Gemini chat/embedding/audio、MCP/RAG、FUXA/Node-RED 及 S02/RESTORE 後端模擬控制皆有本機通過紀錄。
+更新日期：2026-12-03。核心版本依規格鎖定；模組與全 Compose 曾建置啟動。Gemini 3.5 chat/embedding/audio、MCP/RAG、FUXA/Node-RED 及 S02/RESTORE 後端模擬控制皆有歷史本機通過紀錄；本輪將 chat 切換至 Gemini 3.8 Flash，但其真實 API／structured output 尚未連線驗證。
 
 | 元件 | 固定版本線 | 查證／參考 |
 |---|---|---|
@@ -16,9 +16,12 @@
 | Nginx | 1.30.8-alpine | `nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3`；https://nginx.org/en/download.html |
 | Maven builder | 3.9.16 / Temurin 21 | `maven:3.9.16-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320` |
 | Maven Wrapper | 3.9.16 | `backend/.mvn/wrapper/maven-wrapper.properties`; `mvnw.cmd` compile PASS |
-| Gemini chat/audio | gemini-3.5-flash-lite | https://ai.google.dev/gemini-api/docs/models |
+| Gemini chat | gemini-3.8-flash | https://ai.google.dev/gemini-api/docs/models |
+| Gemini audio transcription | gemini-3.5-flash-lite | https://ai.google.dev/gemini-api/docs/models |
 | Gemini embedding | gemini-embedding-001 768維 | https://ai.google.dev/gemini-api/docs/embeddings |
 | Certbot | >=5.4 stable | https://letsencrypt.org/2026/03/11/shorter-certs-certbot |
+
+2026-12-03 變更驗證：`gemini-3.8-flash` 已列入 Chat 設定，語音模型仍是 `gemini-3.5-flash-lite`；編譯與 85 項後端單元測試通過，前端 Vite build 通過。Docker Engine 當下未啟動，故本輪未實際呼叫新模型、套用 V6 migration 或進行 Gemini + DB + MCP 整合測試；這些項目維持 `NOT_RUN`。
 
 目前實際檢查：`& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package` PASS（22 tests，0 failures/errors/skipped）；`Set-Location frontend; npm run build` PASS（TypeScript + Vite 8.4.1）；`node --check industrial/fuxa/start.cjs` PASS；`powershell -ExecutionPolicy Bypass -File .\scripts\validate\validate.ps1` PASS（固定資料/FK/時間/四種原始文件解析與繁中 PDF 文字抽取）；`pwsh.exe -NoProfile -ExecutionPolicy Bypass -File industrial\fuxa\smoke-local.ps1 -KeepArtifactsOnFailure` PASS（FUXA/Node-RED 獨立 Docker smoke）；`docker compose config -q` 與完整 `docker compose up -d --build` PASS；最新 `docker compose up -d --build backend` 亦 PASS，Flyway V3 已套用且持久資料筆數維持。四服務啟動、資料 seed、Gemini 聊天/embedding/audio、MCP/RAG、V3 後 S02 3 警報/RESTORE 0 警報、單碼解除/OFFLINE 重連、未登入 401/角色權限 403 及 Compose restart 均已實測；本機 pg_dump/restore 關鍵表筆數一致。30 題完整品質評估、A/B/C 對照、手機真機、CX33 資源及正式環境測試尚未執行。
 

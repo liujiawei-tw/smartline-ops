@@ -7,17 +7,103 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.smartlineops.maintenance.MaintenanceService;
+import com.smartlineops.api.ApiException;
+import com.smartlineops.chat.AlarmClearService;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.stereotype.Component;
 
-/** 寫入工具只接受後端在人工確認端點建立的一次性 token。 */
+/** 寫入工具只接受後端完成語意與領域驗證後簽發的一次性參數綁定授權。 */
 @Component
 public class McpWriteTools {
 
     private final MaintenanceService maintenanceService;
+    private final McpUserScopeRegistry userScopeRegistry;
+    private final AlarmClearService alarmClearService;
 
-    public McpWriteTools(MaintenanceService maintenanceService) { this.maintenanceService = maintenanceService; }
+    public McpWriteTools(MaintenanceService maintenanceService, McpUserScopeRegistry userScopeRegistry,
+                         AlarmClearService alarmClearService) {
+        this.maintenanceService = maintenanceService;
+        this.userScopeRegistry = userScopeRegistry;
+        this.alarmClearService = alarmClearService;
+    }
+
+    @McpTool(name = "create_maintenance_incident", description = "建立報修案件；須由後端在確認使用者操作意圖後提供一次性授權。", generateOutputSchema = true)
+    public Map<String, Object> createMaintenanceIncident(
+            @McpToolParam(description = "設備代碼") String equipmentCode,
+            @McpToolParam(required = false, description = "要關聯的作用中警報 occurrence UUID") List<String> alarmOccurrenceIds,
+            @McpToolParam(description = "後端短效使用者 scope，不可由模型產生") String userScope,
+            @McpToolParam(description = "後端一次性寫入授權，不可由模型產生") String writeGrant) {
+        List<String> alarms = alarmOccurrenceIds == null ? List.of() : List.copyOf(alarmOccurrenceIds);
+        Map<String,Object> arguments = Map.of("equipmentCode", equipmentCode, "alarmOccurrenceIds", alarms);
+        var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope, "create_maintenance_incident", arguments);
+        var incident = maintenanceService.createIncident(new MaintenanceService.IncidentCreate(equipmentCode, alarms, null), authentication);
+        return output(incident, List.of("incident:" + incident.id()));
+    }
+
+    @McpTool(name = "save_maintenance_draft", description = "建立或更新目前報修案件的維修草稿；以案件共用同一份未完成草稿。", generateOutputSchema = true)
+    public Map<String, Object> saveMaintenanceDraft(
+            @McpToolParam(description = "目前聊天會話 UUID") String sessionId,
+            @McpToolParam(required = false, description = "由伺服器選定的報修事件 UUID") String incidentId,
+            @McpToolParam(description = "本輪新增或更新的維修欄位") Map<String,Object> payload,
+            @McpToolParam(description = "後端短效使用者 scope，不可由模型產生") String userScope,
+            @McpToolParam(description = "後端一次性寫入授權，不可由模型產生") String writeGrant) {
+        Map<String,Object> arguments = new LinkedHashMap<>();
+        arguments.put("sessionId", sessionId);
+        if (incidentId != null && !incidentId.isBlank()) arguments.put("incidentId", incidentId);
+        arguments.put("payload", payload);
+        var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope, "save_maintenance_draft", arguments);
+        UUID session = parseId(sessionId, "sessionId");
+        UUID incident = incidentId == null || incidentId.isBlank() ? null : parseId(incidentId, "incidentId");
+        var draft = maintenanceService.saveChatDraft(session, incident, payload, authentication);
+        return output(draft, draft.payload().get("incidentId") == null ? List.of()
+                : List.of("incident:" + draft.payload().get("incidentId")));
+    }
+
+    @McpTool(name = "update_maintenance_incident_status", description = "依合法狀態轉移更新報修案件；須具備後端一次性授權。", generateOutputSchema = true)
+    public Map<String, Object> updateMaintenanceIncidentStatus(
+            @McpToolParam(description = "報修事件 UUID") String incidentId,
+            @McpToolParam(description = "目標狀態") String status,
+            @McpToolParam(description = "後端短效使用者 scope，不可由模型產生") String userScope,
+            @McpToolParam(description = "後端一次性寫入授權，不可由模型產生") String writeGrant) {
+        Map<String,Object> arguments = Map.of("incidentId", incidentId, "status", status);
+        var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope, "update_maintenance_incident_status", arguments);
+        var updated = maintenanceService.advanceIncident(parseId(incidentId, "incidentId"), status, authentication);
+        return output(updated, List.of("incident:" + updated.id()));
+    }
+
+    @McpTool(name = "preview_alarm_clear", description = "預覽指定設備或報修單關聯的作用中模擬警報；須具備後端一次性授權。", generateOutputSchema = true)
+    public Map<String,Object> previewAlarmClear(
+            @McpToolParam(description = "設備代碼") String equipmentCode,
+            @McpToolParam(required = false, description = "故障代碼清單；省略時須指定全部警報或報修單") List<String> alarmCodes,
+            @McpToolParam(description = "是否選取全部作用中警報") Boolean allAlarms,
+            @McpToolParam(required = false, description = "由伺服器確認的報修事件 UUID") String incidentId,
+            @McpToolParam(description = "後端短效使用者 scope，不可由模型產生") String userScope,
+            @McpToolParam(description = "後端一次性寫入授權，不可由模型產生") String writeGrant) {
+        Map<String,Object> arguments = new LinkedHashMap<>();
+        arguments.put("equipmentCode", equipmentCode);
+        arguments.put("alarmCodes", alarmCodes == null ? List.of() : List.copyOf(alarmCodes));
+        arguments.put("allAlarms", Boolean.TRUE.equals(allAlarms));
+        if (incidentId != null && !incidentId.isBlank()) arguments.put("incidentId", incidentId);
+        var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope, "preview_alarm_clear", arguments);
+        var preview = alarmClearService.preview(equipmentCode, alarmCodes, Boolean.TRUE.equals(allAlarms),
+                incidentId == null || incidentId.isBlank() ? null : parseId(incidentId,"incidentId"), authentication);
+        List<String> refs = ((List<?>)preview.get("alarms")).stream().map(value -> "alarm:" + ((Map<?,?>)value).get("occurrenceId")).toList();
+        return output(preview, refs);
+    }
+
+    @McpTool(name = "confirm_alarm_clear", description = "確認並送出預覽中指定 occurrence 的警報解除命令；會重新驗證警報仍為作用中。", generateOutputSchema = true)
+    public Map<String,Object> confirmAlarmClear(
+            @McpToolParam(description = "設備代碼") String equipmentCode,
+            @McpToolParam(description = "先前預覽保存的警報 occurrence 與故障代碼") List<Map<String,Object>> alarms,
+            @McpToolParam(description = "後端短效使用者 scope，不可由模型產生") String userScope,
+            @McpToolParam(description = "後端一次性寫入授權，不可由模型產生") String writeGrant) {
+        Map<String,Object> arguments = Map.of("equipmentCode",equipmentCode,"alarms",alarms);
+        var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope, "confirm_alarm_clear", arguments);
+        var result = alarmClearService.confirm(equipmentCode, alarms, authentication);
+        return output(Map.of("commandId",result.commandId(),"accepted",result.accepted()),
+                alarms.stream().map(alarm -> "alarm:" + alarm.get("occurrenceId")).toList());
+    }
 
     @McpTool(name = "create_maintenance_record", description = "在人工確認草稿後建立正式維修紀錄；需短效一次性確認 token。", generateOutputSchema = true)
     public Map<String, Object> createMaintenanceRecord(
@@ -40,6 +126,10 @@ public class McpWriteTools {
 
     private UUID parseId(String value) {
         try { return UUID.fromString(value); } catch (Exception exception) { throw new IllegalArgumentException("draftId 必須是 UUID。"); }
+    }
+
+    private UUID parseId(String value, String field) {
+        try { return UUID.fromString(value); } catch (Exception exception) { throw ApiException.invalid(field + " 必須是 UUID。"); }
     }
 
     private int requiredVersion(Integer value) {

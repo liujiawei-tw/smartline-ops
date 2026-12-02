@@ -79,7 +79,7 @@
 | Frontend | React 19、TypeScript、Vite、React Router、ECharts、SVG；簡單元件庫可用 shadcn/ui（以實際相容版本為準）；lockfile 固定依賴 |
 | FUXA | 官方 1.3.6 image、內建 Node-RED；使用原生 project export、Tag/Flow/Widget，不 Fork 整個專案 |
 | Parser | Apache PDFBox 3.x（PDF）、Apache POI 5.x（DOCX/XLSX）、Java UTF-8（TXT）；選實際安全 patch，限制解析資源 |
-| Gemini Chat | `gemini-3.5-flash-lite`；溫度 0.2 初值（若端點不接受，依官方限制調整並記錄） |
+| Gemini Chat | `gemini-3.8-flash`；溫度 0.2 初值（若端點不接受，依官方限制調整並記錄） |
 | Gemini Embedding | `gemini-embedding-001`、768 dimensions、同模型同維度；文件 RETRIEVAL_DOCUMENT、查詢 RETRIEVAL_QUERY（依官方實際 SDK 支援） |
 | Gemini Audio | 使用 Gemini Audio API 之音訊輸入→文字，預設 `gemini-3.5-flash-lite`，與 chat 分開配置；不使用 Live API/TTS。需對該模型實際測試錄音格式 |
 | Runtime | Ubuntu LTS x86_64、Docker Engine、Compose v2+ plugin、Nginx 靜態前端及 HTTPS 反代 |
@@ -290,6 +290,8 @@ ID 格式在 schema 固定為 UUID 或受限字串，不接受任意值；示意
 
 後端取得用戶權限與會話 → 判斷查詢/診斷/知識問答/草稿意圖（可用 Gemini 結構化分類，避免每輪強制多次模型請求） → 必要 MCP 讀取 → 必要 RAG → 整合 Gemini → 驗證來源結構與輸出 → 保存訊息。優先預取當前設備狀態/active alarms，避免模型忘記取證；純問答不需呼叫所有工具。LLM 若要求未知工具，拒絕且回報。最多 10 次工具呼叫、歷史案例最多 5、最近會話訊息 12 則、每輪整體 timeout 90 秒（初值）；外部 API 429/5xx 有有限 retry，回傳可理解錯誤。可用 SSE streaming 文字，但不是必要 P0；設備 SSE 是 P0。AI 服務失敗不可影響產線監控。
 
+2026-12-03 使用者明確調整：Chat 模型升為 `gemini-3.8-flash`；Audio 維持 `gemini-3.5-flash-lite`。Chat structured output 直接以 JSON schema 表達 ANSWER／DIAGNOSIS／NEEDS_INFO／COMMAND，以及操作、語意行為、本輪原句依據與欄位。模型不直接取得寫入 MCP tools；後端完成證據與業務驗證後才以短效、單次、參數綁定授權呼叫私有 MCP。報修、草稿、案件狀態與警報解除均走已驗證 MCP 寫入入口；維修正式紀錄沿用確認 token。
+
 ### 11.2 MCP 工具契約
 
 工具 input schema 明確、enum/長度/limit 限制；output 皆回 `data`、`sourceRefs`、`observedAt`、必要 `warnings`。不得接受任意 SQL、任意 URL 或 model 指定權限。權限來自服務端已認證使用者上下文。
@@ -396,7 +398,7 @@ SSE：同源 cookie auth；heartbeat 約15秒、限制每 user 連線；斷線�
 smartlineops:
   llm:
     provider: gemini
-    model: gemini-3.5-flash-lite
+    model: gemini-3.8-flash
     temperature: 0.2
     request-timeout-seconds: 90
   embedding:

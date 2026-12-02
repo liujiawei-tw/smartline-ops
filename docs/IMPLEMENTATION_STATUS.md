@@ -51,7 +51,7 @@
 
 - 工作根目錄與 GitHub remote 已確認；目前工作分支為 `feature/smartline-ops-mvp`。`.env` 由 Git 忽略，且不會輸出其內容。
 - 預設 Docker Compose 僅將 web 綁定本機 `127.0.0.1:18080`；PostgreSQL、backend、industrial 均不發布 host port。若使用 `industrial/compose.hmi-local.yaml`，FUXA 另綁 `127.0.0.1:1881` 作本機展示，詳見 `DEMO_RUNBOOK.md`；不得在正式部署套用。PostgreSQL 使用 `data/postgres` 持久目錄，禁止清除或重建該資料目錄。
-- 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換，預設 `gemini-3.5-flash-lite`；API key 只由 `.env` 注入。
+- 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換；目前 chat 預設 `gemini-3.8-flash`，語音轉寫獨立預設 `gemini-3.5-flash-lite`；API key 只由 `.env` 注入。
 - 正式主機 SSH/既有服務、GHCR 發布憑證、IP TLS 簽發/續期尚未查驗。未連線或變更正式 VPS。
 
 ## 2026-12-02 使用者回報修正（本機）
@@ -209,3 +209,20 @@
 - PASS：`docker compose build backend`、`up -d --no-deps backend`，最終 health UP；本機 Nginx reload 更新後端容器上游。無 migration，DB／industrial 保留。初次更新就緒前一次 HTTP 502 已排除；腳本加入就緒等待。
 - `git diff --check` PASS。基準 7b04ce4，功能分支 feature/smartline-ops-mvp；保留所有其他未提交修改。git fetch 沙箱初次拒絕，授權執行後 PASS；未更動分支歷史、提交／push 或正式部署。
 - NOT_RUN：登入後瀏覽器點擊及真機錄音，本輪以實際 API 文字輸入驗證；30 題整體評估與正式機驗收維持既有未完成狀態。單次語意流程通過不代表任何可能說法都已驗證。
+
+## 2026-12-03 Gemini 結構化輸出與 MCP 維修／警報操作
+
+- Chat 預設模型改為 `gemini-3.8-flash`；語音轉寫仍獨立使用 `gemini-3.5-flash-lite`。在同一個 Gemini 呼叫設定 JSON MIME type 與 response schema，讓模型回傳答案、診斷、澄清或操作候選；後端照常核對當輪原文、案件／設備、角色、欄位及狀態轉移。Gemini 官方模型頁列有 3.8 Flash，structured output 指引說明可用 schema 限制 JSON 回覆。
+- 新增私有 MCP 寫入入口：新增報修、儲存／更新維修草稿、更新案件狀態、預覽警報解除及確認解除。LLM 不會直接取得寫入 tools 或憑證；後端核准本輪意圖後，簽發綁定 user scope、工具名稱及標準化參數的 120 秒單次 grant，MCP 執行時立即消耗並再次驗證。
+- 維修草稿新增 incident 綁定欄位與更新時間。本人對同一 incident 在不同聊天更新時承接同一份未逾期草稿；無 incident 草稿仍限原 session。會話只會調出同 incident 或該會話未綁案草稿，避免切換案件後誤改上一案；更新合併欄位並延長有效期限。V6 migration 將舊草稿 payload 的有效 incidentId 回填成 FK。
+- 警報解除明確分為預覽及確認；確認只使用伺服器保存的五分鐘內預覽，再核對 occurrenceId 仍為作用中後才送命令。報修結案不會清除設備警報。維修正式紀錄仍透過原 MCP confirmation token 及冪等流程。
+- PASS：`backend/mvnw.cmd -f backend/pom.xml -B -ntp test`，85 tests，0 failures/errors/skipped；涵蓋結構化聊天命令、草稿／案件操作、警報預覽保護、scope 綁定及 grant 單次消耗。Java 21.0.10 / Spring Boot 4.2.0。
+- PASS：`npm run build`，TypeScript + Vite 8.4.1，708 modules；沿用既有 EquipmentPage chunk >500 kB 警告。`docker compose config -q`、`git diff --check` PASS。
+- NOT_RUN：新模型真實 API／structured output 及 Gemini API key 權限尚未用線上呼叫驗證；本機 Docker daemon 不可用，`docker compose ps` 回 Docker Engine pipe 連線失敗，`127.0.0.1:18080` 與 `:5432` 未監聽。因此 V6 migration、真實 Streamable HTTP MCP、自然語言完整 HTTP／DB E2E、登入後瀏覽器流程與 30 題評估未執行。本輪沒有對本機 DB、容器、使用者警報或正式環境進行操作。
+- 變更位於 `feature/smartline-ops-mvp`，目前基準 `e8ce7b8`；未建立 commit、push、PR 或部署。
+
+### 本輪程式碼推送（2026-12-03）
+
+- 依使用者明確要求，提交目前累積程式碼、V6 migration、測試及 UI/UX 原型文件至 `feature/smartline-ops-mvp`。基準 `e8ce7b8`，遠端 main 相同，遠端功能分支 `5f79abb` 為本機祖先，可正常推進。
+- PASS：`git fetch origin main feature/smartline-ops-mvp`、`git diff --check`；216 個可提交檔案的常見金鑰格式及本機長機密值比對未發現命中，`.env` 與持久資料維持忽略。
+- 本輪僅提交及推送；應用測試未重跑（NOT_RUN），前節 85 tests 等結果為先前實測紀錄。未合併 main、未操作容器或正式主機；既有 CI 由功能分支推送觸發，結果以該提交的 Actions 紀錄為準。

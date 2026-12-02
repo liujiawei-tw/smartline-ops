@@ -52,7 +52,7 @@ class SessionVersionFilterTest {
 
     @Test
     void mcpScopeAlsoExpiresWhenDatabaseVersionChanges() {
-        var registry = new McpUserScopeRegistry(jdbc);
+        var registry = new McpUserScopeRegistry(jdbc, new tools.jackson.databind.ObjectMapper());
         String token = registry.issue(SecurityContextHolder.getContext().getAuthentication());
         when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1, 0);
         assertThat(registry.isValid(token)).isTrue();

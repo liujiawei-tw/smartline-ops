@@ -20,7 +20,7 @@
 - HTTP bootstrap 使用 `compose.prod.yaml` 加 `compose.prod.bootstrap.yaml`；overlay 只保留 80/tcp 的 ACME challenge，其他 HTTP 路徑回 404。先執行 `docker compose -f compose.prod.yaml -f compose.prod.bootstrap.yaml config -q`，再依下方 Certbot 步驟 staging 驗證、正式簽發。正式憑證安裝完成後，改用單獨 `compose.prod.yaml` 啟用 HTTPS；正式 Nginx 設定僅由 `/api/` 轉送至 backend，沒有公開 actuator、FUXA、Node-RED、MCP 或資料庫路徑。
 - `deployment/backup.sh` 會先確認 backend/industrial 原本在 running，再暫停這兩個可寫入服務，取得 DB dump、7 張關鍵表筆數及 knowledge/FUXA 檔案的一致快照與 SHA256 清單；完成後自動啟動服務，並只輪替含有專案來源標記且超過保留數的備份。執行期間 API、SSE 與模擬會短暫中斷，請安排維護時段。`deployment/restore-verify.sh` 僅將資料還原到 `--network none`、沒有 published port 的暫存 PostgreSQL 容器，核對表筆數並在結束時清除自己建立的暫存容器/檔案。
 
-尚未在 feature branch 最新 commit 上實際執行 GitHub Actions、GHCR 發布、VPS Compose、Certbot、備份或還原腳本；設定檔可解析不代表正式部署已成功。
+已在 `aac6b4a` 執行 GitHub Actions：verify 與 private GHCR 三映像發布均 PASS；workflow digest 在該 Actions run summary。`546f278` 首次驗證曾因 Windows checkout 換行轉換造成 hash 失敗，現由 `.gitattributes` 修正並通過重跑。VPS Compose、Certbot、備份或還原腳本尚未實際執行；設定檔可解析或 image 已發布都不代表正式部署已成功。
 
 ## 正式檔案與啟動
 ```text

@@ -1,0 +1,5 @@
+# 僅供本機瀏覽器操作 HMI；不要在正式部署套用此 override。
+services:
+  industrial:
+    ports:
+      - "127.0.0.1:${FUXA_HOST_PORT:-1881}:1881"

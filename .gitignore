@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+!.env.prod.example
+.idea/
+data/**
+!data/.gitkeep
+.m2/
+backend/target/
+scripts/generate/target/
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/
+*.log
+*.tmp
+*.bak
+*.swp

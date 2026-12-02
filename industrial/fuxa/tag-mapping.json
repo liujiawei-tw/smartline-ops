@@ -1,0 +1,637 @@
+{
+  "version": "1.0.0",
+  "fuxaVersion": "1.3.6",
+  "source": [
+    "factory-spec.json",
+    "fault-codes.json",
+    "simulation-scenarios.json"
+  ],
+  "serverDeviceId": "0",
+  "equipment": {
+    "CV-001": {
+      "equipmentCode": "CV-001",
+      "lineCode": "LINE-A",
+      "modelCode": "CV-A100",
+      "metrics": {
+        "motorTempC": {
+          "tagId": "t_8f7ce976-cc81-5637-8012-4bb63edc8b14",
+          "tagName": "CV-001.motor_temp_c",
+          "type": "number",
+          "initialValue": 50,
+          "unit": "°C"
+        },
+        "motorCurrentA": {
+          "tagId": "t_e7fc8fa0-db34-5338-ba64-dc01434d1b40",
+          "tagName": "CV-001.motor_current_a",
+          "type": "number",
+          "initialValue": 4.5,
+          "unit": "A"
+        },
+        "speedMps": {
+          "tagId": "t_0faac579-8f9e-5977-90c4-bf46e9fb3e66",
+          "tagName": "CV-001.speed_mps",
+          "type": "number",
+          "initialValue": 0.75,
+          "unit": "m/s"
+        }
+      },
+      "operatingState": {
+        "tagId": "t_c4163ed4-af4d-5d03-bf81-fbb9d3528ae7",
+        "tagName": "CV-001.operating_state",
+        "type": "string",
+        "initialValue": "RUNNING",
+        "unit": ""
+      },
+      "alarmCount": {
+        "tagId": "t_7b7e71ce-6377-506c-a8f1-8ec2a4448416",
+        "tagName": "CV-001.alarm_count",
+        "type": "number",
+        "initialValue": 0,
+        "unit": "項"
+      },
+      "alarmLevel": {
+        "tagId": "t_06801074-09e7-5bda-91a7-419feef121cd",
+        "tagName": "CV-001.alarm_level",
+        "type": "string",
+        "initialValue": "NONE",
+        "unit": ""
+      },
+      "heartbeat": {
+        "tagId": "t_5e4c819d-b510-571a-9ee3-3f151139bfd7",
+        "tagName": "CV-001.heartbeat",
+        "type": "boolean",
+        "initialValue": true,
+        "unit": ""
+      },
+      "alarms": {
+        "CV-E001": {
+          "tagId": "t_d073abe4-c85c-5aaf-a55f-ef6c9b955881",
+          "tagName": "CV-001.alarm.CV-E001",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "感測器異常",
+          "severity": "WARNING"
+        },
+        "CV-E003": {
+          "tagId": "t_ce41f226-960a-5aac-ab43-7e70b4a80b2f",
+          "tagName": "CV-001.alarm.CV-E003",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "馬達過載",
+          "severity": "FAULT"
+        },
+        "CV-E005": {
+          "tagId": "t_aa88799c-4f35-53a0-841e-cf03b8943f3f",
+          "tagName": "CV-001.alarm.CV-E005",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "輸送速度異常",
+          "severity": "WARNING"
+        },
+        "CV-E007": {
+          "tagId": "t_5b79a089-ec1f-5ea4-a645-f0e133e149bf",
+          "tagName": "CV-001.alarm.CV-E007",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "馬達高溫",
+          "severity": "WARNING"
+        },
+        "CV-E009": {
+          "tagId": "t_51a834da-0f9f-5061-b1aa-5b6bf9a0297d",
+          "tagName": "CV-001.alarm.CV-E009",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "驅動通訊異常",
+          "severity": "FAULT"
+        }
+      }
+    },
+    "RB-001": {
+      "equipmentCode": "RB-001",
+      "lineCode": "LINE-A",
+      "modelCode": "RB-A100",
+      "metrics": {
+        "servoLoadPct": {
+          "tagId": "t_8e48dd38-6fee-5e9b-83ad-46eb2699779e",
+          "tagName": "RB-001.servo_load_pct",
+          "type": "number",
+          "initialValue": 45,
+          "unit": "%"
+        },
+        "cycleTimeS": {
+          "tagId": "t_6269e772-dbd4-5e7b-9fff-599d1a53e06c",
+          "tagName": "RB-001.cycle_time_s",
+          "type": "number",
+          "initialValue": 5,
+          "unit": "s"
+        },
+        "positionDeviationMm": {
+          "tagId": "t_8c9e1ff0-76f9-526c-90ae-e89633677c4c",
+          "tagName": "RB-001.position_deviation_mm",
+          "type": "number",
+          "initialValue": 0.3,
+          "unit": "mm"
+        }
+      },
+      "operatingState": {
+        "tagId": "t_f69b1bdb-218d-5973-97f5-992e1bf26ad5",
+        "tagName": "RB-001.operating_state",
+        "type": "string",
+        "initialValue": "RUNNING",
+        "unit": ""
+      },
+      "alarmCount": {
+        "tagId": "t_243dccda-f279-576e-8aac-ff2f2dfaf85e",
+        "tagName": "RB-001.alarm_count",
+        "type": "number",
+        "initialValue": 0,
+        "unit": "項"
+      },
+      "alarmLevel": {
+        "tagId": "t_73f435dd-698c-59ee-bedc-619a5bd9d664",
+        "tagName": "RB-001.alarm_level",
+        "type": "string",
+        "initialValue": "NONE",
+        "unit": ""
+      },
+      "heartbeat": {
+        "tagId": "t_940b0eed-950c-562e-89e4-19f48aabd21e",
+        "tagName": "RB-001.heartbeat",
+        "type": "boolean",
+        "initialValue": true,
+        "unit": ""
+      },
+      "alarms": {
+        "RB-E001": {
+          "tagId": "t_6c63b2b0-adee-54e7-88c7-aea5c7d2b07a",
+          "tagName": "RB-001.alarm.RB-E001",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "位置回饋異常",
+          "severity": "WARNING"
+        },
+        "RB-E002": {
+          "tagId": "t_a07569d7-966a-5c54-9adf-8f76123b0b0d",
+          "tagName": "RB-001.alarm.RB-E002",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "伺服驅動異常",
+          "severity": "FAULT"
+        },
+        "RB-E004": {
+          "tagId": "t_8acd60e7-3c75-515d-b316-58d99a694137",
+          "tagName": "RB-001.alarm.RB-E004",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "夾具動作逾時",
+          "severity": "WARNING"
+        },
+        "RB-E006": {
+          "tagId": "t_4a58d220-16fc-59d4-821a-76c341bd5d6e",
+          "tagName": "RB-001.alarm.RB-E006",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "動作週期異常",
+          "severity": "WARNING"
+        },
+        "RB-E008": {
+          "tagId": "t_c01c83fa-051f-5e79-b3bd-e609ac93bca5",
+          "tagName": "RB-001.alarm.RB-E008",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "控制器通訊異常",
+          "severity": "FAULT"
+        }
+      }
+    },
+    "VS-001": {
+      "equipmentCode": "VS-001",
+      "lineCode": "LINE-A",
+      "modelCode": "VS-A100",
+      "metrics": {
+        "cameraConnected": {
+          "tagId": "t_cc22e821-467a-5dc6-922c-c08a51a029e3",
+          "tagName": "VS-001.camera_connected",
+          "type": "boolean",
+          "initialValue": true,
+          "unit": "boolean"
+        },
+        "inspectionCount": {
+          "tagId": "t_c4ae0a8d-7550-5688-9857-d6ffee5fe116",
+          "tagName": "VS-001.inspection_count",
+          "type": "number",
+          "initialValue": 10420,
+          "unit": "count"
+        },
+        "imageQualityPct": {
+          "tagId": "t_c00b356a-9d50-5618-90f2-493c466c644e",
+          "tagName": "VS-001.image_quality_pct",
+          "type": "number",
+          "initialValue": 94.5,
+          "unit": "%"
+        }
+      },
+      "operatingState": {
+        "tagId": "t_aaf888dc-2a23-5c12-bb93-f36cbec7fda9",
+        "tagName": "VS-001.operating_state",
+        "type": "string",
+        "initialValue": "RUNNING",
+        "unit": ""
+      },
+      "alarmCount": {
+        "tagId": "t_9c571e41-9cc9-5bda-ae70-cdaa29ed18b5",
+        "tagName": "VS-001.alarm_count",
+        "type": "number",
+        "initialValue": 0,
+        "unit": "項"
+      },
+      "alarmLevel": {
+        "tagId": "t_cd934c5f-408c-57e4-8d36-d3894e49a431",
+        "tagName": "VS-001.alarm_level",
+        "type": "string",
+        "initialValue": "NONE",
+        "unit": ""
+      },
+      "heartbeat": {
+        "tagId": "t_56a01494-1582-5159-90ae-84372d82ba0a",
+        "tagName": "VS-001.heartbeat",
+        "type": "boolean",
+        "initialValue": true,
+        "unit": ""
+      },
+      "alarms": {
+        "VS-E001": {
+          "tagId": "t_0c951052-ec5b-5963-b06d-3d8bf91b31d8",
+          "tagName": "VS-001.alarm.VS-E001",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "相機通訊異常",
+          "severity": "FAULT"
+        },
+        "VS-E002": {
+          "tagId": "t_342aa7cf-b110-55b6-8223-1529349f0bba",
+          "tagName": "VS-001.alarm.VS-E002",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "光源異常",
+          "severity": "WARNING"
+        },
+        "VS-E003": {
+          "tagId": "t_caec577c-8dc9-52b1-8f4e-146910b31de2",
+          "tagName": "VS-001.alarm.VS-E003",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "影像品質異常",
+          "severity": "WARNING"
+        },
+        "VS-E005": {
+          "tagId": "t_9a4b225d-15c6-5b3b-917e-ec5f5d57a0d8",
+          "tagName": "VS-001.alarm.VS-E005",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "檢測逾時",
+          "severity": "WARNING"
+        },
+        "VS-E007": {
+          "tagId": "t_ff17b7c7-c615-5f89-acf8-6116a2d3aa21",
+          "tagName": "VS-001.alarm.VS-E007",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "檢測控制器異常",
+          "severity": "FAULT"
+        }
+      }
+    },
+    "CV-002": {
+      "equipmentCode": "CV-002",
+      "lineCode": "LINE-B",
+      "modelCode": "CV-B200",
+      "metrics": {
+        "motorTempC": {
+          "tagId": "t_39ff09b4-04d8-5492-acec-2c8927a46031",
+          "tagName": "CV-002.motor_temp_c",
+          "type": "number",
+          "initialValue": 50,
+          "unit": "°C"
+        },
+        "motorCurrentA": {
+          "tagId": "t_8b39d629-8efd-5ce4-b6ab-5997776507e4",
+          "tagName": "CV-002.motor_current_a",
+          "type": "number",
+          "initialValue": 4.5,
+          "unit": "A"
+        },
+        "speedMps": {
+          "tagId": "t_5361b4fe-9dc5-520b-a516-f6a920b67c6c",
+          "tagName": "CV-002.speed_mps",
+          "type": "number",
+          "initialValue": 0.75,
+          "unit": "m/s"
+        },
+        "driveTempC": {
+          "tagId": "t_afebf7cb-7d06-57e8-99a4-3ce2cf5fb786",
+          "tagName": "CV-002.drive_temp_c",
+          "type": "number",
+          "initialValue": 52.5,
+          "unit": "°C"
+        }
+      },
+      "operatingState": {
+        "tagId": "t_323abc29-cf5e-529d-89e7-09987930dedf",
+        "tagName": "CV-002.operating_state",
+        "type": "string",
+        "initialValue": "RUNNING",
+        "unit": ""
+      },
+      "alarmCount": {
+        "tagId": "t_b0066fda-fcbf-583f-9c74-29b2b193684a",
+        "tagName": "CV-002.alarm_count",
+        "type": "number",
+        "initialValue": 0,
+        "unit": "項"
+      },
+      "alarmLevel": {
+        "tagId": "t_f406747f-2070-56e5-a4b6-155ac69dbbe8",
+        "tagName": "CV-002.alarm_level",
+        "type": "string",
+        "initialValue": "NONE",
+        "unit": ""
+      },
+      "heartbeat": {
+        "tagId": "t_309a6123-c1b7-5642-99da-2220eb06bcc6",
+        "tagName": "CV-002.heartbeat",
+        "type": "boolean",
+        "initialValue": true,
+        "unit": ""
+      },
+      "alarms": {
+        "CV-E002": {
+          "tagId": "t_a8f92eb3-7336-5e05-bf1d-b06ffee98ecd",
+          "tagName": "CV-002.alarm.CV-E002",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "進料感測異常",
+          "severity": "WARNING"
+        },
+        "CV-E003": {
+          "tagId": "t_ad1fec79-8219-5e2b-bf48-073ad13d3065",
+          "tagName": "CV-002.alarm.CV-E003",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "馬達過載",
+          "severity": "FAULT"
+        },
+        "CV-E005": {
+          "tagId": "t_f9106534-41a2-52c1-91a0-eb04cbf4f359",
+          "tagName": "CV-002.alarm.CV-E005",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "輸送速度異常",
+          "severity": "WARNING"
+        },
+        "CV-E007": {
+          "tagId": "t_cb4922e0-5b0b-5494-904a-284cb40b7320",
+          "tagName": "CV-002.alarm.CV-E007",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "驅動器高溫",
+          "severity": "WARNING"
+        },
+        "CV-E010": {
+          "tagId": "t_b659aff8-3a3d-541a-bc98-dfba43bf81e4",
+          "tagName": "CV-002.alarm.CV-E010",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "安全連鎖訊號異常",
+          "severity": "FAULT"
+        }
+      }
+    },
+    "RB-002": {
+      "equipmentCode": "RB-002",
+      "lineCode": "LINE-B",
+      "modelCode": "RB-B200",
+      "metrics": {
+        "servoLoadPct": {
+          "tagId": "t_d590dbe2-356f-51f8-a699-5b7b1be54443",
+          "tagName": "RB-002.servo_load_pct",
+          "type": "number",
+          "initialValue": 45,
+          "unit": "%"
+        },
+        "cycleTimeS": {
+          "tagId": "t_81d70680-33f0-5b58-8400-0518d35dc807",
+          "tagName": "RB-002.cycle_time_s",
+          "type": "number",
+          "initialValue": 5,
+          "unit": "s"
+        },
+        "positionDeviationMm": {
+          "tagId": "t_7bb4ea99-4723-50e7-bdf5-ee4751a2a381",
+          "tagName": "RB-002.position_deviation_mm",
+          "type": "number",
+          "initialValue": 0.3,
+          "unit": "mm"
+        }
+      },
+      "operatingState": {
+        "tagId": "t_9fbf947c-50c0-5f95-a69b-4f1b3697c0e0",
+        "tagName": "RB-002.operating_state",
+        "type": "string",
+        "initialValue": "RUNNING",
+        "unit": ""
+      },
+      "alarmCount": {
+        "tagId": "t_2ca531b0-7cf8-5a60-9465-fad3c7a27461",
+        "tagName": "RB-002.alarm_count",
+        "type": "number",
+        "initialValue": 0,
+        "unit": "項"
+      },
+      "alarmLevel": {
+        "tagId": "t_82a70119-4125-5454-8a19-b2ece92e01d6",
+        "tagName": "RB-002.alarm_level",
+        "type": "string",
+        "initialValue": "NONE",
+        "unit": ""
+      },
+      "heartbeat": {
+        "tagId": "t_92020ce9-0311-598d-b73a-0b9580bbdb04",
+        "tagName": "RB-002.heartbeat",
+        "type": "boolean",
+        "initialValue": true,
+        "unit": ""
+      },
+      "alarms": {
+        "RB-E001": {
+          "tagId": "t_7e703ef7-87a9-546e-8a08-097cc71592fe",
+          "tagName": "RB-002.alarm.RB-E001",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "定位偏差",
+          "severity": "WARNING"
+        },
+        "RB-E002": {
+          "tagId": "t_d88c5ca7-c89a-51cb-a38d-6eed1ad7f5bd",
+          "tagName": "RB-002.alarm.RB-E002",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "伺服驅動異常",
+          "severity": "FAULT"
+        },
+        "RB-E004": {
+          "tagId": "t_1f8271b6-0551-5767-8174-1d0ce34e7612",
+          "tagName": "RB-002.alarm.RB-E004",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "夾具動作逾時",
+          "severity": "WARNING"
+        },
+        "RB-E007": {
+          "tagId": "t_de3c61ec-be2a-5588-83ec-21a90ef75cbd",
+          "tagName": "RB-002.alarm.RB-E007",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "進料等待逾時",
+          "severity": "WARNING"
+        },
+        "RB-E009": {
+          "tagId": "t_4b8f6cc3-9f18-5689-a4f0-41eb16a85d49",
+          "tagName": "RB-002.alarm.RB-E009",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "控制訊號異常",
+          "severity": "FAULT"
+        }
+      }
+    },
+    "VS-002": {
+      "equipmentCode": "VS-002",
+      "lineCode": "LINE-B",
+      "modelCode": "VS-B200",
+      "metrics": {
+        "cameraConnected": {
+          "tagId": "t_eaf64457-5322-5ec0-804a-0e868895726a",
+          "tagName": "VS-002.camera_connected",
+          "type": "boolean",
+          "initialValue": true,
+          "unit": "boolean"
+        },
+        "inspectionCount": {
+          "tagId": "t_220b881e-67c6-560d-b40c-31c2e07bf8a4",
+          "tagName": "VS-002.inspection_count",
+          "type": "number",
+          "initialValue": 18640,
+          "unit": "count"
+        },
+        "imageQualityPct": {
+          "tagId": "t_cbd8d96f-0227-538f-b532-ccf768422034",
+          "tagName": "VS-002.image_quality_pct",
+          "type": "number",
+          "initialValue": 94.5,
+          "unit": "%"
+        }
+      },
+      "operatingState": {
+        "tagId": "t_9bf889c5-4de1-5cdc-88dd-870cd7cdf3e3",
+        "tagName": "VS-002.operating_state",
+        "type": "string",
+        "initialValue": "RUNNING",
+        "unit": ""
+      },
+      "alarmCount": {
+        "tagId": "t_e5b6126f-861f-56ec-abd2-3e6a73398cbe",
+        "tagName": "VS-002.alarm_count",
+        "type": "number",
+        "initialValue": 0,
+        "unit": "項"
+      },
+      "alarmLevel": {
+        "tagId": "t_14bd1330-5864-5dbb-b910-e56bfc77ca75",
+        "tagName": "VS-002.alarm_level",
+        "type": "string",
+        "initialValue": "NONE",
+        "unit": ""
+      },
+      "heartbeat": {
+        "tagId": "t_0be0b974-5513-5adf-a69a-ba27632db4d9",
+        "tagName": "VS-002.heartbeat",
+        "type": "boolean",
+        "initialValue": true,
+        "unit": ""
+      },
+      "alarms": {
+        "VS-E001": {
+          "tagId": "t_dec94102-76a4-533f-89a0-ca160adeda76",
+          "tagName": "VS-002.alarm.VS-E001",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "相機通訊異常",
+          "severity": "FAULT"
+        },
+        "VS-E003": {
+          "tagId": "t_ec7747a7-33a9-536c-82d2-1d6f81d90fa7",
+          "tagName": "VS-002.alarm.VS-E003",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "影像品質異常",
+          "severity": "WARNING"
+        },
+        "VS-E004": {
+          "tagId": "t_2b042e3a-d5c2-585e-a62b-63919f4e5575",
+          "tagName": "VS-002.alarm.VS-E004",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "光源同步異常",
+          "severity": "WARNING"
+        },
+        "VS-E006": {
+          "tagId": "t_6903eb68-4ae9-5f25-816d-66a672f6879d",
+          "tagName": "VS-002.alarm.VS-E006",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "影像觸發逾時",
+          "severity": "WARNING"
+        },
+        "VS-E008": {
+          "tagId": "t_709d986b-cff8-5533-b8f6-3e6d5becad51",
+          "tagName": "VS-002.alarm.VS-E008",
+          "type": "boolean",
+          "initialValue": false,
+          "unit": "",
+          "title": "資料傳輸異常",
+          "severity": "FAULT"
+        }
+      }
+    }
+  }
+}

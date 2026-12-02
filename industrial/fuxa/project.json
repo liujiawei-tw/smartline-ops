@@ -1,0 +1,2785 @@
+{
+  "version": "1.01",
+  "name": "SmartLine-Ops 模擬產線",
+  "server": {
+    "id": "0",
+    "name": "FUXA Server",
+    "enabled": true,
+    "type": "FuxaServer",
+    "polling": 1000,
+    "property": {},
+    "tags": {
+      "t_c4163ed4-af4d-5d03-bf81-fbb9d3528ae7": {
+        "id": "t_c4163ed4-af4d-5d03-bf81-fbb9d3528ae7",
+        "name": "CV-001.operating_state",
+        "type": "string",
+        "init": "RUNNING",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 A 運轉狀態"
+      },
+      "t_7b7e71ce-6377-506c-a8f1-8ec2a4448416": {
+        "id": "t_7b7e71ce-6377-506c-a8f1-8ec2a4448416",
+        "name": "CV-001.alarm_count",
+        "type": "number",
+        "init": "0",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 A 警報數"
+      },
+      "t_06801074-09e7-5bda-91a7-419feef121cd": {
+        "id": "t_06801074-09e7-5bda-91a7-419feef121cd",
+        "name": "CV-001.alarm_level",
+        "type": "string",
+        "init": "NONE",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 A 警報等級"
+      },
+      "t_5e4c819d-b510-571a-9ee3-3f151139bfd7": {
+        "id": "t_5e4c819d-b510-571a-9ee3-3f151139bfd7",
+        "name": "CV-001.heartbeat",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 A 資料心跳"
+      },
+      "t_8f7ce976-cc81-5637-8012-4bb63edc8b14": {
+        "id": "t_8f7ce976-cc81-5637-8012-4bb63edc8b14",
+        "name": "CV-001.motor_temp_c",
+        "type": "number",
+        "init": "50",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 A 馬達溫度（°C）"
+      },
+      "t_e7fc8fa0-db34-5338-ba64-dc01434d1b40": {
+        "id": "t_e7fc8fa0-db34-5338-ba64-dc01434d1b40",
+        "name": "CV-001.motor_current_a",
+        "type": "number",
+        "init": "4.5",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 A 馬達電流（A）"
+      },
+      "t_0faac579-8f9e-5977-90c4-bf46e9fb3e66": {
+        "id": "t_0faac579-8f9e-5977-90c4-bf46e9fb3e66",
+        "name": "CV-001.speed_mps",
+        "type": "number",
+        "init": "0.75",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 A 輸送速度（m/s）"
+      },
+      "t_d073abe4-c85c-5aaf-a55f-ef6c9b955881": {
+        "id": "t_d073abe4-c85c-5aaf-a55f-ef6c9b955881",
+        "name": "CV-001.alarm.CV-E001",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-001 CV-E001 感測器異常"
+      },
+      "t_ce41f226-960a-5aac-ab43-7e70b4a80b2f": {
+        "id": "t_ce41f226-960a-5aac-ab43-7e70b4a80b2f",
+        "name": "CV-001.alarm.CV-E003",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-001 CV-E003 馬達過載"
+      },
+      "t_aa88799c-4f35-53a0-841e-cf03b8943f3f": {
+        "id": "t_aa88799c-4f35-53a0-841e-cf03b8943f3f",
+        "name": "CV-001.alarm.CV-E005",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-001 CV-E005 輸送速度異常"
+      },
+      "t_5b79a089-ec1f-5ea4-a645-f0e133e149bf": {
+        "id": "t_5b79a089-ec1f-5ea4-a645-f0e133e149bf",
+        "name": "CV-001.alarm.CV-E007",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-001 CV-E007 馬達高溫"
+      },
+      "t_51a834da-0f9f-5061-b1aa-5b6bf9a0297d": {
+        "id": "t_51a834da-0f9f-5061-b1aa-5b6bf9a0297d",
+        "name": "CV-001.alarm.CV-E009",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-001 CV-E009 驅動通訊異常"
+      },
+      "t_f69b1bdb-218d-5973-97f5-992e1bf26ad5": {
+        "id": "t_f69b1bdb-218d-5973-97f5-992e1bf26ad5",
+        "name": "RB-001.operating_state",
+        "type": "string",
+        "init": "RUNNING",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 A 運轉狀態"
+      },
+      "t_243dccda-f279-576e-8aac-ff2f2dfaf85e": {
+        "id": "t_243dccda-f279-576e-8aac-ff2f2dfaf85e",
+        "name": "RB-001.alarm_count",
+        "type": "number",
+        "init": "0",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 A 警報數"
+      },
+      "t_73f435dd-698c-59ee-bedc-619a5bd9d664": {
+        "id": "t_73f435dd-698c-59ee-bedc-619a5bd9d664",
+        "name": "RB-001.alarm_level",
+        "type": "string",
+        "init": "NONE",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 A 警報等級"
+      },
+      "t_940b0eed-950c-562e-89e4-19f48aabd21e": {
+        "id": "t_940b0eed-950c-562e-89e4-19f48aabd21e",
+        "name": "RB-001.heartbeat",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 A 資料心跳"
+      },
+      "t_8e48dd38-6fee-5e9b-83ad-46eb2699779e": {
+        "id": "t_8e48dd38-6fee-5e9b-83ad-46eb2699779e",
+        "name": "RB-001.servo_load_pct",
+        "type": "number",
+        "init": "45",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 A 伺服負載（%）"
+      },
+      "t_6269e772-dbd4-5e7b-9fff-599d1a53e06c": {
+        "id": "t_6269e772-dbd4-5e7b-9fff-599d1a53e06c",
+        "name": "RB-001.cycle_time_s",
+        "type": "number",
+        "init": "5",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 A 動作週期（s）"
+      },
+      "t_8c9e1ff0-76f9-526c-90ae-e89633677c4c": {
+        "id": "t_8c9e1ff0-76f9-526c-90ae-e89633677c4c",
+        "name": "RB-001.position_deviation_mm",
+        "type": "number",
+        "init": "0.3",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 A 定位偏差（mm）"
+      },
+      "t_6c63b2b0-adee-54e7-88c7-aea5c7d2b07a": {
+        "id": "t_6c63b2b0-adee-54e7-88c7-aea5c7d2b07a",
+        "name": "RB-001.alarm.RB-E001",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-001 RB-E001 位置回饋異常"
+      },
+      "t_a07569d7-966a-5c54-9adf-8f76123b0b0d": {
+        "id": "t_a07569d7-966a-5c54-9adf-8f76123b0b0d",
+        "name": "RB-001.alarm.RB-E002",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-001 RB-E002 伺服驅動異常"
+      },
+      "t_8acd60e7-3c75-515d-b316-58d99a694137": {
+        "id": "t_8acd60e7-3c75-515d-b316-58d99a694137",
+        "name": "RB-001.alarm.RB-E004",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-001 RB-E004 夾具動作逾時"
+      },
+      "t_4a58d220-16fc-59d4-821a-76c341bd5d6e": {
+        "id": "t_4a58d220-16fc-59d4-821a-76c341bd5d6e",
+        "name": "RB-001.alarm.RB-E006",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-001 RB-E006 動作週期異常"
+      },
+      "t_c01c83fa-051f-5e79-b3bd-e609ac93bca5": {
+        "id": "t_c01c83fa-051f-5e79-b3bd-e609ac93bca5",
+        "name": "RB-001.alarm.RB-E008",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-001 RB-E008 控制器通訊異常"
+      },
+      "t_aaf888dc-2a23-5c12-bb93-f36cbec7fda9": {
+        "id": "t_aaf888dc-2a23-5c12-bb93-f36cbec7fda9",
+        "name": "VS-001.operating_state",
+        "type": "string",
+        "init": "RUNNING",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 A 運轉狀態"
+      },
+      "t_9c571e41-9cc9-5bda-ae70-cdaa29ed18b5": {
+        "id": "t_9c571e41-9cc9-5bda-ae70-cdaa29ed18b5",
+        "name": "VS-001.alarm_count",
+        "type": "number",
+        "init": "0",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 A 警報數"
+      },
+      "t_cd934c5f-408c-57e4-8d36-d3894e49a431": {
+        "id": "t_cd934c5f-408c-57e4-8d36-d3894e49a431",
+        "name": "VS-001.alarm_level",
+        "type": "string",
+        "init": "NONE",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 A 警報等級"
+      },
+      "t_56a01494-1582-5159-90ae-84372d82ba0a": {
+        "id": "t_56a01494-1582-5159-90ae-84372d82ba0a",
+        "name": "VS-001.heartbeat",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 A 資料心跳"
+      },
+      "t_cc22e821-467a-5dc6-922c-c08a51a029e3": {
+        "id": "t_cc22e821-467a-5dc6-922c-c08a51a029e3",
+        "name": "VS-001.camera_connected",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 A 相機連線（boolean）"
+      },
+      "t_c4ae0a8d-7550-5688-9857-d6ffee5fe116": {
+        "id": "t_c4ae0a8d-7550-5688-9857-d6ffee5fe116",
+        "name": "VS-001.inspection_count",
+        "type": "number",
+        "init": "10420",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 A 檢測計數（count）"
+      },
+      "t_c00b356a-9d50-5618-90f2-493c466c644e": {
+        "id": "t_c00b356a-9d50-5618-90f2-493c466c644e",
+        "name": "VS-001.image_quality_pct",
+        "type": "number",
+        "init": "94.5",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 A 影像品質（%）"
+      },
+      "t_0c951052-ec5b-5963-b06d-3d8bf91b31d8": {
+        "id": "t_0c951052-ec5b-5963-b06d-3d8bf91b31d8",
+        "name": "VS-001.alarm.VS-E001",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-001 VS-E001 相機通訊異常"
+      },
+      "t_342aa7cf-b110-55b6-8223-1529349f0bba": {
+        "id": "t_342aa7cf-b110-55b6-8223-1529349f0bba",
+        "name": "VS-001.alarm.VS-E002",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-001 VS-E002 光源異常"
+      },
+      "t_caec577c-8dc9-52b1-8f4e-146910b31de2": {
+        "id": "t_caec577c-8dc9-52b1-8f4e-146910b31de2",
+        "name": "VS-001.alarm.VS-E003",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-001 VS-E003 影像品質異常"
+      },
+      "t_9a4b225d-15c6-5b3b-917e-ec5f5d57a0d8": {
+        "id": "t_9a4b225d-15c6-5b3b-917e-ec5f5d57a0d8",
+        "name": "VS-001.alarm.VS-E005",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-001 VS-E005 檢測逾時"
+      },
+      "t_ff17b7c7-c615-5f89-acf8-6116a2d3aa21": {
+        "id": "t_ff17b7c7-c615-5f89-acf8-6116a2d3aa21",
+        "name": "VS-001.alarm.VS-E007",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-001 VS-E007 檢測控制器異常"
+      },
+      "t_323abc29-cf5e-529d-89e7-09987930dedf": {
+        "id": "t_323abc29-cf5e-529d-89e7-09987930dedf",
+        "name": "CV-002.operating_state",
+        "type": "string",
+        "init": "RUNNING",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 運轉狀態"
+      },
+      "t_b0066fda-fcbf-583f-9c74-29b2b193684a": {
+        "id": "t_b0066fda-fcbf-583f-9c74-29b2b193684a",
+        "name": "CV-002.alarm_count",
+        "type": "number",
+        "init": "0",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 警報數"
+      },
+      "t_f406747f-2070-56e5-a4b6-155ac69dbbe8": {
+        "id": "t_f406747f-2070-56e5-a4b6-155ac69dbbe8",
+        "name": "CV-002.alarm_level",
+        "type": "string",
+        "init": "NONE",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 警報等級"
+      },
+      "t_309a6123-c1b7-5642-99da-2220eb06bcc6": {
+        "id": "t_309a6123-c1b7-5642-99da-2220eb06bcc6",
+        "name": "CV-002.heartbeat",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 資料心跳"
+      },
+      "t_39ff09b4-04d8-5492-acec-2c8927a46031": {
+        "id": "t_39ff09b4-04d8-5492-acec-2c8927a46031",
+        "name": "CV-002.motor_temp_c",
+        "type": "number",
+        "init": "50",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 馬達溫度（°C）"
+      },
+      "t_8b39d629-8efd-5ce4-b6ab-5997776507e4": {
+        "id": "t_8b39d629-8efd-5ce4-b6ab-5997776507e4",
+        "name": "CV-002.motor_current_a",
+        "type": "number",
+        "init": "4.5",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 馬達電流（A）"
+      },
+      "t_5361b4fe-9dc5-520b-a516-f6a920b67c6c": {
+        "id": "t_5361b4fe-9dc5-520b-a516-f6a920b67c6c",
+        "name": "CV-002.speed_mps",
+        "type": "number",
+        "init": "0.75",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 輸送速度（m/s）"
+      },
+      "t_afebf7cb-7d06-57e8-99a4-3ce2cf5fb786": {
+        "id": "t_afebf7cb-7d06-57e8-99a4-3ce2cf5fb786",
+        "name": "CV-002.drive_temp_c",
+        "type": "number",
+        "init": "52.5",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "進料輸送帶 B 驅動器溫度（°C）"
+      },
+      "t_a8f92eb3-7336-5e05-bf1d-b06ffee98ecd": {
+        "id": "t_a8f92eb3-7336-5e05-bf1d-b06ffee98ecd",
+        "name": "CV-002.alarm.CV-E002",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-002 CV-E002 進料感測異常"
+      },
+      "t_ad1fec79-8219-5e2b-bf48-073ad13d3065": {
+        "id": "t_ad1fec79-8219-5e2b-bf48-073ad13d3065",
+        "name": "CV-002.alarm.CV-E003",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-002 CV-E003 馬達過載"
+      },
+      "t_f9106534-41a2-52c1-91a0-eb04cbf4f359": {
+        "id": "t_f9106534-41a2-52c1-91a0-eb04cbf4f359",
+        "name": "CV-002.alarm.CV-E005",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-002 CV-E005 輸送速度異常"
+      },
+      "t_cb4922e0-5b0b-5494-904a-284cb40b7320": {
+        "id": "t_cb4922e0-5b0b-5494-904a-284cb40b7320",
+        "name": "CV-002.alarm.CV-E007",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-002 CV-E007 驅動器高溫"
+      },
+      "t_b659aff8-3a3d-541a-bc98-dfba43bf81e4": {
+        "id": "t_b659aff8-3a3d-541a-bc98-dfba43bf81e4",
+        "name": "CV-002.alarm.CV-E010",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "CV-002 CV-E010 安全連鎖訊號異常"
+      },
+      "t_9fbf947c-50c0-5f95-a69b-4f1b3697c0e0": {
+        "id": "t_9fbf947c-50c0-5f95-a69b-4f1b3697c0e0",
+        "name": "RB-002.operating_state",
+        "type": "string",
+        "init": "RUNNING",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 B 運轉狀態"
+      },
+      "t_2ca531b0-7cf8-5a60-9465-fad3c7a27461": {
+        "id": "t_2ca531b0-7cf8-5a60-9465-fad3c7a27461",
+        "name": "RB-002.alarm_count",
+        "type": "number",
+        "init": "0",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 B 警報數"
+      },
+      "t_82a70119-4125-5454-8a19-b2ece92e01d6": {
+        "id": "t_82a70119-4125-5454-8a19-b2ece92e01d6",
+        "name": "RB-002.alarm_level",
+        "type": "string",
+        "init": "NONE",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 B 警報等級"
+      },
+      "t_92020ce9-0311-598d-b73a-0b9580bbdb04": {
+        "id": "t_92020ce9-0311-598d-b73a-0b9580bbdb04",
+        "name": "RB-002.heartbeat",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 B 資料心跳"
+      },
+      "t_d590dbe2-356f-51f8-a699-5b7b1be54443": {
+        "id": "t_d590dbe2-356f-51f8-a699-5b7b1be54443",
+        "name": "RB-002.servo_load_pct",
+        "type": "number",
+        "init": "45",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 B 伺服負載（%）"
+      },
+      "t_81d70680-33f0-5b58-8400-0518d35dc807": {
+        "id": "t_81d70680-33f0-5b58-8400-0518d35dc807",
+        "name": "RB-002.cycle_time_s",
+        "type": "number",
+        "init": "5",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 B 動作週期（s）"
+      },
+      "t_7bb4ea99-4723-50e7-bdf5-ee4751a2a381": {
+        "id": "t_7bb4ea99-4723-50e7-bdf5-ee4751a2a381",
+        "name": "RB-002.position_deviation_mm",
+        "type": "number",
+        "init": "0.3",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "組裝機械手臂 B 定位偏差（mm）"
+      },
+      "t_7e703ef7-87a9-546e-8a08-097cc71592fe": {
+        "id": "t_7e703ef7-87a9-546e-8a08-097cc71592fe",
+        "name": "RB-002.alarm.RB-E001",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-002 RB-E001 定位偏差"
+      },
+      "t_d88c5ca7-c89a-51cb-a38d-6eed1ad7f5bd": {
+        "id": "t_d88c5ca7-c89a-51cb-a38d-6eed1ad7f5bd",
+        "name": "RB-002.alarm.RB-E002",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-002 RB-E002 伺服驅動異常"
+      },
+      "t_1f8271b6-0551-5767-8174-1d0ce34e7612": {
+        "id": "t_1f8271b6-0551-5767-8174-1d0ce34e7612",
+        "name": "RB-002.alarm.RB-E004",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-002 RB-E004 夾具動作逾時"
+      },
+      "t_de3c61ec-be2a-5588-83ec-21a90ef75cbd": {
+        "id": "t_de3c61ec-be2a-5588-83ec-21a90ef75cbd",
+        "name": "RB-002.alarm.RB-E007",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-002 RB-E007 進料等待逾時"
+      },
+      "t_4b8f6cc3-9f18-5689-a4f0-41eb16a85d49": {
+        "id": "t_4b8f6cc3-9f18-5689-a4f0-41eb16a85d49",
+        "name": "RB-002.alarm.RB-E009",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "RB-002 RB-E009 控制訊號異常"
+      },
+      "t_9bf889c5-4de1-5cdc-88dd-870cd7cdf3e3": {
+        "id": "t_9bf889c5-4de1-5cdc-88dd-870cd7cdf3e3",
+        "name": "VS-002.operating_state",
+        "type": "string",
+        "init": "RUNNING",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 B 運轉狀態"
+      },
+      "t_e5b6126f-861f-56ec-abd2-3e6a73398cbe": {
+        "id": "t_e5b6126f-861f-56ec-abd2-3e6a73398cbe",
+        "name": "VS-002.alarm_count",
+        "type": "number",
+        "init": "0",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 B 警報數"
+      },
+      "t_14bd1330-5864-5dbb-b910-e56bfc77ca75": {
+        "id": "t_14bd1330-5864-5dbb-b910-e56bfc77ca75",
+        "name": "VS-002.alarm_level",
+        "type": "string",
+        "init": "NONE",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 B 警報等級"
+      },
+      "t_0be0b974-5513-5adf-a69a-ba27632db4d9": {
+        "id": "t_0be0b974-5513-5adf-a69a-ba27632db4d9",
+        "name": "VS-002.heartbeat",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 B 資料心跳"
+      },
+      "t_eaf64457-5322-5ec0-804a-0e868895726a": {
+        "id": "t_eaf64457-5322-5ec0-804a-0e868895726a",
+        "name": "VS-002.camera_connected",
+        "type": "boolean",
+        "init": "true",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 B 相機連線（boolean）"
+      },
+      "t_220b881e-67c6-560d-b40c-31c2e07bf8a4": {
+        "id": "t_220b881e-67c6-560d-b40c-31c2e07bf8a4",
+        "name": "VS-002.inspection_count",
+        "type": "number",
+        "init": "18640",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 B 檢測計數（count）"
+      },
+      "t_cbd8d96f-0227-538f-b532-ccf768422034": {
+        "id": "t_cbd8d96f-0227-538f-b532-ccf768422034",
+        "name": "VS-002.image_quality_pct",
+        "type": "number",
+        "init": "94.5",
+        "format": 2,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "AOI 檢測設備 B 影像品質（%）"
+      },
+      "t_dec94102-76a4-533f-89a0-ca160adeda76": {
+        "id": "t_dec94102-76a4-533f-89a0-ca160adeda76",
+        "name": "VS-002.alarm.VS-E001",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-002 VS-E001 相機通訊異常"
+      },
+      "t_ec7747a7-33a9-536c-82d2-1d6f81d90fa7": {
+        "id": "t_ec7747a7-33a9-536c-82d2-1d6f81d90fa7",
+        "name": "VS-002.alarm.VS-E003",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-002 VS-E003 影像品質異常"
+      },
+      "t_2b042e3a-d5c2-585e-a62b-63919f4e5575": {
+        "id": "t_2b042e3a-d5c2-585e-a62b-63919f4e5575",
+        "name": "VS-002.alarm.VS-E004",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-002 VS-E004 光源同步異常"
+      },
+      "t_6903eb68-4ae9-5f25-816d-66a672f6879d": {
+        "id": "t_6903eb68-4ae9-5f25-816d-66a672f6879d",
+        "name": "VS-002.alarm.VS-E006",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-002 VS-E006 影像觸發逾時"
+      },
+      "t_709d986b-cff8-5533-b8f6-3e6d5becad51": {
+        "id": "t_709d986b-cff8-5533-b8f6-3e6d5becad51",
+        "name": "VS-002.alarm.VS-E008",
+        "type": "boolean",
+        "init": "false",
+        "format": 0,
+        "sysType": null,
+        "daq": {
+          "enabled": false,
+          "changed": false,
+          "interval": 60,
+          "restored": false
+        },
+        "description": "VS-002 VS-E008 資料傳輸異常"
+      }
+    }
+  },
+  "devices": {},
+  "hmi": {
+    "layout": {
+      "start": "19c0169f-675a-5b76-9872-8e9a8fbee0ac",
+      "autoresize": true,
+      "navigation": {
+        "items": [],
+        "bkcolor": "#f4f5f7",
+        "fgcolor": "#1d1d1d",
+        "mode": "item.navsmode-none",
+        "type": "item.navtype-text"
+      },
+      "header": {
+        "title": "SmartLine-Ops",
+        "alarms": "item.notifymode-hide",
+        "infos": "item.notifymode-hide",
+        "bkcolor": "#ffffff",
+        "fgcolor": "#142536",
+        "height": 46,
+        "buttonHeight": 36,
+        "items": [],
+        "itemsAnchor": "left",
+        "loginInfo": "username",
+        "language": "nothing"
+      },
+      "showdev": true,
+      "hidenavigation": true,
+      "zoom": "item.zoommode-autoresize",
+      "inputdialog": "false",
+      "theme": "",
+      "loginonstart": true,
+      "loginoverlaycolor": "none",
+      "show_connection_error": true,
+      "customStyles": ""
+    },
+    "views": [
+      {
+        "id": "19c0169f-675a-5b76-9872-8e9a8fbee0ac",
+        "name": "產線總覽",
+        "profile": {
+          "width": 1440,
+          "height": 920,
+          "bkcolor": "#f3f6fa",
+          "margin": 0,
+          "align": "topCenter",
+          "viewRenderDelay": 0
+        },
+        "items": {
+          "61584d87-7108-5b69-913a-504b958851a9": {
+            "id": "61584d87-7108-5b69-913a-504b958851a9",
+            "type": "svg-ext-value",
+            "name": "狀態",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_c4163ed4-af4d-5d03-bf81-fbb9d3528ae7",
+              "variableValue": "RUNNING",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "84840bc0-50e0-5601-a7d0-b7ae017f9b1f": {
+            "id": "84840bc0-50e0-5601-a7d0-b7ae017f9b1f",
+            "type": "svg-ext-value",
+            "name": "警報等級",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_06801074-09e7-5bda-91a7-419feef121cd",
+              "variableValue": "NONE",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "09254463-a531-581e-ba40-4e1c6190755c": {
+            "id": "09254463-a531-581e-ba40-4e1c6190755c",
+            "type": "svg-ext-value",
+            "name": "警報數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_7b7e71ce-6377-506c-a8f1-8ec2a4448416",
+              "variableValue": "0",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "項",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "ed5dd9a5-9c94-5f4c-8b52-a58dc3e4a373": {
+            "id": "ed5dd9a5-9c94-5f4c-8b52-a58dc3e4a373",
+            "type": "svg-ext-value",
+            "name": "心跳",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_5e4c819d-b510-571a-9ee3-3f151139bfd7",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "05a4e9b1-7a6f-5208-82fa-881c4b8ce8ce": {
+            "id": "05a4e9b1-7a6f-5208-82fa-881c4b8ce8ce",
+            "type": "svg-ext-value",
+            "name": "馬達溫度",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_8f7ce976-cc81-5637-8012-4bb63edc8b14",
+              "variableValue": "50",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "°C",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "4bc71d2e-20bb-569d-9430-b7105f937593": {
+            "id": "4bc71d2e-20bb-569d-9430-b7105f937593",
+            "type": "svg-ext-value",
+            "name": "馬達電流",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_e7fc8fa0-db34-5338-ba64-dc01434d1b40",
+              "variableValue": "4.5",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "A",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "b377fa98-7069-556e-9aa6-45d8684ac238": {
+            "id": "b377fa98-7069-556e-9aa6-45d8684ac238",
+            "type": "svg-ext-value",
+            "name": "輸送速度",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_0faac579-8f9e-5977-90c4-bf46e9fb3e66",
+              "variableValue": "0.75",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "m/s",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "93434c09-8e1c-5a27-b51a-5f5f593e195a": {
+            "id": "93434c09-8e1c-5a27-b51a-5f5f593e195a",
+            "type": "svg-ext-value",
+            "name": "CV-E001",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_d073abe4-c85c-5aaf-a55f-ef6c9b955881",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "d9757328-fe71-580c-aa95-18ad3e35d412": {
+            "id": "d9757328-fe71-580c-aa95-18ad3e35d412",
+            "type": "svg-ext-value",
+            "name": "CV-E003",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_ce41f226-960a-5aac-ab43-7e70b4a80b2f",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "3e297f59-1015-57bc-b162-53df4d806383": {
+            "id": "3e297f59-1015-57bc-b162-53df4d806383",
+            "type": "svg-ext-value",
+            "name": "CV-E005",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_aa88799c-4f35-53a0-841e-cf03b8943f3f",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "2d0ab9fb-ba9a-5423-94ec-b8572e04e4cd": {
+            "id": "2d0ab9fb-ba9a-5423-94ec-b8572e04e4cd",
+            "type": "svg-ext-value",
+            "name": "CV-E007",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_5b79a089-ec1f-5ea4-a645-f0e133e149bf",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "83f5c96e-e5de-5a4e-af05-34b808d3e1fb": {
+            "id": "83f5c96e-e5de-5a4e-af05-34b808d3e1fb",
+            "type": "svg-ext-value",
+            "name": "CV-E009",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_51a834da-0f9f-5061-b1aa-5b6bf9a0297d",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "1e6d0526-4f70-54f1-870c-3a29c1b7744f": {
+            "id": "1e6d0526-4f70-54f1-870c-3a29c1b7744f",
+            "type": "svg-ext-value",
+            "name": "狀態",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_f69b1bdb-218d-5973-97f5-992e1bf26ad5",
+              "variableValue": "RUNNING",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "6ed7f61a-dc93-5fa4-a0e3-8c0fc7dab0b0": {
+            "id": "6ed7f61a-dc93-5fa4-a0e3-8c0fc7dab0b0",
+            "type": "svg-ext-value",
+            "name": "警報等級",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_73f435dd-698c-59ee-bedc-619a5bd9d664",
+              "variableValue": "NONE",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "148a594c-7ab3-5a92-afcf-bc078c543747": {
+            "id": "148a594c-7ab3-5a92-afcf-bc078c543747",
+            "type": "svg-ext-value",
+            "name": "警報數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_243dccda-f279-576e-8aac-ff2f2dfaf85e",
+              "variableValue": "0",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "項",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "1bb5f3dd-902f-5bde-8181-f69c03a4fa0c": {
+            "id": "1bb5f3dd-902f-5bde-8181-f69c03a4fa0c",
+            "type": "svg-ext-value",
+            "name": "心跳",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_940b0eed-950c-562e-89e4-19f48aabd21e",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "c3f40d8c-f72c-5c76-8eb8-465ef270974d": {
+            "id": "c3f40d8c-f72c-5c76-8eb8-465ef270974d",
+            "type": "svg-ext-value",
+            "name": "伺服負載",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_8e48dd38-6fee-5e9b-83ad-46eb2699779e",
+              "variableValue": "45",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "%",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "13ddfcb4-5443-5110-a6d3-877a2e3118de": {
+            "id": "13ddfcb4-5443-5110-a6d3-877a2e3118de",
+            "type": "svg-ext-value",
+            "name": "動作週期",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_6269e772-dbd4-5e7b-9fff-599d1a53e06c",
+              "variableValue": "5",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "s",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "4e17d92e-4a76-5465-83e2-428bb51adc91": {
+            "id": "4e17d92e-4a76-5465-83e2-428bb51adc91",
+            "type": "svg-ext-value",
+            "name": "定位偏差",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_8c9e1ff0-76f9-526c-90ae-e89633677c4c",
+              "variableValue": "0.3",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "mm",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "3d6851a3-0f2a-5d04-a868-ed0aaa16e9c5": {
+            "id": "3d6851a3-0f2a-5d04-a868-ed0aaa16e9c5",
+            "type": "svg-ext-value",
+            "name": "RB-E001",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_6c63b2b0-adee-54e7-88c7-aea5c7d2b07a",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "76d31447-68d3-5781-b4a7-857ba40cc0f0": {
+            "id": "76d31447-68d3-5781-b4a7-857ba40cc0f0",
+            "type": "svg-ext-value",
+            "name": "RB-E002",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_a07569d7-966a-5c54-9adf-8f76123b0b0d",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "fecbddd4-4b62-5bc3-8f5a-dfbac2e5c406": {
+            "id": "fecbddd4-4b62-5bc3-8f5a-dfbac2e5c406",
+            "type": "svg-ext-value",
+            "name": "RB-E004",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_8acd60e7-3c75-515d-b316-58d99a694137",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "ea910d55-c7aa-517b-a18d-c0d9bd4035b7": {
+            "id": "ea910d55-c7aa-517b-a18d-c0d9bd4035b7",
+            "type": "svg-ext-value",
+            "name": "RB-E006",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_4a58d220-16fc-59d4-821a-76c341bd5d6e",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "08b24044-b720-55e9-b9f0-038e27b69677": {
+            "id": "08b24044-b720-55e9-b9f0-038e27b69677",
+            "type": "svg-ext-value",
+            "name": "RB-E008",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_c01c83fa-051f-5e79-b3bd-e609ac93bca5",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "c60d8224-bb86-5ade-9995-ffe168899f65": {
+            "id": "c60d8224-bb86-5ade-9995-ffe168899f65",
+            "type": "svg-ext-value",
+            "name": "狀態",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_aaf888dc-2a23-5c12-bb93-f36cbec7fda9",
+              "variableValue": "RUNNING",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "039ebb63-b163-51af-bc9f-a786b12546e4": {
+            "id": "039ebb63-b163-51af-bc9f-a786b12546e4",
+            "type": "svg-ext-value",
+            "name": "警報等級",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_cd934c5f-408c-57e4-8d36-d3894e49a431",
+              "variableValue": "NONE",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "88681b94-5acf-519a-ad66-2031eae36353": {
+            "id": "88681b94-5acf-519a-ad66-2031eae36353",
+            "type": "svg-ext-value",
+            "name": "警報數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_9c571e41-9cc9-5bda-ae70-cdaa29ed18b5",
+              "variableValue": "0",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "項",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "6a8bfa24-ca26-507a-b3e8-3f75f9b504f3": {
+            "id": "6a8bfa24-ca26-507a-b3e8-3f75f9b504f3",
+            "type": "svg-ext-value",
+            "name": "心跳",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_56a01494-1582-5159-90ae-84372d82ba0a",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "89de6fc8-bc3d-5ddb-9ba2-c17c57a3a1c1": {
+            "id": "89de6fc8-bc3d-5ddb-9ba2-c17c57a3a1c1",
+            "type": "svg-ext-value",
+            "name": "相機連線",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_cc22e821-467a-5dc6-922c-c08a51a029e3",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "boolean",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "0cdca95a-c4d1-545e-bfed-3b5ba293ece7": {
+            "id": "0cdca95a-c4d1-545e-bfed-3b5ba293ece7",
+            "type": "svg-ext-value",
+            "name": "檢測計數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_c4ae0a8d-7550-5688-9857-d6ffee5fe116",
+              "variableValue": "10420",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "count",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "5389db8a-370d-5be1-be4d-b8e3ff370018": {
+            "id": "5389db8a-370d-5be1-be4d-b8e3ff370018",
+            "type": "svg-ext-value",
+            "name": "影像品質",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_c00b356a-9d50-5618-90f2-493c466c644e",
+              "variableValue": "94.5",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "%",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "34d562af-5c89-57d0-bac8-c74d17c72799": {
+            "id": "34d562af-5c89-57d0-bac8-c74d17c72799",
+            "type": "svg-ext-value",
+            "name": "VS-E001",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_0c951052-ec5b-5963-b06d-3d8bf91b31d8",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "d40e499f-361d-56ac-bad3-2b00f2a226cd": {
+            "id": "d40e499f-361d-56ac-bad3-2b00f2a226cd",
+            "type": "svg-ext-value",
+            "name": "VS-E002",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_342aa7cf-b110-55b6-8223-1529349f0bba",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "b56b6608-5a7b-579a-8e2f-e4467e8e7fe4": {
+            "id": "b56b6608-5a7b-579a-8e2f-e4467e8e7fe4",
+            "type": "svg-ext-value",
+            "name": "VS-E003",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_caec577c-8dc9-52b1-8f4e-146910b31de2",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "7782b6e8-71f2-553b-a884-e007c4719938": {
+            "id": "7782b6e8-71f2-553b-a884-e007c4719938",
+            "type": "svg-ext-value",
+            "name": "VS-E005",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_9a4b225d-15c6-5b3b-917e-ec5f5d57a0d8",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "5aa85075-501a-5d11-8d6b-ea998f010208": {
+            "id": "5aa85075-501a-5d11-8d6b-ea998f010208",
+            "type": "svg-ext-value",
+            "name": "VS-E007",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_ff17b7c7-c615-5f89-acf8-6116a2d3aa21",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "2ff5816f-ef38-5657-9cdc-04ba30023b1a": {
+            "id": "2ff5816f-ef38-5657-9cdc-04ba30023b1a",
+            "type": "svg-ext-value",
+            "name": "狀態",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_323abc29-cf5e-529d-89e7-09987930dedf",
+              "variableValue": "RUNNING",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "b16d03fb-14c6-5a6b-b24e-3aa6b83643ae": {
+            "id": "b16d03fb-14c6-5a6b-b24e-3aa6b83643ae",
+            "type": "svg-ext-value",
+            "name": "警報等級",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_f406747f-2070-56e5-a4b6-155ac69dbbe8",
+              "variableValue": "NONE",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "47fa8770-c3c6-50e0-856f-2fab9dfd1805": {
+            "id": "47fa8770-c3c6-50e0-856f-2fab9dfd1805",
+            "type": "svg-ext-value",
+            "name": "警報數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_b0066fda-fcbf-583f-9c74-29b2b193684a",
+              "variableValue": "0",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "項",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "02d99076-3d65-5992-ac7e-ebd2e493aef6": {
+            "id": "02d99076-3d65-5992-ac7e-ebd2e493aef6",
+            "type": "svg-ext-value",
+            "name": "心跳",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_309a6123-c1b7-5642-99da-2220eb06bcc6",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "16b41a2f-c6e4-509f-8886-28dfd7045138": {
+            "id": "16b41a2f-c6e4-509f-8886-28dfd7045138",
+            "type": "svg-ext-value",
+            "name": "馬達溫度",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_39ff09b4-04d8-5492-acec-2c8927a46031",
+              "variableValue": "50",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "°C",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "54efd5b6-ab93-5806-af00-d8ed8cba1b58": {
+            "id": "54efd5b6-ab93-5806-af00-d8ed8cba1b58",
+            "type": "svg-ext-value",
+            "name": "馬達電流",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_8b39d629-8efd-5ce4-b6ab-5997776507e4",
+              "variableValue": "4.5",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "A",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "6128cc1b-dc0c-562b-90b8-d0f2c2aa52a4": {
+            "id": "6128cc1b-dc0c-562b-90b8-d0f2c2aa52a4",
+            "type": "svg-ext-value",
+            "name": "輸送速度",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_5361b4fe-9dc5-520b-a516-f6a920b67c6c",
+              "variableValue": "0.75",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "m/s",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "d56e7f11-9aa0-5b6f-b296-5036f825b4a7": {
+            "id": "d56e7f11-9aa0-5b6f-b296-5036f825b4a7",
+            "type": "svg-ext-value",
+            "name": "驅動器溫度",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_afebf7cb-7d06-57e8-99a4-3ce2cf5fb786",
+              "variableValue": "52.5",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "°C",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "5bb12c83-4ae0-5d60-adf1-ef582d2f9593": {
+            "id": "5bb12c83-4ae0-5d60-adf1-ef582d2f9593",
+            "type": "svg-ext-value",
+            "name": "CV-E002",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_a8f92eb3-7336-5e05-bf1d-b06ffee98ecd",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "c096a411-1fe4-5a6e-b6fc-505aad879ee8": {
+            "id": "c096a411-1fe4-5a6e-b6fc-505aad879ee8",
+            "type": "svg-ext-value",
+            "name": "CV-E003",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_ad1fec79-8219-5e2b-bf48-073ad13d3065",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "0988a2c4-fce7-51a1-88ab-65ca90394a41": {
+            "id": "0988a2c4-fce7-51a1-88ab-65ca90394a41",
+            "type": "svg-ext-value",
+            "name": "CV-E005",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_f9106534-41a2-52c1-91a0-eb04cbf4f359",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "45754c8b-cf59-563e-a7b2-10a85609cfce": {
+            "id": "45754c8b-cf59-563e-a7b2-10a85609cfce",
+            "type": "svg-ext-value",
+            "name": "CV-E007",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_cb4922e0-5b0b-5494-904a-284cb40b7320",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "ac493c74-da81-540d-82a9-4098a6530286": {
+            "id": "ac493c74-da81-540d-82a9-4098a6530286",
+            "type": "svg-ext-value",
+            "name": "CV-E010",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_b659aff8-3a3d-541a-bc98-dfba43bf81e4",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "df148bc4-5d20-51fb-a008-42fda36c2762": {
+            "id": "df148bc4-5d20-51fb-a008-42fda36c2762",
+            "type": "svg-ext-value",
+            "name": "狀態",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_9fbf947c-50c0-5f95-a69b-4f1b3697c0e0",
+              "variableValue": "RUNNING",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "6c7e5ded-e30e-56e9-aefb-6f47b39dea99": {
+            "id": "6c7e5ded-e30e-56e9-aefb-6f47b39dea99",
+            "type": "svg-ext-value",
+            "name": "警報等級",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_82a70119-4125-5454-8a19-b2ece92e01d6",
+              "variableValue": "NONE",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "e9bfc9c3-94d8-5ac2-8cea-9cfc99912f8b": {
+            "id": "e9bfc9c3-94d8-5ac2-8cea-9cfc99912f8b",
+            "type": "svg-ext-value",
+            "name": "警報數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_2ca531b0-7cf8-5a60-9465-fad3c7a27461",
+              "variableValue": "0",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "項",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "76684145-c84f-5886-b1a8-c35a2ab9eb84": {
+            "id": "76684145-c84f-5886-b1a8-c35a2ab9eb84",
+            "type": "svg-ext-value",
+            "name": "心跳",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_92020ce9-0311-598d-b73a-0b9580bbdb04",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "03b20b89-acc0-5795-b121-8d51b36976df": {
+            "id": "03b20b89-acc0-5795-b121-8d51b36976df",
+            "type": "svg-ext-value",
+            "name": "伺服負載",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_d590dbe2-356f-51f8-a699-5b7b1be54443",
+              "variableValue": "45",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "%",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "2881586d-6eee-5670-a9a6-5b43934aa711": {
+            "id": "2881586d-6eee-5670-a9a6-5b43934aa711",
+            "type": "svg-ext-value",
+            "name": "動作週期",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_81d70680-33f0-5b58-8400-0518d35dc807",
+              "variableValue": "5",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "s",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "f77da829-b5e8-5d45-a80a-bbae908aa1e8": {
+            "id": "f77da829-b5e8-5d45-a80a-bbae908aa1e8",
+            "type": "svg-ext-value",
+            "name": "定位偏差",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_7bb4ea99-4723-50e7-bdf5-ee4751a2a381",
+              "variableValue": "0.3",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "mm",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "8a5cdb59-b4c5-5e24-92ee-061e6d04268f": {
+            "id": "8a5cdb59-b4c5-5e24-92ee-061e6d04268f",
+            "type": "svg-ext-value",
+            "name": "RB-E001",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_7e703ef7-87a9-546e-8a08-097cc71592fe",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "d15990dd-1216-56c2-bfeb-67f659148b29": {
+            "id": "d15990dd-1216-56c2-bfeb-67f659148b29",
+            "type": "svg-ext-value",
+            "name": "RB-E002",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_d88c5ca7-c89a-51cb-a38d-6eed1ad7f5bd",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "ee834584-6305-5f1d-b864-d7a62ed33d21": {
+            "id": "ee834584-6305-5f1d-b864-d7a62ed33d21",
+            "type": "svg-ext-value",
+            "name": "RB-E004",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_1f8271b6-0551-5767-8174-1d0ce34e7612",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "ac6d4ccd-8815-56ea-9442-b11a1e062402": {
+            "id": "ac6d4ccd-8815-56ea-9442-b11a1e062402",
+            "type": "svg-ext-value",
+            "name": "RB-E007",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_de3c61ec-be2a-5588-83ec-21a90ef75cbd",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "ed4e0fa8-26e4-5c41-80e9-ddf39165f1ba": {
+            "id": "ed4e0fa8-26e4-5c41-80e9-ddf39165f1ba",
+            "type": "svg-ext-value",
+            "name": "RB-E009",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_4b8f6cc3-9f18-5689-a4f0-41eb16a85d49",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "8e408573-6e32-565e-981f-8d4b251ed852": {
+            "id": "8e408573-6e32-565e-981f-8d4b251ed852",
+            "type": "svg-ext-value",
+            "name": "狀態",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_9bf889c5-4de1-5cdc-88dd-870cd7cdf3e3",
+              "variableValue": "RUNNING",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "c9987a14-586e-5c55-8948-309f6bdb827c": {
+            "id": "c9987a14-586e-5c55-8948-309f6bdb827c",
+            "type": "svg-ext-value",
+            "name": "警報等級",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_14bd1330-5864-5dbb-b910-e56bfc77ca75",
+              "variableValue": "NONE",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "f053671d-c306-59d1-913f-d1324511a75c": {
+            "id": "f053671d-c306-59d1-913f-d1324511a75c",
+            "type": "svg-ext-value",
+            "name": "警報數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_e5b6126f-861f-56ec-abd2-3e6a73398cbe",
+              "variableValue": "0",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "項",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "3a686199-7abe-5be1-a613-8ca7a7413ba8": {
+            "id": "3a686199-7abe-5be1-a613-8ca7a7413ba8",
+            "type": "svg-ext-value",
+            "name": "心跳",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_0be0b974-5513-5adf-a69a-ba27632db4d9",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "1ebb79cb-ce76-576e-9fd6-db171c6ab32b": {
+            "id": "1ebb79cb-ce76-576e-9fd6-db171c6ab32b",
+            "type": "svg-ext-value",
+            "name": "相機連線",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_eaf64457-5322-5ec0-804a-0e868895726a",
+              "variableValue": "true",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "boolean",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "545530bf-75d7-58a7-b6b1-0318b4cfeea9": {
+            "id": "545530bf-75d7-58a7-b6b1-0318b4cfeea9",
+            "type": "svg-ext-value",
+            "name": "檢測計數",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_220b881e-67c6-560d-b40c-31c2e07bf8a4",
+              "variableValue": "18640",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "count",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "cf28fc87-68f3-5d5d-93c2-b78965750e31": {
+            "id": "cf28fc87-68f3-5d5d-93c2-b78965750e31",
+            "type": "svg-ext-value",
+            "name": "影像品質",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_cbd8d96f-0227-538f-b532-ccf768422034",
+              "variableValue": "94.5",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "%",
+                  "fractionDigits": 2
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "d39b2eb2-eebc-5edc-bd05-64a9e3131696": {
+            "id": "d39b2eb2-eebc-5edc-bd05-64a9e3131696",
+            "type": "svg-ext-value",
+            "name": "VS-E001",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_dec94102-76a4-533f-89a0-ca160adeda76",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "eb59633e-2609-5676-ac99-44bedc7de7e3": {
+            "id": "eb59633e-2609-5676-ac99-44bedc7de7e3",
+            "type": "svg-ext-value",
+            "name": "VS-E003",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_ec7747a7-33a9-536c-82d2-1d6f81d90fa7",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "c5e5c539-5933-537a-8cf4-8df61bbbc468": {
+            "id": "c5e5c539-5933-537a-8cf4-8df61bbbc468",
+            "type": "svg-ext-value",
+            "name": "VS-E004",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_2b042e3a-d5c2-585e-a62b-63919f4e5575",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "e4ec4fe5-eb3f-5812-bfb8-e183e3d43c0c": {
+            "id": "e4ec4fe5-eb3f-5812-bfb8-e183e3d43c0c",
+            "type": "svg-ext-value",
+            "name": "VS-E006",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_6903eb68-4ae9-5f25-816d-66a672f6879d",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          },
+          "222815a2-a7f5-5d46-91e1-a7994ac5195a": {
+            "id": "222815a2-a7f5-5d46-91e1-a7994ac5195a",
+            "type": "svg-ext-value",
+            "name": "VS-E008",
+            "label": "Value",
+            "hide": false,
+            "lock": true,
+            "property": {
+              "variableId": "t_709d986b-cff8-5533-b8f6-3e6d5becad51",
+              "variableValue": "false",
+              "ranges": [
+                {
+                  "type": "output",
+                  "text": "",
+                  "fractionDigits": 0
+                }
+              ],
+              "events": [],
+              "actions": [],
+              "readonly": true
+            }
+          }
+        },
+        "variables": {},
+        "svgcontent": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1440\" height=\"920\" viewBox=\"0 0 1440 920\"><rect width=\"1440\" height=\"920\" fill=\"#f3f6fa\"/><text x=\"32\" y=\"48\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"28\" font-weight=\"700\">SmartLine-Ops｜模擬產線總覽</text><text x=\"32\" y=\"76\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"15\">模擬產線，不連接實體設備</text><rect x=\"24\" y=\"104\" width=\"448\" height=\"370\" rx=\"16\" fill=\"#ffffff\" stroke=\"#d4dee8\" stroke-width=\"2\"/><text x=\"44\" y=\"138\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"20\" font-weight=\"700\">CV-001｜進料輸送帶 A</text><text x=\"44\" y=\"162\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">LINE-A · CV-A100</text><text x=\"44\" y=\"202\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">狀態</text><text id=\"61584d87-7108-5b69-913a-504b958851a9\" type=\"svg-ext-value\" x=\"148\" y=\"202\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>RUNNING</tspan></text><text x=\"250\" y=\"202\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報等級</text><text id=\"84840bc0-50e0-5601-a7d0-b7ae017f9b1f\" type=\"svg-ext-value\" x=\"354\" y=\"202\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>NONE</tspan></text><text x=\"44\" y=\"238\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報數</text><text id=\"09254463-a531-581e-ba40-4e1c6190755c\" type=\"svg-ext-value\" x=\"148\" y=\"238\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0</tspan></text><text x=\"250\" y=\"238\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">心跳</text><text id=\"ed5dd9a5-9c94-5f4c-8b52-a58dc3e4a373\" type=\"svg-ext-value\" x=\"354\" y=\"238\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"44\" y=\"274\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">馬達溫度</text><text id=\"05a4e9b1-7a6f-5208-82fa-881c4b8ce8ce\" type=\"svg-ext-value\" x=\"148\" y=\"274\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>50</tspan></text><text x=\"250\" y=\"274\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">馬達電流</text><text id=\"4bc71d2e-20bb-569d-9430-b7105f937593\" type=\"svg-ext-value\" x=\"354\" y=\"274\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>4.5</tspan></text><text x=\"44\" y=\"310\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">輸送速度</text><text id=\"b377fa98-7069-556e-9aa6-45d8684ac238\" type=\"svg-ext-value\" x=\"148\" y=\"310\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0.75</tspan></text><text x=\"250\" y=\"310\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E001</text><text id=\"93434c09-8e1c-5a27-b51a-5f5f593e195a\" type=\"svg-ext-value\" x=\"354\" y=\"310\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"44\" y=\"346\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E003</text><text id=\"d9757328-fe71-580c-aa95-18ad3e35d412\" type=\"svg-ext-value\" x=\"148\" y=\"346\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"250\" y=\"346\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E005</text><text id=\"3e297f59-1015-57bc-b162-53df4d806383\" type=\"svg-ext-value\" x=\"354\" y=\"346\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"44\" y=\"382\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E007</text><text id=\"2d0ab9fb-ba9a-5423-94ec-b8572e04e4cd\" type=\"svg-ext-value\" x=\"148\" y=\"382\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"250\" y=\"382\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E009</text><text id=\"83f5c96e-e5de-5a4e-af05-34b808d3e1fb\" type=\"svg-ext-value\" x=\"354\" y=\"382\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><rect x=\"496\" y=\"104\" width=\"448\" height=\"370\" rx=\"16\" fill=\"#ffffff\" stroke=\"#d4dee8\" stroke-width=\"2\"/><text x=\"516\" y=\"138\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"20\" font-weight=\"700\">RB-001｜組裝機械手臂 A</text><text x=\"516\" y=\"162\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">LINE-A · RB-A100</text><text x=\"516\" y=\"202\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">狀態</text><text id=\"1e6d0526-4f70-54f1-870c-3a29c1b7744f\" type=\"svg-ext-value\" x=\"620\" y=\"202\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>RUNNING</tspan></text><text x=\"722\" y=\"202\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報等級</text><text id=\"6ed7f61a-dc93-5fa4-a0e3-8c0fc7dab0b0\" type=\"svg-ext-value\" x=\"826\" y=\"202\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>NONE</tspan></text><text x=\"516\" y=\"238\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報數</text><text id=\"148a594c-7ab3-5a92-afcf-bc078c543747\" type=\"svg-ext-value\" x=\"620\" y=\"238\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0</tspan></text><text x=\"722\" y=\"238\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">心跳</text><text id=\"1bb5f3dd-902f-5bde-8181-f69c03a4fa0c\" type=\"svg-ext-value\" x=\"826\" y=\"238\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"516\" y=\"274\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">伺服負載</text><text id=\"c3f40d8c-f72c-5c76-8eb8-465ef270974d\" type=\"svg-ext-value\" x=\"620\" y=\"274\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>45</tspan></text><text x=\"722\" y=\"274\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">動作週期</text><text id=\"13ddfcb4-5443-5110-a6d3-877a2e3118de\" type=\"svg-ext-value\" x=\"826\" y=\"274\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>5</tspan></text><text x=\"516\" y=\"310\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">定位偏差</text><text id=\"4e17d92e-4a76-5465-83e2-428bb51adc91\" type=\"svg-ext-value\" x=\"620\" y=\"310\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0.3</tspan></text><text x=\"722\" y=\"310\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E001</text><text id=\"3d6851a3-0f2a-5d04-a868-ed0aaa16e9c5\" type=\"svg-ext-value\" x=\"826\" y=\"310\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"516\" y=\"346\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E002</text><text id=\"76d31447-68d3-5781-b4a7-857ba40cc0f0\" type=\"svg-ext-value\" x=\"620\" y=\"346\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"722\" y=\"346\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E004</text><text id=\"fecbddd4-4b62-5bc3-8f5a-dfbac2e5c406\" type=\"svg-ext-value\" x=\"826\" y=\"346\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"516\" y=\"382\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E006</text><text id=\"ea910d55-c7aa-517b-a18d-c0d9bd4035b7\" type=\"svg-ext-value\" x=\"620\" y=\"382\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"722\" y=\"382\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E008</text><text id=\"08b24044-b720-55e9-b9f0-038e27b69677\" type=\"svg-ext-value\" x=\"826\" y=\"382\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><rect x=\"968\" y=\"104\" width=\"448\" height=\"370\" rx=\"16\" fill=\"#ffffff\" stroke=\"#d4dee8\" stroke-width=\"2\"/><text x=\"988\" y=\"138\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"20\" font-weight=\"700\">VS-001｜AOI 檢測設備 A</text><text x=\"988\" y=\"162\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">LINE-A · VS-A100</text><text x=\"988\" y=\"202\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">狀態</text><text id=\"c60d8224-bb86-5ade-9995-ffe168899f65\" type=\"svg-ext-value\" x=\"1092\" y=\"202\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>RUNNING</tspan></text><text x=\"1194\" y=\"202\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報等級</text><text id=\"039ebb63-b163-51af-bc9f-a786b12546e4\" type=\"svg-ext-value\" x=\"1298\" y=\"202\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>NONE</tspan></text><text x=\"988\" y=\"238\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報數</text><text id=\"88681b94-5acf-519a-ad66-2031eae36353\" type=\"svg-ext-value\" x=\"1092\" y=\"238\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0</tspan></text><text x=\"1194\" y=\"238\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">心跳</text><text id=\"6a8bfa24-ca26-507a-b3e8-3f75f9b504f3\" type=\"svg-ext-value\" x=\"1298\" y=\"238\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"988\" y=\"274\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">相機連線</text><text id=\"89de6fc8-bc3d-5ddb-9ba2-c17c57a3a1c1\" type=\"svg-ext-value\" x=\"1092\" y=\"274\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"1194\" y=\"274\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">檢測計數</text><text id=\"0cdca95a-c4d1-545e-bfed-3b5ba293ece7\" type=\"svg-ext-value\" x=\"1298\" y=\"274\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>10420</tspan></text><text x=\"988\" y=\"310\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">影像品質</text><text id=\"5389db8a-370d-5be1-be4d-b8e3ff370018\" type=\"svg-ext-value\" x=\"1092\" y=\"310\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>94.5</tspan></text><text x=\"1194\" y=\"310\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E001</text><text id=\"34d562af-5c89-57d0-bac8-c74d17c72799\" type=\"svg-ext-value\" x=\"1298\" y=\"310\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"988\" y=\"346\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E002</text><text id=\"d40e499f-361d-56ac-bad3-2b00f2a226cd\" type=\"svg-ext-value\" x=\"1092\" y=\"346\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"1194\" y=\"346\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E003</text><text id=\"b56b6608-5a7b-579a-8e2f-e4467e8e7fe4\" type=\"svg-ext-value\" x=\"1298\" y=\"346\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"988\" y=\"382\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E005</text><text id=\"7782b6e8-71f2-553b-a884-e007c4719938\" type=\"svg-ext-value\" x=\"1092\" y=\"382\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"1194\" y=\"382\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E007</text><text id=\"5aa85075-501a-5d11-8d6b-ea998f010208\" type=\"svg-ext-value\" x=\"1298\" y=\"382\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><rect x=\"24\" y=\"504\" width=\"448\" height=\"370\" rx=\"16\" fill=\"#ffffff\" stroke=\"#d4dee8\" stroke-width=\"2\"/><text x=\"44\" y=\"538\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"20\" font-weight=\"700\">CV-002｜進料輸送帶 B</text><text x=\"44\" y=\"562\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">LINE-B · CV-B200</text><text x=\"44\" y=\"602\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">狀態</text><text id=\"2ff5816f-ef38-5657-9cdc-04ba30023b1a\" type=\"svg-ext-value\" x=\"148\" y=\"602\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>RUNNING</tspan></text><text x=\"250\" y=\"602\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報等級</text><text id=\"b16d03fb-14c6-5a6b-b24e-3aa6b83643ae\" type=\"svg-ext-value\" x=\"354\" y=\"602\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>NONE</tspan></text><text x=\"44\" y=\"638\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報數</text><text id=\"47fa8770-c3c6-50e0-856f-2fab9dfd1805\" type=\"svg-ext-value\" x=\"148\" y=\"638\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0</tspan></text><text x=\"250\" y=\"638\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">心跳</text><text id=\"02d99076-3d65-5992-ac7e-ebd2e493aef6\" type=\"svg-ext-value\" x=\"354\" y=\"638\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"44\" y=\"674\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">馬達溫度</text><text id=\"16b41a2f-c6e4-509f-8886-28dfd7045138\" type=\"svg-ext-value\" x=\"148\" y=\"674\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>50</tspan></text><text x=\"250\" y=\"674\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">馬達電流</text><text id=\"54efd5b6-ab93-5806-af00-d8ed8cba1b58\" type=\"svg-ext-value\" x=\"354\" y=\"674\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>4.5</tspan></text><text x=\"44\" y=\"710\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">輸送速度</text><text id=\"6128cc1b-dc0c-562b-90b8-d0f2c2aa52a4\" type=\"svg-ext-value\" x=\"148\" y=\"710\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0.75</tspan></text><text x=\"250\" y=\"710\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">驅動器溫度</text><text id=\"d56e7f11-9aa0-5b6f-b296-5036f825b4a7\" type=\"svg-ext-value\" x=\"354\" y=\"710\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>52.5</tspan></text><text x=\"44\" y=\"746\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E002</text><text id=\"5bb12c83-4ae0-5d60-adf1-ef582d2f9593\" type=\"svg-ext-value\" x=\"148\" y=\"746\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"250\" y=\"746\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E003</text><text id=\"c096a411-1fe4-5a6e-b6fc-505aad879ee8\" type=\"svg-ext-value\" x=\"354\" y=\"746\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"44\" y=\"782\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E005</text><text id=\"0988a2c4-fce7-51a1-88ab-65ca90394a41\" type=\"svg-ext-value\" x=\"148\" y=\"782\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"250\" y=\"782\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E007</text><text id=\"45754c8b-cf59-563e-a7b2-10a85609cfce\" type=\"svg-ext-value\" x=\"354\" y=\"782\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"44\" y=\"818\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">CV-E010</text><text id=\"ac493c74-da81-540d-82a9-4098a6530286\" type=\"svg-ext-value\" x=\"148\" y=\"818\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><rect x=\"496\" y=\"504\" width=\"448\" height=\"370\" rx=\"16\" fill=\"#ffffff\" stroke=\"#d4dee8\" stroke-width=\"2\"/><text x=\"516\" y=\"538\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"20\" font-weight=\"700\">RB-002｜組裝機械手臂 B</text><text x=\"516\" y=\"562\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">LINE-B · RB-B200</text><text x=\"516\" y=\"602\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">狀態</text><text id=\"df148bc4-5d20-51fb-a008-42fda36c2762\" type=\"svg-ext-value\" x=\"620\" y=\"602\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>RUNNING</tspan></text><text x=\"722\" y=\"602\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報等級</text><text id=\"6c7e5ded-e30e-56e9-aefb-6f47b39dea99\" type=\"svg-ext-value\" x=\"826\" y=\"602\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>NONE</tspan></text><text x=\"516\" y=\"638\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報數</text><text id=\"e9bfc9c3-94d8-5ac2-8cea-9cfc99912f8b\" type=\"svg-ext-value\" x=\"620\" y=\"638\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0</tspan></text><text x=\"722\" y=\"638\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">心跳</text><text id=\"76684145-c84f-5886-b1a8-c35a2ab9eb84\" type=\"svg-ext-value\" x=\"826\" y=\"638\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"516\" y=\"674\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">伺服負載</text><text id=\"03b20b89-acc0-5795-b121-8d51b36976df\" type=\"svg-ext-value\" x=\"620\" y=\"674\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>45</tspan></text><text x=\"722\" y=\"674\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">動作週期</text><text id=\"2881586d-6eee-5670-a9a6-5b43934aa711\" type=\"svg-ext-value\" x=\"826\" y=\"674\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>5</tspan></text><text x=\"516\" y=\"710\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">定位偏差</text><text id=\"f77da829-b5e8-5d45-a80a-bbae908aa1e8\" type=\"svg-ext-value\" x=\"620\" y=\"710\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0.3</tspan></text><text x=\"722\" y=\"710\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E001</text><text id=\"8a5cdb59-b4c5-5e24-92ee-061e6d04268f\" type=\"svg-ext-value\" x=\"826\" y=\"710\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"516\" y=\"746\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E002</text><text id=\"d15990dd-1216-56c2-bfeb-67f659148b29\" type=\"svg-ext-value\" x=\"620\" y=\"746\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"722\" y=\"746\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E004</text><text id=\"ee834584-6305-5f1d-b864-d7a62ed33d21\" type=\"svg-ext-value\" x=\"826\" y=\"746\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"516\" y=\"782\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E007</text><text id=\"ac6d4ccd-8815-56ea-9442-b11a1e062402\" type=\"svg-ext-value\" x=\"620\" y=\"782\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"722\" y=\"782\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">RB-E009</text><text id=\"ed4e0fa8-26e4-5c41-80e9-ddf39165f1ba\" type=\"svg-ext-value\" x=\"826\" y=\"782\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><rect x=\"968\" y=\"504\" width=\"448\" height=\"370\" rx=\"16\" fill=\"#ffffff\" stroke=\"#d4dee8\" stroke-width=\"2\"/><text x=\"988\" y=\"538\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"20\" font-weight=\"700\">VS-002｜AOI 檢測設備 B</text><text x=\"988\" y=\"562\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">LINE-B · VS-B200</text><text x=\"988\" y=\"602\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">狀態</text><text id=\"8e408573-6e32-565e-981f-8d4b251ed852\" type=\"svg-ext-value\" x=\"1092\" y=\"602\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>RUNNING</tspan></text><text x=\"1194\" y=\"602\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報等級</text><text id=\"c9987a14-586e-5c55-8948-309f6bdb827c\" type=\"svg-ext-value\" x=\"1298\" y=\"602\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>NONE</tspan></text><text x=\"988\" y=\"638\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">警報數</text><text id=\"f053671d-c306-59d1-913f-d1324511a75c\" type=\"svg-ext-value\" x=\"1092\" y=\"638\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>0</tspan></text><text x=\"1194\" y=\"638\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">心跳</text><text id=\"3a686199-7abe-5be1-a613-8ca7a7413ba8\" type=\"svg-ext-value\" x=\"1298\" y=\"638\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"988\" y=\"674\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">相機連線</text><text id=\"1ebb79cb-ce76-576e-9fd6-db171c6ab32b\" type=\"svg-ext-value\" x=\"1092\" y=\"674\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>是</tspan></text><text x=\"1194\" y=\"674\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">檢測計數</text><text id=\"545530bf-75d7-58a7-b6b1-0318b4cfeea9\" type=\"svg-ext-value\" x=\"1298\" y=\"674\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>18640</tspan></text><text x=\"988\" y=\"710\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">影像品質</text><text id=\"cf28fc87-68f3-5d5d-93c2-b78965750e31\" type=\"svg-ext-value\" x=\"1092\" y=\"710\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>94.5</tspan></text><text x=\"1194\" y=\"710\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E001</text><text id=\"d39b2eb2-eebc-5edc-bd05-64a9e3131696\" type=\"svg-ext-value\" x=\"1298\" y=\"710\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"988\" y=\"746\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E003</text><text id=\"eb59633e-2609-5676-ac99-44bedc7de7e3\" type=\"svg-ext-value\" x=\"1092\" y=\"746\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"1194\" y=\"746\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E004</text><text id=\"c5e5c539-5933-537a-8cf4-8df61bbbc468\" type=\"svg-ext-value\" x=\"1298\" y=\"746\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"988\" y=\"782\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E006</text><text id=\"e4ec4fe5-eb3f-5812-bfb8-e183e3d43c0c\" type=\"svg-ext-value\" x=\"1092\" y=\"782\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text><text x=\"1194\" y=\"782\" fill=\"#536578\" font-family=\"sans-serif\" font-size=\"13\">VS-E008</text><text id=\"222815a2-a7f5-5d46-91e1-a7994ac5195a\" type=\"svg-ext-value\" x=\"1298\" y=\"782\" fill=\"#142536\" font-family=\"sans-serif\" font-size=\"14\" font-weight=\"600\"><tspan>否</tspan></text></svg>",
+        "type": "svg",
+        "property": {
+          "events": []
+        }
+      }
+    ]
+  },
+  "charts": [],
+  "graphs": [],
+  "alarms": [],
+  "recipes": [],
+  "notifications": [],
+  "scripts": [],
+  "reports": [],
+  "texts": [],
+  "languages": {},
+  "plugin": [],
+  "mapsLocations": [],
+  "clientAccess": {}
+}

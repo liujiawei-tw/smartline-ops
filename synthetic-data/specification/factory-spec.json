@@ -1,0 +1,27 @@
+{
+  "specVersion": "1.0.0",
+  "factoryName": "SmartLine-Ops 虛擬組裝與檢測工廠",
+  "seed": 20261202,
+  "anchor": "2026-12-02T00:00:00Z",
+  "historyDays": 90,
+  "lines": [
+    {"code":"LINE-A","name":"A 線組裝與檢測線","description":"輸送、機械手臂組裝與 AOI 檢測。","sortOrder":1},
+    {"code":"LINE-B","name":"B 線組裝與檢測線","description":"輸送、機械手臂組裝與 AOI 檢測。","sortOrder":2}
+  ],
+  "equipment": [
+    {"code":"CV-001","lineCode":"LINE-A","name":"進料輸送帶 A","modelCode":"CV-A100","position":1,"upstreamCode":null},
+    {"code":"RB-001","lineCode":"LINE-A","name":"組裝機械手臂 A","modelCode":"RB-A100","position":2,"upstreamCode":"CV-001"},
+    {"code":"VS-001","lineCode":"LINE-A","name":"AOI 檢測設備 A","modelCode":"VS-A100","position":3,"upstreamCode":"RB-001"},
+    {"code":"CV-002","lineCode":"LINE-B","name":"進料輸送帶 B","modelCode":"CV-B200","position":1,"upstreamCode":null},
+    {"code":"RB-002","lineCode":"LINE-B","name":"組裝機械手臂 B","modelCode":"RB-B200","position":2,"upstreamCode":"CV-002"},
+    {"code":"VS-002","lineCode":"LINE-B","name":"AOI 檢測設備 B","modelCode":"VS-B200","position":3,"upstreamCode":"RB-002"}
+  ],
+  "models": [
+    {"code":"CV-A100","type":"CONVEYOR","description":"A 線進料輸送帶合成型號。","specs":{"motorTempC":{"unit":"°C","normalMin":42,"normalMax":58},"motorCurrentA":{"unit":"A","normalMin":3,"normalMax":6},"speedMps":{"unit":"m/s","normalMin":0.65,"normalMax":0.85}}},
+    {"code":"RB-A100","type":"ROBOT","description":"A 線組裝機械手臂合成型號。","specs":{"servoLoadPct":{"unit":"%","normalMin":30,"normalMax":60},"cycleTimeS":{"unit":"s","normalMin":4,"normalMax":6},"positionDeviationMm":{"unit":"mm","normalMin":0.1,"normalMax":0.5}}},
+    {"code":"VS-A100","type":"VISION","description":"A 線 AOI 檢測設備合成型號。","specs":{"cameraConnected":{"unit":"boolean","normal":true},"inspectionCount":{"unit":"count","normalMin":0,"monotonic":true},"imageQualityPct":{"unit":"%","normalMin":90,"normalMax":99}}},
+    {"code":"CV-B200","type":"CONVEYOR","description":"B 線進料輸送帶合成型號，含驅動器溫度指標。","specs":{"motorTempC":{"unit":"°C","normalMin":42,"normalMax":58},"motorCurrentA":{"unit":"A","normalMin":3,"normalMax":6},"speedMps":{"unit":"m/s","normalMin":0.65,"normalMax":0.85},"driveTempC":{"unit":"°C","normalMin":45,"normalMax":60,"scenarioMin":75,"scenarioMax":85}}},
+    {"code":"RB-B200","type":"ROBOT","description":"B 線組裝機械手臂合成型號。","specs":{"servoLoadPct":{"unit":"%","normalMin":30,"normalMax":60},"cycleTimeS":{"unit":"s","normalMin":4,"normalMax":6},"positionDeviationMm":{"unit":"mm","normalMin":0.1,"normalMax":0.5}}},
+    {"code":"VS-B200","type":"VISION","description":"B 線 AOI 檢測設備合成型號。","specs":{"cameraConnected":{"unit":"boolean","normal":true},"inspectionCount":{"unit":"count","normalMin":0,"monotonic":true},"imageQualityPct":{"unit":"%","normalMin":90,"normalMax":99}}}
+  ]
+}

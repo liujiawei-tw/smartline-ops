@@ -1,0 +1,116 @@
+name: SmartLine-Ops CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["feature/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - name: 取得原始碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: 設定 Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 驗證後端
+        shell: pwsh
+        run: .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package
+
+      - name: 驗證前端
+        shell: pwsh
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+          npm audit --audit-level=high
+
+      - name: 驗證合成資料
+        shell: pwsh
+        run: .\scripts\validate\validate.ps1
+
+      - name: 驗證工業啟動程式語法
+        shell: pwsh
+        run: node --check industrial/fuxa/start.cjs
+
+  publish-images:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: 取得原始碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: 登入 GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 建置並發布後端映像
+        id: backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          push: true
+          tags: ghcr.io/liujiawei-tw/smartline-ops-backend:${{ github.sha }}
+
+      - name: 建置並發布工業映像
+        id: industrial
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./industrial/Dockerfile
+          push: true
+          tags: ghcr.io/liujiawei-tw/smartline-ops-industrial:${{ github.sha }}
+
+      - name: 建置並發布 Web 映像
+        id: web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./deployment/Dockerfile.web
+          push: true
+          tags: ghcr.io/liujiawei-tw/smartline-ops-web:${{ github.sha }}
+
+      - name: 記錄映像 digest
+        shell: bash
+        run: |
+          {
+            echo "## 私有 GHCR 映像"
+            echo ""
+            echo "提交：\`${GITHUB_SHA}\`"
+            echo ""
+            echo "- Backend：\`ghcr.io/liujiawei-tw/smartline-ops-backend@${{ steps.backend.outputs.digest }}\`"
+            echo "- Industrial：\`ghcr.io/liujiawei-tw/smartline-ops-industrial@${{ steps.industrial.outputs.digest }}\`"
+            echo "- Web：\`ghcr.io/liujiawei-tw/smartline-ops-web@${{ steps.web.outputs.digest }}\`"
+            echo ""
+            echo "本工作流程不會部署或連線至正式主機。"
+          } >> "$GITHUB_STEP_SUMMARY"

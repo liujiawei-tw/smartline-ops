@@ -1,0 +1,6 @@
+# 合成資料的 manifest 以原始位元組計算雜湊，禁止 Git 轉換換行。
+synthetic-data/manifest.json -text
+synthetic-data/database/*.json -text
+synthetic-data/scenarios/*.json -text
+synthetic-data/evaluation/*.json -text
+synthetic-data/documents/txt/*.txt -text

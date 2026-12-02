@@ -26,6 +26,7 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.google.genai.GoogleGenAiChatOptions;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
@@ -34,6 +35,44 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class ChatService {
+
+    private static final String RESPONSE_SCHEMA = """
+            {
+              "type":"OBJECT",
+              "properties":{
+                "type":{"type":"STRING","enum":["ANSWER","DIAGNOSIS","NEEDS_INFO","COMMAND"]},
+                "text":{"type":"STRING"},
+                "summary":{"type":"STRING"},
+                "possibleCauses":{"type":"ARRAY","items":{"type":"OBJECT","properties":{
+                  "priority":{"type":"INTEGER"},"cause":{"type":"STRING"},"reason":{"type":"STRING"},
+                  "check":{"type":"STRING"},"sourceIds":{"type":"ARRAY","items":{"type":"STRING"}}
+                }}},
+                "recommendedActions":{"type":"ARRAY","items":{"type":"STRING"}},
+                "limitations":{"type":"ARRAY","items":{"type":"STRING"}},
+                "missingFields":{"type":"ARRAY","items":{"type":"STRING"}},
+                "command":{"type":"OBJECT","properties":{
+                  "operation":{"type":"STRING","enum":["CREATE_INCIDENT","SAVE_DRAFT","SHOW_DRAFT","CONFIRM_RECORD","UPDATE_STATUS","PREVIEW_ALARM_CLEAR","CONFIRM_ALARM_CLEAR"]},
+                  "speechAct":{"type":"STRING","enum":["REQUEST","CONFIRM","REPORT","NONE"]},
+                  "evidenceQuote":{"type":"STRING"},
+                  "payload":{"type":"OBJECT","properties":{
+                    "equipmentCode":{"type":"STRING"},"alarmOccurrenceIds":{"type":"ARRAY","items":{"type":"STRING"}},
+                    "causeStatus":{"type":"STRING","enum":["CONFIRMED","UNCONFIRMED"]},
+                    "confirmedCause":{"type":"STRING"},"actionTaken":{"type":"STRING"},
+                    "result":{"type":"STRING","enum":["RESOLVED","PARTIAL","FAILED","UNKNOWN"]},
+                    "startedAt":{"type":"STRING"},"finishedAt":{"type":"STRING"},
+                    "downtimeMinutes":{"type":"INTEGER"},"notes":{"type":"STRING"},
+                    "feedback":{"type":"OBJECT","properties":{"helpful":{"type":"BOOLEAN"},"comment":{"type":"STRING"}}}
+                  }},
+                  "status":{"type":"STRING","enum":["OPEN","DIAGNOSING","IN_REPAIR","RESOLVED","CLOSED"]},
+                  "closeRequested":{"type":"BOOLEAN"},"closeQuote":{"type":"STRING"},
+                  "recoveryQuote":{"type":"STRING"},"clarification":{"type":"STRING"},
+                  "alarmCodes":{"type":"ARRAY","items":{"type":"STRING"}},
+                  "allAlarms":{"type":"BOOLEAN"},"incidentAlarmsOnly":{"type":"BOOLEAN"}
+                }}
+              },
+              "required":["type"]
+            }
+            """;
 
     private static final Pattern EQUIPMENT_CODE = Pattern.compile("\\b(?:CV|RB|VS)-\\d{3}\\b");
     private static final Pattern MAINTENANCE_NUMBER = Pattern.compile("(?i)\\b(?:INC|MR)-[a-z0-9]+(?:-[a-z0-9]+)*\\b");
@@ -135,11 +174,6 @@ public class ChatService {
         if (session.incidentId() != null && equipmentCode != null && !equipmentCode.equals(session.equipmentCode())) {
             throw ApiException.invalid("對話關聯的維修事件與指定設備不一致。");
         }
-        String explicitEquipment = findEquipmentCode(request.text());
-        if (alarmClearService != null) {
-            var cleared = alarmClearService.handle(sessionId, request.text(), explicitEquipment == null ? equipmentCode : explicitEquipment, authentication);
-            if (cleared != null) return cleared;
-        }
         if (chatModelProvider.getIfAvailable() == null) throw ApiException.unavailable("Gemini Chat 服務尚未設定或目前不可用。");
         List<String> requestedAlarmIds = request.alarmOccurrenceIds();
         if (requestedAlarmIds != null) {
@@ -239,6 +273,14 @@ public class ChatService {
             Object incidentList = callMcp(scope, "list_maintenance_incidents", Map.of("equipmentCode", equipmentCode, "limit", 5), traces).data();
             context.put("incidentCandidates", incidentList);
             for (Map<String, Object> candidate : mapList(asMap(data(incidentList)).get("incidents"))) addIncidentSource(sources, candidate);
+            if (contextIncidentId != null) {
+                Object selected = callMcp(scope,"get_maintenance_incident",
+                        Map.of("incidentId",contextIncidentId.toString()),traces).data();
+                Map<String,Object> selectedData = asMap(data(selected));
+                context.put("selectedIncident",selectedData);
+                addIncidentSource(sources,selectedData);
+                addRecordSources(sources,Map.of("data",selectedData));
+            }
         } else {
             McpProtocolClient.ToolCallResult linesCall = callMcp(scope, "list_production_lines", Map.of(), traces);
             context.put("productionLines", linesCall.data());
@@ -260,6 +302,8 @@ public class ChatService {
         if (pendingDraft != null) context.put("pendingDraft", pendingDraft);
         List<Map<String,Object>> conversation = recentMessages(sessionId);
         context.put("conversation", conversation);
+        Map<String,Object> pendingAlarmPreview = pendingAlarmClearPreview(sessionId, user);
+        if (!pendingAlarmPreview.isEmpty()) context.put("pendingAlarmClearPreview", pendingAlarmPreview);
         context.put("currentEquipmentCode", equipmentCode == null ? "" : equipmentCode);
         context.put("currentIncidentId", contextIncidentId == null ? "" : contextIncidentId.toString());
         context.put("normalizedUserText", normalizeSpeech(request.text()));
@@ -316,9 +360,52 @@ public class ChatService {
                         }
                     }
                     if (!"NEEDS_INFO".equals(result.get("type"))) {
-                        if (code == null) { result.put("type","NEEDS_INFO"); result.put("text","你要處理哪一台設備？可以說產線與設備名稱，或設備代碼。"); }
+                    if (code == null) { result.put("type","NEEDS_INFO"); result.put("text","你要處理哪一台設備？可以說產線與設備名稱，或設備代碼。"); }
+                    else if ("PREVIEW_ALARM_CLEAR".equals(operation)) {
+                        List<String> codes = stringList(command.get("alarmCodes"));
+                        boolean allAlarms = Boolean.TRUE.equals(command.get("allAlarms"));
+                        boolean incidentOnly = Boolean.TRUE.equals(command.get("incidentAlarmsOnly"));
+                        UUID linkedIncident = incidentOnly ? target : null;
+                        if (!allAlarms && codes.isEmpty() && linkedIncident == null) {
+                            result.put("type","NEEDS_INFO");
+                            result.put("text","請告訴我要解除哪個故障代碼的警報；若要解除這張報修單關聯的警報，也可以直接這樣說。");
+                        } else {
+                            Map<String,Object> args = new LinkedHashMap<>();
+                            args.put("equipmentCode",code); args.put("alarmCodes",codes); args.put("allAlarms",allAlarms);
+                            if (linkedIncident != null) args.put("incidentId",linkedIncident.toString());
+                            try {
+                                Object previewData = authorizedWrite(authentication,"preview_alarm_clear",args,Object.class,traces);
+                                Map<String,Object> preview = asMap(previewData);
+                                result.put("alarmClearPreview",preview);
+                                List<String> previewCodes = mapList(preview.get("alarms")).stream().map(alarm -> text(alarm.get("code"))).toList();
+                                result.put("text","我找到 " + code + " 目前作用中的警報：" + previewCodes + "。確認要解除這些警報的話，回我「好，解除」就可以。");
+                            } catch (ApiException exception) {
+                                result.put("type","NEEDS_INFO");
+                                result.put("text",exception.getMessage());
+                            }
+                        }
+                    } else if ("CONFIRM_ALARM_CLEAR".equals(operation)) {
+                        if (pendingAlarmPreview.isEmpty()) {
+                            result.put("type","NEEDS_INFO");
+                            result.put("text","目前沒有待確認的警報解除預覽。請重新告訴我要解除哪台設備的哪些警報。");
+                        } else {
+                            String previewEquipment = text(pendingAlarmPreview.get("equipmentCode"));
+                            List<Map<String,Object>> previewAlarms = mapList(pendingAlarmPreview.get("alarms"));
+                            try {
+                                ApiDtos.CommandResponse commandResult = authorizedWrite(authentication,"confirm_alarm_clear",
+                                        Map.of("equipmentCode",previewEquipment,"alarms",previewAlarms),ApiDtos.CommandResponse.class,traces);
+                                result.put("commandId",commandResult.commandId());
+                                result.put("text","已送出 " + previewEquipment + " 的警報解除命令；實際是否解除，請以產線監控收到的設備回報為準。");
+                            } catch (ApiException exception) {
+                                result.put("type","NEEDS_INFO");
+                                result.put("text","警報狀態可能已改變，沒有送出解除命令。請重新查詢作用中的警報再確認。");
+                            }
+                        }
+                    }
                         else if ("CREATE_INCIDENT".equals(operation)) {
-                            var created = maintenanceService.createIncident(new MaintenanceService.IncidentCreate(code, requestedAlarmIds == null ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList() : requestedAlarmIds, null), authentication);
+                            List<String> alarmIds = requestedAlarmIds == null ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList() : requestedAlarmIds;
+                            var created = authorizedWrite(authentication, "create_maintenance_incident",
+                                    Map.of("equipmentCode", code, "alarmOccurrenceIds", alarmIds), ApiDtos.IncidentResponse.class, traces);
                             contextIncidentId = created.id(); result.put("text", "已建立報修單（維修事件）" + created.incidentNo() + "，狀態：待處理。尚無維修紀錄。");
                         } else if ("UPDATE_STATUS".equals(operation)) {
                             if (target == null) { result.put("type","NEEDS_INFO"); result.put("text","請指定要更新的報修單編號。"); }
@@ -327,7 +414,8 @@ public class ChatService {
                                 if ("CLOSED".equals(status) && !canClose(command, instruction, conversation, target, session.incidentId())) {
                                     result.put("type","NEEDS_INFO"); result.put("text","請說明問題是否已排除及恢復狀況，再進行結案。");
                                 } else {
-                                    var changed = maintenanceService.advanceIncident(target, status, authentication);
+                                    var changed = authorizedWrite(authentication, "update_maintenance_incident_status",
+                                            Map.of("incidentId", target.toString(), "status", status), ApiDtos.IncidentResponse.class, traces);
                                     contextIncidentId = target;
                                     result.put("text", "已更新報修單 " + changed.incidentNo() + "，狀態：" + statusLabel(changed.status()) + "。" + ("CLOSED".equals(status) ? "結案不會自動清除設備警報。" : ""));
                                 }
@@ -341,12 +429,22 @@ public class ChatService {
                             payload.putIfAbsent("causeStatus", "UNCONFIRMED"); payload.putIfAbsent("result", "UNKNOWN");
                             payload.putIfAbsent("alarmOccurrenceIds", requestedAlarmIds == null
                                     ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList() : requestedAlarmIds);
-                            if (pendingDraft != null && code.equals(text(pendingDraft.payload().get("equipmentCode")))) draft = maintenanceService.patchDraft(pendingDraft.id(), pendingDraft.version(), payload, authentication);
-                            else draft = maintenanceService.createDraft(sessionId, payload, authentication);
+                            Map<String,Object> draftArgs = new LinkedHashMap<>();
+                            draftArgs.put("sessionId", sessionId.toString());
+                            if (target != null) draftArgs.put("incidentId", target.toString());
+                            draftArgs.put("payload", payload);
+                            draft = authorizedWrite(authentication, "save_maintenance_draft", draftArgs,
+                                    ApiDtos.MaintenanceDraftResponse.class, traces);
                             if (target == null && "CONFIRM_RECORD".equals(operation) && draft.missingFields().equals(List.of("incidentId"))) {
-                                var created = maintenanceService.createIncident(new MaintenanceService.IncidentCreate(code, requestedAlarmIds == null ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList() : requestedAlarmIds, null), authentication);
+                                var created = authorizedWrite(authentication, "create_maintenance_incident",
+                                        Map.of("equipmentCode", code, "alarmOccurrenceIds", requestedAlarmIds == null
+                                                ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList()
+                                                : requestedAlarmIds), ApiDtos.IncidentResponse.class, traces);
                                 target = created.id(); contextIncidentId = target;
-                                draft = maintenanceService.patchDraft(draft.id(),draft.version(),Map.of("incidentId",target.toString()),authentication);
+                                draft = authorizedWrite(authentication, "save_maintenance_draft",
+                                        Map.of("sessionId",sessionId.toString(),"incidentId",target.toString(),
+                                                "payload",Map.of("incidentId",target.toString())),
+                                        ApiDtos.MaintenanceDraftResponse.class, traces);
                             }
                             if ("CONFIRM_RECORD".equals(operation) && draft.missingFields().isEmpty()) {
                                 String token = maintenanceService.prepareDraftConfirmation(draft.id(), draft.version(), authentication);
@@ -363,7 +461,9 @@ public class ChatService {
                                 boolean closeAllowed = !"CLOSED".equals(requestedStatus)
                                         || canClose(command, instruction, conversation, contextIncidentId, session.incidentId());
                                 if (requestedStatus != null && closeAllowed) {
-                                    maintenanceService.advanceIncident(contextIncidentId, requestedStatus, authentication);
+                                    authorizedWrite(authentication, "update_maintenance_incident_status",
+                                            Map.of("incidentId",contextIncidentId.toString(),"status",requestedStatus),
+                                            ApiDtos.IncidentResponse.class, traces);
                                 }
                                 result.put("text","已建立正式維修紀錄 " + record.recordNo() + "，設備 " + record.equipmentCode() + "。實際處理：" + record.actionTaken() + (requestedStatus == null ? "。事件狀態可繼續以自然語言更新。" : "。事件狀態：" + statusLabel(maintenanceService.listIncidents(0,100,record.equipmentCode()).items().stream().filter(i -> i.id().equals(record.incidentId())).findFirst().orElseThrow().status())));
                                 if (!closeAllowed) result.put("text", result.get("text") + "。紀錄已建立，請補充設備是否恢復正常，再辦理結案。");
@@ -405,8 +505,9 @@ public class ChatService {
                 僅回傳一個 JSON object，不要 Markdown code fence。type 為 ANSWER 時含 text；有設備警報需診斷時 type 為 DIAGNOSIS 並含 summary、possibleCauses（含 priority/cause/reason/check）、recommendedActions、limitations；資訊缺失時 type 為 NEEDS_INFO 並含 text、missingFields。
                 維修事件是報修案件（INC），維修紀錄是一次處理（MR），草稿是尚未正式提交的維修紀錄。
                 自然語言維修操作回 type COMMAND, command:{operation,speechAct,evidenceQuote,payload,status,closeRequested,closeQuote,recoveryQuote,clarification}。
-                speechAct 必填 REQUEST（請求操作，包括「可以幫我…嗎」）、CONFIRM（承接上一輪明確待確認操作的「好」「對」「就這台」）、REPORT（回報目前案件進度，僅保存草稿）、NONE（否定、教學詢問、假設或歧義，不能操作）。evidenceQuote 必須逐字引用本輪使用者表達此意圖的一段原話，不可引用歷史或文件。operation 僅 CREATE_INCIDENT（新增報修案件）、SAVE_DRAFT（建立或修改草稿）、SHOW_DRAFT（查看草稿）、CONFIRM_RECORD（明確要求新增正式維修紀錄或確認既有草稿）、UPDATE_STATUS（更新報修案件狀態）。
+                speechAct 必填 REQUEST（請求操作，包括「可以幫我…嗎」）、CONFIRM（承接上一輪明確待確認操作的「好」「對」「就這台」）、REPORT（回報目前案件進度，僅保存草稿）、NONE（否定、教學詢問、假設或歧義，不能操作）。evidenceQuote 必須逐字引用本輪使用者表達此意圖的一段原話，不可引用歷史或文件。operation 僅 CREATE_INCIDENT（新增報修案件）、SAVE_DRAFT（建立或修改草稿）、SHOW_DRAFT（查看草稿）、CONFIRM_RECORD（明確要求新增正式維修紀錄或確認既有草稿）、UPDATE_STATUS（更新報修案件狀態）、PREVIEW_ALARM_CLEAR（預覽要解除的警報）、CONFIRM_ALARM_CLEAR（確認先前預覽）。
                 先綜合 conversation、currentEquipmentCode、selectedIncident、pendingDraft 理解本輪意圖，不能要求使用者照固定句型或重複已知設備／案件。指令與確認必須來自本輪；歷史只用於解讀指代、承接上一輪問題與提取使用者先前回報，不能重播舊指令。
+                使用者查詢「目前正式維修紀錄／正式記錄」時是查詢，不是查看草稿；以 selectedIncident.records 或 incidentCandidates 中正式紀錄回答。沒有正式紀錄就直接說尚未建立，並可補充目前草稿狀態。只有明確問「草稿／未提交內容」才用 SHOW_DRAFT。
                 不要用單一詞或問號判斷授權：「可以幫我報修嗎」是請求，「怎麼報修」是教學，「不要結案，先存草稿」只存草稿。設備代碼單獨出現可承接上一輪缺設備的待辦，否則視為查詢。
                 報修案件不需要維修原因或處理結果。已有目前案件時，使用者回報找到問題、處理方式、運行結果，即用 REPORT + SAVE_DRAFT 整理資訊，不能要求再說「修改」。使用者說修改報修單且內容是原因／處置／結果時，也用 SAVE_DRAFT；已存在草稿則修改同一份。僅說「修改」而沒內容時只問要改什麼。
                 SAVE_DRAFT 若仍有用語歧義，clarification 只寫一個具體問題，原因保持 UNCONFIRMED，保留原話於 notes；不要默默把錯字當已確認原因。NONE 的 clarification 可提供教學或具體澄清，不宣稱已執行任何操作。
@@ -416,6 +517,8 @@ public class ChatService {
                 回覆用台灣繁體中文口語，簡潔指出已做什麼或只問真正缺少的一項，不列內部代碼、JSON、欄位名，也不宣稱使用者說過未出現的話。
                 CONFIRM_RECORD 可同時提供 status 以更新事件；明確說已排除並要求紀錄及結案時，operation CONFIRM_RECORD, status CLOSED。SAVE_DRAFT/CREATE_INCIDENT/SHOW_DRAFT 不提供 status；status 不是處理結果，不能填 UNKNOWN。CONFIRM_RECORD 的已修復紀錄可搭配 status RESOLVED。
                 UPDATE_STATUS status 僅 OPEN/DIAGNOSING/IN_REPAIR/RESOLVED/CLOSED；開始檢查=DIAGNOSING，開始維修=IN_REPAIR，已排除=RESOLVED。CLOSED 必須 closeRequested=true，closeQuote 逐字引用本輪要求結案的原話（可包含結束案件等同義說法，不必出現「結案」二字）。
+                報修單結案和設備警報解除是不同操作。詢問解除條件、警報狀態或處理方式時只回答，不執行。使用者請求解除時回 PREVIEW_ALARM_CLEAR：明確指定設備/故障代碼就填 alarmCodes；只說全部時才設 allAlarms=true；明確指「這張報修單／這次事件的相關警報」時設 incidentAlarmsOnly=true，依 currentIncidentId 查其關聯警報。資料不夠時回 NEEDS_INFO，不猜設備或警報。若 pendingAlarmClearPreview 存在且使用者同意或要求解除剛才列出的範圍，回 CONFIRM_ALARM_CLEAR；不得自行擴大範圍，也不可只因使用者問「可以嗎」就確認。
+                本系統解除模擬警報條件：需 ENGINEER/ADMIN 權限、指定目前仍作用中的警報、先預覽再由使用者明確確認；命令送出不代表設備已回報解除，須等監控快照確認。報修單結案不會自動清除警報；目前不要求案件先結案才可送出解除命令。
                 結案恢復證據優先用 hasConfirmedRecovery；否則 recoveryQuote 引用本輪或同案件前文 USER 已明確回報恢復的原話，不能引用 ASSISTANT 的建議／假設，不必要求使用者再講一次。前文有較新未恢復、復發或更正時不得引用舊恢復證據。不要把報修當作完成維修。
                 payload 僅使用 equipmentCode,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback。只輸出本輪新增或更正的欄位，其他欄位省略，不要產生空字串佔位；沒有提到時間或回饋就省略。feedback 若有只能是 {"helpful":true/false,"comment":"使用者回饋"} 物件，不能是文字；alarmOccurrenceIds 是 UUID 字串陣列，downtimeMinutes 是非負整數，日期用 ISO UTC 字串。修改草稿只輸出變更欄位，不要覆寫未提到的內容；確認既有草稿時可為空物件。不要生成 incidentId 或其他 UUID。
                 causeStatus 僅 CONFIRMED/UNCONFIRMED；result 僅 RESOLVED/PARTIAL/FAILED/UNKNOWN。沒有確認根因時保持 UNCONFIRMED。若使用者只要草稿，必須 SAVE_DRAFT，不得 CONFIRM_RECORD。
@@ -426,7 +529,7 @@ public class ChatService {
                 + "\n警報證據數=" + alarms.size() + "\n使用者問題：" + question;
         ChatModel model = chatModelProvider.getIfAvailable();
         if (model == null) throw ApiException.unavailable("Gemini Chat 服務尚未設定或目前不可用。");
-        String response = model.call(new Prompt(new SystemMessage(system), new UserMessage(user))).getResult().getOutput().getText();
+        String response = model.call(structuredPrompt(system, user)).getResult().getOutput().getText();
         JsonNode parsed = parseJsonWithOneRepair(model, system, user, response);
         if (parsed == null || !parsed.isObject()) throw ApiException.unavailable("Gemini 回覆格式暫時無法驗證，請重試。");
         String type = parsed.path("type").asText("ANSWER");
@@ -459,9 +562,18 @@ public class ChatService {
         JsonNode parsed = tryParse(response);
         if (validStructuredResponse(parsed)) return parsed;
         String repair = "請把以下回覆修正為符合系統要求的單一 JSON object，只回 JSON，不可補造證據。command 必須有 operation、speechAct、evidenceQuote；payload 只能用 camelCase：equipmentCode,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback，禁止 action_taken 等資料庫欄位名；未提供的欄位請省略，feedback 只能是 {helpful:boolean,comment:string} 物件或省略；status 只可為合法事件狀態或省略：\n" + truncate(response, 8000);
-        JsonNode repaired = tryParse(model.call(new Prompt(new SystemMessage(system), new UserMessage(user + "\n\n" + repair)))
+        JsonNode repaired = tryParse(model.call(structuredPrompt(system, user + "\n\n" + repair))
                 .getResult().getOutput().getText());
         return validStructuredResponse(repaired) ? repaired : null;
+    }
+
+    /** Gemini 以 API schema 約束 JSON 形狀；下方仍由伺服器驗證業務規則與來源。 */
+    private Prompt structuredPrompt(String system, String user) {
+        GoogleGenAiChatOptions options = GoogleGenAiChatOptions.builder()
+                .responseMimeType("application/json")
+                .responseSchema(RESPONSE_SCHEMA)
+                .build();
+        return new Prompt(List.of(new SystemMessage(system), new UserMessage(user)), options);
     }
 
     /** 同一次結構化推論的契約驗證，不增加獨立 LLM validator。 */
@@ -472,14 +584,27 @@ public class ChatService {
         if (!"COMMAND".equals(type)) return true;
         JsonNode command = parsed.path("command");
         return command.isObject()
-                && Set.of("CREATE_INCIDENT", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS").contains(command.path("operation").asText())
+                && Set.of("CREATE_INCIDENT", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS", "PREVIEW_ALARM_CLEAR", "CONFIRM_ALARM_CLEAR").contains(command.path("operation").asText())
                 && Set.of("REQUEST", "CONFIRM", "REPORT", "NONE").contains(command.path("speechAct").asText())
                 && command.path("evidenceQuote").isTextual() && !command.path("evidenceQuote").asText().isBlank()
+                && validCommandFields(command)
                 && validPayload(command.path("payload"))
                 && (!Set.of("UPDATE_STATUS", "CONFIRM_RECORD").contains(command.path("operation").asText())
                     || command.path("status").isMissingNode() || command.path("status").isNull()
                     || command.path("status").asText().isBlank()
                     || Set.of("OPEN", "DIAGNOSING", "IN_REPAIR", "RESOLVED", "CLOSED").contains(command.path("status").asText()));
+    }
+
+    private boolean validCommandFields(JsonNode command) {
+        if (command.hasNonNull("alarmCodes")) {
+            if (!command.path("alarmCodes").isArray()) return false;
+            for (JsonNode code : command.path("alarmCodes")) if (!code.isTextual()) return false;
+        }
+        for (String field : List.of("allAlarms", "incidentAlarmsOnly", "closeRequested"))
+            if (command.hasNonNull(field) && !command.path(field).isBoolean()) return false;
+        for (String field : List.of("closeQuote", "recoveryQuote", "clarification"))
+            if (command.hasNonNull(field) && !command.path(field).isTextual()) return false;
+        return true;
     }
 
     private boolean validPayload(JsonNode payload) {
@@ -576,6 +701,21 @@ public class ChatService {
             traces.add(Map.of("name", name, "durationMs", 0, "success", false, "sourceIds", List.of()));
             throw exception;
         }
+    }
+
+    /** 寫入工具不提供給模型；只有後端完成意圖、來源及角色驗證後才簽發一次性參數綁定授權。 */
+    private <T> T authorizedWrite(Authentication authentication, String toolName,
+                                  Map<String,Object> businessArguments, Class<T> responseType,
+                                  List<Map<String,Object>> traces) {
+        String writeScope = mcpScopeRegistry.issue(authentication);
+        String grant = mcpScopeRegistry.issueWriteGrant(writeScope, authentication, toolName, businessArguments);
+        Map<String,Object> arguments = new LinkedHashMap<>(businessArguments);
+        arguments.put("userScope", writeScope);
+        arguments.put("writeGrant", grant);
+        McpProtocolClient.ToolCallResult result = callMcp(writeScope, toolName, arguments, traces);
+        Object data = data(result.data());
+        try { return objectMapper.convertValue(data, responseType); }
+        catch (Exception exception) { throw ApiException.unavailable("MCP 寫入結果格式無法驗證，請查詢目前案件狀態。"); }
     }
 
     private void addTelemetrySources(List<ApiDtos.SourceRef> sources, Object result) {
@@ -721,6 +861,22 @@ public class ChatService {
         return jdbcTemplate.query("SELECT role,content FROM chat_messages WHERE session_id=? ORDER BY created_at DESC LIMIT 12",
                 (rs,row)->Map.<String,Object>of("role",rs.getString("role"),"content",truncate(rs.getString("content"),4000)),sessionId)
                 .stream().toList().reversed();
+    }
+    /** 只承接最近一則仍有效的伺服器預覽；使用者下一句非確認回覆後不再帶入舊預覽。 */
+    private Map<String,Object> pendingAlarmClearPreview(UUID sessionId, UUID owner) {
+        List<String> rows = jdbcTemplate.query("""
+                SELECT m.structured_result::text FROM chat_messages m
+                JOIN chat_sessions s ON s.id=m.session_id
+                WHERE m.session_id=? AND s.user_id=? AND m.role='ASSISTANT' AND m.structured_result IS NOT NULL
+                ORDER BY m.created_at DESC,m.id DESC LIMIT 1
+                """, (rs,row) -> rs.getString(1), sessionId, owner);
+        if (rows.isEmpty()) return Map.of();
+        Map<String,Object> result = readMap(rows.getFirst());
+        Map<String,Object> preview = asMap(result.get("alarmClearPreview"));
+        if (preview.isEmpty() || !(preview.get("alarms") instanceof List<?> alarms) || alarms.isEmpty()) return Map.of();
+        Instant previewedAt = parseInstant(preview.get("previewedAt"));
+        if (previewedAt == null || previewedAt.plusSeconds(300).isBefore(Instant.now())) return Map.of();
+        return preview;
     }
     private void saveUserMessage(UUID sessionId,String text) { jdbcTemplate.update("INSERT INTO chat_messages(id,session_id,role,content,created_at) VALUES (?,?,'USER',?,now())",UUID.randomUUID(),sessionId,text); }
     private void verifyOwner(UUID sessionId,UUID user) { Integer count=jdbcTemplate.queryForObject("SELECT count(*) FROM chat_sessions WHERE id=? AND user_id=?",Integer.class,sessionId,user);if(count==null||count==0)throw ApiException.notFound("找不到此使用者的對話。"); }

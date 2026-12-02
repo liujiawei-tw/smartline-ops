@@ -143,7 +143,11 @@ public class McpReadTools {
                        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'occurrenceId',f.occurrence_id,
                            'code',fc.code,'status',f.status,'raisedAt',f.raised_at) ORDER BY f.raised_at)
                            FROM incident_fault_events link JOIN fault_events f ON f.id=link.fault_event_id
-                           JOIN fault_codes fc ON fc.id=f.fault_code_id WHERE link.incident_id=i.id),'[]'::jsonb) AS alarms
+                           JOIN fault_codes fc ON fc.id=f.fault_code_id WHERE link.incident_id=i.id),'[]'::jsonb) AS alarms,
+                       COALESCE((SELECT jsonb_agg(jsonb_build_object('id',r.id,'record_no',r.record_no,
+                           'cause_status',r.cause_status,'confirmed_cause',r.confirmed_cause,'action_taken',r.action_taken,
+                           'result',r.result,'confirmed_at',r.confirmed_at,'downtime_minutes',r.downtime_minutes)
+                           ORDER BY r.confirmed_at,r.id) FROM maintenance_records r WHERE r.incident_id=i.id),'[]'::jsonb) AS records
                   FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id
                   JOIN equipment_models m ON m.id=e.model_id
                 """;
@@ -163,15 +167,20 @@ public class McpReadTools {
 
     private Map<String, Object> normalizeAlarms(Map<String, Object> row) {
         Map<String, Object> result = new LinkedHashMap<>(row);
-        Object alarms = row.get("alarms");
-        if (!(alarms instanceof List<?>)) {
-            try {
-                result.put("alarms", alarms == null ? List.of() : objectMapper.readValue(alarms.toString(), new TypeReference<List<Map<String, Object>>>() { }));
-            } catch (Exception exception) {
-                throw new IllegalStateException("維修關聯警報資料格式不正確。", exception);
-            }
-        }
+        result.put("alarms", jsonObjectList(row.get("alarms"), "維修關聯警報資料"));
+        result.put("records", jsonObjectList(row.get("records"), "維修正式紀錄資料"));
         return result;
+    }
+
+    private List<Map<String,Object>> jsonObjectList(Object value, String label) {
+        try {
+            if (value == null) return List.of();
+            TypeReference<List<Map<String,Object>>> type = new TypeReference<>() { };
+            if (value instanceof List<?>) return objectMapper.convertValue(value, type);
+            String json = value.toString();
+            return json.isBlank() ? List.of() : objectMapper.readValue(json, type);
+        }
+        catch (Exception exception) { throw new IllegalStateException(label + "格式不正確。", exception); }
     }
 
     @McpTool(name = "find_similar_maintenance_records", description = "依型號與警報代碼查詢最多五筆歷史維修案例。", generateOutputSchema = true)

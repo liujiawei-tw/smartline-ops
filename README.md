@@ -6,7 +6,7 @@
 
 **目前狀態：等待使用者本機驗收。** Docker Compose、S02/RESTORE 跨容器流程、管理者/檢視者權限、備份還原筆數比對、重啟持久性、Gemini 聊天/嵌入/語音及 FUXA/Node-RED smoke 已有實測紀錄。E01–E20 全表、30 題及 A/B/C 評估、手機真機操作與使用者瀏覽器核心流程仍有未完成項目，詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署；必須先由使用者親自操作本機版本並確認無問題，才會開始正式主機部署。此為模擬產線作品集環境，資料依統一虛構設備規格建立，不連接實體工業控制系統，不能作為實廠維修操作指引。
 
-聊天模型預設為 `gemini-3.5-flash-lite`；可在 `backend/src/main/resources/application.yaml` 修改 `smartlineops.llm.model`，API key 等秘密則只放在 Git 忽略的 `.env`，不寫入 YAML 或程式碼。
+聊天模型預設為 `gemini-3.8-flash`，語音轉寫仍獨立使用 `gemini-3.5-flash-lite`；可在 `backend/src/main/resources/application.yaml` 修改 `smartlineops.llm.model` 與 `smartlineops.speech.model`，API key 等秘密則只放在 Git 忽略的 `.env`，不寫入 YAML 或程式碼。
 
 ## 本機啟動
 

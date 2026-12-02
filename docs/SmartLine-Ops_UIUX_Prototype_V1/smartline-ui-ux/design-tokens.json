@@ -1,0 +1,8 @@
+{
+  "name": "SmartLine-Ops Field Maintenance V1.0",
+  "color": {"navigation":"#142B3A","primary":"#087F8C","primaryHover":"#06636E","canvas":"#F1F5F9","surface":"#FFFFFF","text":"#172E3C","muted":"#566B7B","border":"#D9E2E9","fault":"#B42318","warning":"#9A5100","success":"#14733C","source":"#1D5AB0"},
+  "font": {"family":"Noto Sans TC, Microsoft JhengHei, system-ui, sans-serif","bodyPx":16,"secondaryPx":14,"pageTitlePx":28,"mobilePageTitlePx":25,"sectionTitlePx":20,"metricPx":30,"lineHeight":1.55},
+  "spacePx":[4,8,12,16,20,24,32],"radiusPx":{"card":12,"button":9,"field":8},
+  "touchPx":{"minimum":44,"regular":48,"primary":56},
+  "layout":{"mobileMaxPx":767,"compactTabletMaxPx":1100,"desktopDefaultMonitorMinPx":1024,"sidebarPx":232,"compactSidebarPx":76,"contentMaxPx":1320,"mobileNavItems":["工作台","設備","AI 助手","紀錄"]}
+}

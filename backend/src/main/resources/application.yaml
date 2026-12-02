@@ -62,8 +62,8 @@ management:
 smartlineops:
   llm:
     provider: gemini
-    # 更換聊天模型時修改此值；預設維持已定案的 Gemini 模型。
-    model: gemini-3.5-flash-lite
+    # 自然語言理解與維修操作採較強推論模型；語音轉寫仍獨立使用 speech.model。
+    model: gemini-3.8-flash
     temperature: 0.2
     request-timeout-seconds: 90
   embedding:

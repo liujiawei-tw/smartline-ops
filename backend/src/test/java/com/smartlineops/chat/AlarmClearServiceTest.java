@@ -1,61 +1,106 @@
 package com.smartlineops.chat;
 
+import com.smartlineops.api.ApiDtos;
+import com.smartlineops.api.ApiException;
 import com.smartlineops.industrial.IndustrialService;
-import java.util.*;
+import java.sql.ResultSet;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import tools.jackson.databind.ObjectMapper;
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.Mockito.*;
-import static org.mockito.ArgumentMatchers.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class AlarmClearServiceTest {
     final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     final IndustrialService industrial = mock(IndustrialService.class);
-    final AlarmClearService service = new AlarmClearService(jdbc, new ObjectMapper(), industrial);
-    final UUID session = UUID.randomUUID();
+    final AlarmClearService service = new AlarmClearService(jdbc, industrial);
+    final UUID equipmentId = UUID.randomUUID();
+    final String equipmentCode = "CV-001";
+    final String occurrence = UUID.randomUUID().toString();
+    List<Map<String,Object>> active = new ArrayList<>();
+
     UsernamePasswordAuthenticationToken auth(String role) {
         return new UsernamePasswordAuthenticationToken("user", "", List.of(new SimpleGrantedAuthority("ROLE_" + role)));
     }
-    @Test void maintenanceCompletionDoesNotClearAlarms() {
-        assertThat(service.handle(session,"維修完成，請結案","CV-001",auth("ADMIN"))).isNull();
-        verifyNoInteractions(industrial, jdbc);
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void setup() {
+        active = new ArrayList<>(List.of(Map.of("code","CV-E003","occurrenceId",occurrence)));
+        when(jdbc.query(anyString(), any(ResultSetExtractor.class), any(Object[].class))).thenAnswer(call -> {
+            ResultSet rs = mock(ResultSet.class);
+            when(rs.next()).thenReturn(true,false);
+            when(rs.getObject(1,UUID.class)).thenReturn(equipmentId);
+            return ((ResultSetExtractor<?>)call.getArgument(1)).extractData(rs);
+        });
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenAnswer(call -> {
+            RowMapper<Object> mapper = call.getArgument(1);
+            List<Object> rows = new ArrayList<>();
+            int index = 0;
+            for (Map<String,Object> item : active) {
+                ResultSet rs = mock(ResultSet.class);
+                when(rs.getString("code")).thenReturn(item.get("code").toString());
+                when(rs.getObject("occurrence_id")).thenReturn(UUID.fromString(item.get("occurrenceId").toString()));
+                rows.add(mapper.mapRow(rs,index++));
+            }
+            return rows;
+        });
     }
-    @Test void viewerCannotClearAlarms() {
-        var reply = service.handle(session,"請解除 CV-001 的警報","CV-001",auth("VIEWER"));
-        assertThat(reply.result().get("text")).asString().contains("維修工程師或管理者權限");
+
+    @Test
+    void viewerCannotPreviewOrClear() {
+        assertThatThrownBy(() -> service.preview(equipmentCode,List.of("CV-E003"),false,null,auth("VIEWER")))
+                .isInstanceOf(ApiException.class);
         verifyNoInteractions(industrial);
     }
-    @Test void questionAndNegationNeverExecute() {
-        for (String text : List.of("不要解除警報", "可以解除警報嗎？", "如果解除警報")) {
-            assertThat(service.handle(session,text,"CV-001",auth("ADMIN")).result().get("text")).asString().contains("尚未解除");
-        }
+
+    @Test
+    void previewSelectsOnlyRequestedActiveAlarmOccurrence() {
+        var preview = service.preview(equipmentCode,List.of("CV-E003"),false,null,auth("ENGINEER"));
+        assertThat(preview.get("equipmentCode")).isEqualTo(equipmentCode);
+        assertThat(preview.get("alarms")).isEqualTo(List.of(Map.of("code","CV-E003","occurrenceId",occurrence)));
         verifyNoInteractions(industrial);
     }
-    @Test void confirmationWithoutPreviewNeverExecutes() {
-        var reply = service.handle(session,"確認解除警報","CV-001",auth("ADMIN"));
-        assertThat(reply.result().get("text")).asString().contains("沒有有效");
+
+    @Test
+    void previewRejectsCodeThatIsNotCurrentlyActive() {
+        assertThatThrownBy(() -> service.preview(equipmentCode,List.of("CV-E005"),false,null,auth("ADMIN")))
+                .isInstanceOf(ApiException.class).hasMessageContaining("目前未作用中");
         verifyNoInteractions(industrial);
     }
-    @Test void missingEquipmentRequiresClarification() {
-        assertThat(service.handle(session,"請解除全部警報",null,auth("ADMIN")).result().get("text")).asString().contains("設備代碼");
-        verifyNoInteractions(industrial);
+
+    @Test
+    void confirmRechecksAndSendsOnlyThePreviewedOccurrence() {
+        when(industrial.sendCommand(any(),anyMap())).thenReturn(new ApiDtos.CommandResponse(UUID.randomUUID(),true));
+        var alarms = List.of(Map.<String,Object>of("code","CV-E003","occurrenceId",occurrence));
+        var result = service.confirm(equipmentCode,alarms,auth("ENGINEER"));
+        assertThat(result.accepted()).isTrue();
+        verify(industrial).sendCommand(new ApiDtos.CommandRequest("CLEAR_ALARM",equipmentCode,List.of("CV-E003"),null),
+                Map.of("CV-E003",occurrence));
     }
-    @Test void engineerPreviewAndConfirmationUseExactOccurrence() {
-        String occurrence = UUID.randomUUID().toString();
-        var alarm = Map.<String,Object>of("code","CV-E003","occurrenceId",occurrence);
-        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<org.springframework.jdbc.core.RowMapper<Object>>any(), any(Object[].class)))
-                .thenAnswer(call -> call.<String>getArgument(0).contains("structured_result")
-                    ? List.of(new ObjectMapper().writeValueAsString(Map.of("alarmClearPreview",Map.of("equipmentCode","CV-001","alarms",List.of(alarm)))))
-                    : List.of(alarm));
-        var preview = service.handle(session,"請解除 CV-E003 警報","CV-001",auth("ENGINEER"));
-        assertThat(preview.result()).containsKey("alarmClearPreview");
+
+    @Test
+    void confirmationRejectsAlarmThatClearedOrRecurredAfterPreview() {
+        active = new ArrayList<>(List.of(Map.of("code","CV-E003","occurrenceId",UUID.randomUUID().toString())));
+        var alarms = List.of(Map.<String,Object>of("code","CV-E003","occurrenceId",occurrence));
+        assertThatThrownBy(() -> service.confirm(equipmentCode,alarms,auth("ADMIN")))
+                .isInstanceOf(ApiException.class).hasMessageContaining("狀態已改變");
         verifyNoInteractions(industrial);
-        when(industrial.sendCommand(any(),anyMap())).thenReturn(new com.smartlineops.api.ApiDtos.CommandResponse(UUID.randomUUID(),true));
-        var reply = service.handle(session,"確認解除警報","CV-001",auth("ENGINEER"));
-        assertThat(reply.result().get("text")).asString().contains("已送出解除命令");
-        verify(industrial).sendCommand(new com.smartlineops.api.ApiDtos.CommandRequest("CLEAR_ALARM","CV-001",List.of("CV-E003"),null),Map.of("CV-E003",occurrence));
     }
 }

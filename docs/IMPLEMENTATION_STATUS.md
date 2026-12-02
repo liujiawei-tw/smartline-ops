@@ -40,7 +40,32 @@
 
 ## 尚未執行或需使用者操作
 
-- 完整 E01–E20、RAG 30 題品質評估與 A/B/C 對照、瀏覽器登入後核心流程與行動版完整驗收尚未完成；不得標示為 PASS。
+- E01–E20 逐項狀態如下；`PARTIAL` 代表已完成所列 API/服務層檢查，但尚缺規格要求的端到端或使用者驗收，不得視為完整 PASS。
+
+| Case | 狀態 | 已執行 / 尚缺 |
+|---|---|---|
+| E01 | PASS | FUXA/Node-RED 啟動、HMI project/73 tags、重啟復原已由本機 smoke 驗證。 |
+| E02 | PARTIAL | S02 API 後 CV-001 3 告警通過；首頁畫面與使用者操作待驗收。 |
+| E03 | PASS | 單碼解除後另兩個告警保留；RESTORE 清除模擬告警通過。 |
+| E04 | PARTIAL | 單元測試覆蓋 event 重送、舊 sequence、退役 run ID 與缺口證據；未另做完整 HTTP 延遲/重送 E2E。 |
+| E05 | PASS | industrial 停止 18 秒後 OFFLINE/stale 並保留告警；重連完整快照復原通過。 |
+| E06 | PARTIAL | 真實 Gemini/MCP 聊天已有代表性呼叫；設備卡導航與獨立助手瀏覽器流程待驗收。 |
+| E07 | PARTIAL | PDF/TXT/DOCX/XLSX 解析、索引代表性驗證通過；四種上傳與來源定位 UI 未完整走查。 |
+| E08 | PARTIAL | 有型號篩選實作與 RAG 呼叫；同碼跨型號的完整對照題尚未評分。 |
+| E09 | PASS | 真實 RAG/MCP 診斷回覆曾含 40 個來源及 3 次工具呼叫。 |
+| E10 | NOT_RUN | 惡意文件指令、缺資料/不存在設備與禁止捏造的對抗題尚未完整驗收。 |
+| E11 | PARTIAL | 後端維修服務與安全測試通過；表單及聊天草稿→確認→紀錄/回饋全閉環待人工驗收。 |
+| E12 | PARTIAL | 401/403、CSRF 與內部 scope 測試通過；逾期、重送與跨使用者草稿完整 E2E 未跑。 |
+| E13 | NOT_RUN | 新增已確認維修紀錄後再查相似案例的完整閉環尚未驗收。 |
+| E14 | PARTIAL | Gemini Audio API 真實轉寫通過；瀏覽器編輯流程與 Android/iPhone 真機未測。 |
+| E15 | PARTIAL | 登入頁 360/390/768/1024/1440px 無水平溢位；登入後各核心頁與真機未完整走查。 |
+| E16 | PARTIAL | 未登入 401、viewer 寫入 403、Nginx 管理路徑 404、內部缺密鑰 401 已測；完整匿名/viewer/FUXA 角色矩陣待驗收。 |
+| E17 | PARTIAL | 文件建立索引通過；同一 logical document 新版本失敗保留舊版、成功原子切換未測。 |
+| E18 | PASS | Compose restart 後四服務復原、資料筆數保留；FUXA/Node-RED 重啟 smoke 通過。 |
+| E19 | PARTIAL | 隔離 DB dump/restore 關鍵表筆數相同；知識附件檔案 hash 還原未驗證。 |
+| E20 | NOT_RUN | 無效 API key、429 與 provider timeout 的 fail-soft 情境未實測。 |
+
+- RAG 30 題語義評分與 Gemini / Gemini+RAG / Gemini+RAG+MCP 的 A/B/C 對照未執行；gold 題庫保持 runtime 不可存取。
 - 使用者須先於 `http://localhost:18080` 親自操作並回覆確認。此確認前不得連線、部署、切流或在 CX33 執行任何變更。
 - 正式部署、TLS、GHCR、正式環境核心 smoke、附件/知識檔案備份還原、CX33 資源觀察及 24 小時運行均為 NOT_RUN。
 - 不得提交金鑰、密碼、原始音訊或私人 SSH 資料；測試資料庫持久內容需保留。

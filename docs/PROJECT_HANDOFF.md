@@ -3,7 +3,7 @@
 - 中文名稱：智慧產線監控與 AI 設備維修平台
 - 版本：V5.0｜2026-12-02
 - 文件用途：獨立交接（Handoff），作為需求、架構、實作與驗收的唯一基準
-- 狀態：已收斂規劃，尚未實作或部署；本文件不宣稱任何實測成果
+- 狀態：本文件定義已收斂需求與架構；實際實作/驗收進度以 `docs/IMPLEMENTATION_STATUS.md` 為準。此文件中的規劃內容不宣稱實測成果。
 - 語言：介面、文件、必要程式註解使用台灣繁體中文；程式識別字、API、DB 使用英文
 - 專案正式名稱：SmartLine-Ops；repository：`liujiawei-tw/smartline-ops`；本機唯一根目錄：`C:\Users\z0976\OneDrive\桌面\dev-side\smartline-ops`；正式主機：Hetzner CX33 `159.69.186.207`。
 
@@ -635,7 +635,7 @@ RESET 只清除模擬 active 狀態、重新初始化數值及演示 run；既�
 | TLS | 預設 IP 憑證；無需網域，簽發與自動續期需驗證 |
 | 可用手機實機或遠端測試權限 | Android/iOS 實際錄音驗收 |
 
-不需要再詢問是否使用 CX23、Vercel、Supabase、獨立 Node-RED、其他 LLM/Embedding、是否保留語音與聊天：已定案。本次交付建立 GitHub 規格文件；不包含任何已完成程式實作、VPS 連線或部署聲明。
+不需要再詢問是否使用 CX23、Vercel、Supabase、獨立 Node-RED、其他 LLM/Embedding、是否保留語音與聊天：已定案。本文記錄的版本是規劃基準；實際程式、測試、使用者本機驗收及 VPS 部署狀態以 `docs/IMPLEMENTATION_STATUS.md`、`docs/DEPLOYMENT.md` 為準。
 
 ### 22.2 主要技術風險及優先驗證
 

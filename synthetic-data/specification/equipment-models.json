@@ -1,0 +1,139 @@
+[
+  {
+    "code": "CV-A100",
+    "type": "CONVEYOR",
+    "description": "A 線進料輸送帶合成型號。",
+    "specs": {
+      "motorTempC": {
+        "unit": "°C",
+        "normalMin": 42,
+        "normalMax": 58
+      },
+      "motorCurrentA": {
+        "unit": "A",
+        "normalMin": 3,
+        "normalMax": 6
+      },
+      "speedMps": {
+        "unit": "m/s",
+        "normalMin": 0.65,
+        "normalMax": 0.85
+      }
+    }
+  },
+  {
+    "code": "RB-A100",
+    "type": "ROBOT",
+    "description": "A 線組裝機械手臂合成型號。",
+    "specs": {
+      "servoLoadPct": {
+        "unit": "%",
+        "normalMin": 30,
+        "normalMax": 60
+      },
+      "cycleTimeS": {
+        "unit": "s",
+        "normalMin": 4,
+        "normalMax": 6
+      },
+      "positionDeviationMm": {
+        "unit": "mm",
+        "normalMin": 0.1,
+        "normalMax": 0.5
+      }
+    }
+  },
+  {
+    "code": "VS-A100",
+    "type": "VISION",
+    "description": "A 線 AOI 檢測設備合成型號。",
+    "specs": {
+      "cameraConnected": {
+        "unit": "boolean",
+        "normal": true
+      },
+      "inspectionCount": {
+        "unit": "count",
+        "normalMin": 0,
+        "monotonic": true
+      },
+      "imageQualityPct": {
+        "unit": "%",
+        "normalMin": 90,
+        "normalMax": 99
+      }
+    }
+  },
+  {
+    "code": "CV-B200",
+    "type": "CONVEYOR",
+    "description": "B 線進料輸送帶合成型號，含驅動器溫度指標。",
+    "specs": {
+      "motorTempC": {
+        "unit": "°C",
+        "normalMin": 42,
+        "normalMax": 58
+      },
+      "motorCurrentA": {
+        "unit": "A",
+        "normalMin": 3,
+        "normalMax": 6
+      },
+      "speedMps": {
+        "unit": "m/s",
+        "normalMin": 0.65,
+        "normalMax": 0.85
+      },
+      "driveTempC": {
+        "unit": "°C",
+        "normalMin": 45,
+        "normalMax": 60,
+        "scenarioMin": 75,
+        "scenarioMax": 85
+      }
+    }
+  },
+  {
+    "code": "RB-B200",
+    "type": "ROBOT",
+    "description": "B 線組裝機械手臂合成型號。",
+    "specs": {
+      "servoLoadPct": {
+        "unit": "%",
+        "normalMin": 30,
+        "normalMax": 60
+      },
+      "cycleTimeS": {
+        "unit": "s",
+        "normalMin": 4,
+        "normalMax": 6
+      },
+      "positionDeviationMm": {
+        "unit": "mm",
+        "normalMin": 0.1,
+        "normalMax": 0.5
+      }
+    }
+  },
+  {
+    "code": "VS-B200",
+    "type": "VISION",
+    "description": "B 線 AOI 檢測設備合成型號。",
+    "specs": {
+      "cameraConnected": {
+        "unit": "boolean",
+        "normal": true
+      },
+      "inspectionCount": {
+        "unit": "count",
+        "normalMin": 0,
+        "monotonic": true
+      },
+      "imageQualityPct": {
+        "unit": "%",
+        "normalMin": 90,
+        "normalMax": 99
+      }
+    }
+  }
+]

@@ -1,0 +1,116 @@
+spring:
+  application:
+    name: smartline-ops
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/smartline_ops}
+    username: ${SPRING_DATASOURCE_USERNAME:smartline_ops}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  ai:
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY:}
+        chat:
+          model: ${smartlineops.llm.model}
+          temperature: ${smartlineops.llm.temperature:0.2}
+    mcp:
+      server:
+        protocol: STREAMABLE
+        name: smartline-ops
+        version: 0.1.0
+        streamable-http:
+          mcp-endpoint: /mcp
+  threads:
+    virtual:
+      enabled: true
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 22MB
+  session:
+    timeout: 8h
+    cookie:
+      http-only: true
+      same-site: lax
+      secure: ${SESSION_COOKIE_SECURE:false}
+
+server:
+  port: 8080
+  forward-headers-strategy: framework
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 10
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+smartlineops:
+  llm:
+    provider: gemini
+    # 更換聊天模型時修改此值；預設維持已定案的 Gemini 模型。
+    model: gemini-3.5-flash-lite
+    temperature: 0.2
+    request-timeout-seconds: 90
+  embedding:
+    provider: gemini
+    model: gemini-embedding-001
+    dimensions: 768
+  rag:
+    chunk-size: 500
+    chunk-overlap: 80
+    top-k: 5
+    similarity-threshold: 0.30
+    metadata-filtering: true
+    hybrid-search: false
+    reranking: false
+    max-context-chunks: 12
+  diagnosis:
+    max-tool-calls: 10
+    max-history-records: 5
+    max-chat-messages: 12
+    require-source-citation: true
+  speech:
+    enabled: true
+    provider: gemini
+    model: gemini-3.5-flash-lite
+    language: zh-TW
+    max-duration-seconds: 60
+    max-file-size-mb: 10
+    retain-audio: false
+  simulation:
+    update-interval-seconds: 3
+    history-interval-seconds: 30
+    offline-after-seconds: 15
+    telemetry-retention-days: 7
+  maintenance:
+    require-user-confirmation: true
+    draft-expiry-minutes: 30
+  ingestion:
+    max-concurrent-jobs: 1
+    max-file-size-mb: 20
+    max-pdf-pages: 200
+    max-sheet-rows: 5000
+    max-extracted-characters: 1000000
+    storage-path: ${KNOWLEDGE_STORAGE_PATH:./data/knowledge}
+  monitoring:
+    sse-heartbeat-seconds: 15
+  security:
+    industrial-secret: ${INDUSTRIAL_SHARED_SECRET:}
+    mcp-internal-secret: ${MCP_INTERNAL_SECRET:}
+    app-session-secret: ${APP_SESSION_SECRET:}
+    initial-admin-password: ${INITIAL_ADMIN_PASSWORD:}

@@ -1,6 +1,6 @@
-# SmartLine-Ops｜API 實作契約（規格，未實測）
+# SmartLine-Ops｜API 實作契約與本機驗證
 
-以 EXECUTION_CONTRACT §4 與 PROJECT_HANDOFF §11、§14 為準。所有公開 API 同源 /api，JSON camelCase；UUID 為字串，UTC ISO8601，UI Asia/Taipei。以下為固定 DTO 補充，不是已運行 OpenAPI。Lead 先依此建立 DTO 與前端 types；實作後將實際 API schema 與範例補齊。
+以 EXECUTION_CONTRACT §4 與 PROJECT_HANDOFF §11、§14 為準。所有公開 API 同源 /api，JSON camelCase；UUID 為字串，UTC ISO8601，UI Asia/Taipei。以下是實作契約與代表性本機驗證紀錄，不是自動生成的 OpenAPI。
 
 ## 共通
 
@@ -49,6 +49,14 @@ GET /api/knowledge/documents 分頁，GET .../{id} => {id,logicalDocumentId,titl
 POST /api/knowledge/documents multipart file,title,documentType,modelCode?,logicalDocumentId?，ADMIN，回202與 documentId/status；相同 logical ID 建新版本，舊 READY 原子切換；GET .../{id}/download 授權附件；POST .../{id}/reindex 202；DELETE .../{id} 204 停用。不得物理刪除有歷史引用的原檔。
 MCP 私有端點不反代公開，實際 tools/list/call 與九工具 schema 依主規格；寫入工具不加入 LLM 一般工具集。
 
-## 實作後驗證
+## 本機驗證紀錄（2026-12-02）
 
-Lead 更新可重現 curl/PowerShell 命令、實際 response 與 OpenAPI（若使用不相容的文件套件則不新增，MD 契約即可），並確認 frontend types 一致。任何契約改變須按 EXECUTION_CONTRACT 的決策界線，不得悄悄改欄位。
+- 未登入 `GET /api/auth/me` 回 `401`；管理者 session 登入與 lines/equipment/alarms/maintenance/documents 查詢成功；檢視者唯讀查詢成功。
+- 以檢視者呼叫 `POST /api/simulation/commands` 回 `403`；管理者 API 使用 CSRF session。
+- 管理者呼叫 S02 命令回 accepted；CV-001 後續快照有 3 個 active alarms。`RESTORE` 回 accepted，後續快照 active alarms 歸零。
+- S02 清除單一 `CV-E007` 後其餘兩碼保留；industrial 暫停 18 秒期間 CV-001 回 `OFFLINE`/stale 並保留告警，服務重連後 full snapshot 修復為最新狀態。
+- 已完成代表性的 Gemini RAG/MCP 聊天、無設備聊天、768 維文件 embedding 與 Gemini audio transcription 真實本機呼叫；30 READY 文件與 429 chunks 已入本機 DB。
+- Spring 工業命令 client 明確使用 `SimpleClientHttpRequestFactory`，避免 JDK HTTP parser 與 Node-RED 的回應相容問題；未登入 API 回 401、已登入但角色不足仍回 403。
+- 這些結果是本機合成資料驗證，不代表正式部署或使用者瀏覽器核心流程驗收。完整 E01–E20 與 gold 30 題品質評估未執行。
+
+任何 API 契約改變須按 EXECUTION_CONTRACT 的決策界線記錄，不得悄悄改欄位。

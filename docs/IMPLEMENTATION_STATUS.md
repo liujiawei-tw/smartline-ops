@@ -1,32 +1,45 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
-日期：2026-12-02。初始狀態：規格發布，尚未實作。不可把文件發布當成程式或部署完成。
+更新日期：2026-12-02。功能分支 `feature/smartline-ops-mvp`。本機 Docker/API 核心流程已驗收，等待使用者親自操作；正式主機尚未連線。使用者確認無問題後，才可開始正式部署。
 
-| Phase | 狀態 | Gate |
+| Phase | 狀態 | 已知驗收狀態 |
 |---|---|---|
-| 0 | NOT_RUN | 真實依賴解析、最小 Compose、FUXA/Node-RED、MCP、Gemini 與 HMI 相容性 |
-| 1 | NOT_RUN | schema、6設備、30碼、100告警、80維修、30回饋、30文件、12情境、30題 |
-| 2 | NOT_RUN | 監控、SSE、多重告警、離線、控制台、重啟復原 |
-| 3 | NOT_RUN | 四格式 ingestion、引用、RAG、MCP、多輪聊天 |
-| 4 | NOT_RUN | 維修草稿/確認、回饋、語音 |
-| 5 | NOT_RUN | UI/RWD、E01–E20、30題及 A/B/C、權限與資料測試 |
-| 6 | NOT_RUN | CX33 TLS、實際部署、核心 smoke、備份還原、資源觀察 |
+| 0 | PASS | 固定依賴、全 Compose、FUXA/Node-RED、Gemini、MCP/RAG 與跨容器命令皆有本機通過紀錄。 |
+| 1 | PASS | 固定合成資料生成及驗證通過；資料庫已套用 Flyway 並匯入 seed。 |
+| 2 | IN_PROGRESS | S02、單碼解除/保留其他告警、OFFLINE/stale、重連快照與 RESTORE 後端 API 通過；完整 E01–E20 尚未全部完成。 |
+| 3 | IN_PROGRESS | 文件解析、索引、Gemini RAG 與 MCP 聊天已通過代表性真實呼叫；30 題完整評估未執行。 |
+| 4 | IN_PROGRESS | Gemini 語音轉寫已通過；維修草稿/確認/回饋全閉環尚未完成驗收。 |
+| 5 | IN_PROGRESS | 前端 production build、登入狀態、管理/檢視者權限 API 通過；登入頁五種視窗寬度無水平溢位。登入後核心瀏覽器流程、完整 RWD 與全部安全案例未完成。 |
+| 6 | GATED_ON_USER | 本機 DB 備份還原筆數比對通過；使用者本機操作確認前，正式 VPS、TLS、GHCR 及正式環境測試均 NOT_RUN。 |
 
-## 已知前置條件（不是已驗證）
+## 已確認環境與安全狀態
 
-- 本機根目錄、private repo、目標 IP 已指定；本機 Git/Docker 未檢查。
-- 正式 SSH 帳號/授權、主機資源與既有服務未驗證；Gemini API key/model/quota 未驗證；GHCR 憑證未驗證。
-- 公開 IP TLS 方案已定案；尚未簽發憑證或確認自動續期。
-- 實際 Android/iPhone 真機與 24h 運行可用性未確認。
+- 工作根目錄與 GitHub remote 已確認；目前工作分支為 `feature/smartline-ops-mvp`。`.env` 由 Git 忽略，且不會輸出其內容。
+- Docker Compose 綁定本機 `127.0.0.1:18080`；PostgreSQL 使用 `data/postgres` 持久目錄，容器沒有發布資料庫連接埠。不可清除或重建該資料目錄。
+- 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換，預設 `gemini-3.5-flash-lite`；API key 只由 `.env` 注入。
+- 正式主機 SSH/既有服務、GHCR 發布憑證、IP TLS 簽發/續期尚未查驗。未連線或變更正式 VPS。
 
-## Checkpoint 記錄格式（每階段新增，不得虛構）
+## 已執行檢查
 
-- 日期 / Phase / branch / commit：
-- 完成項目與修改檔案：
-- 實際執行命令：
-- 結果（PASS/FAIL/BLOCKED/NOT_RUN）及證據：
-- 實際依賴版本、資源數據或外部 API 結果（如有）：
-- 問題、修復及尚未驗證事項：
-- 下一步／僅需本人處理的必要事項：
+- 前端 `npm run build`：PASS，TypeScript 與 Vite build 成功（707 modules）；ECharts 裝置趨勢 chunk 約 532.72 kB，仍有 Vite 500 kB 提醒。`npm audit`：0 vulnerabilities。
+- 後端 `& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package`：PASS，18 tests、0 failures/errors/skipped，Boot JAR repackage 成功。涵蓋工業 HTTP request factory、未登入 401、角色/CSRF 403、密鑰/短效 scope、音訊檔案限制及資料庫查詢邊界等 targeted cases。
+- `powershell -ExecutionPolicy Bypass -File .\scripts\validate\validate.ps1`：PASS。核對固定資料筆數、FK、時間順序、四種文件解析、繁中 PDF 抽取、hash/manifest、12 情境與 30 題 gold 結構。生成前後 manifest SHA-256 相同：`42A2D01E7540328155C326D712C86BD4CF4216A6D75A0DD05FA8405C65D9EE25`。
+- `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File industrial\fuxa\smoke-local.ps1 -KeepArtifactsOnFailure`：PASS。涵蓋安全初始化、FUXA roles/secure mode、73 個 HMI tags、Node-RED 服務密鑰、S02 六設備快照、多告警、Tag 讀回、告警解除及重啟復原。
+- `docker compose config -q` 與完整 `docker compose up -d --build`：PASS。Flyway V1/V2 套用、PostgreSQL seed 匯入與四服務啟動成功。Spring Boot 4 需明確加入 `spring-boot-starter-flyway`，已納入後端依賴。
+- 本機 DB 觀察：2 條線、6 設備、30 故障碼、70 incidents、80 維修、72 telemetry、30 READY 知識文件及 429 chunks；重啟工業容器後 run 重新註冊，目前 sequence 74，active 告警 0。重啟前舊 run 曾到 sequence 1,064。這是本機合成資料，不代表正式資料。
+- 本機 API：管理者登入及監控/設備/告警/維修/文件查詢通過；檢視者登入及唯讀查詢通過，送出模擬控制回 403。Gemini 真實 API：嵌入、含 MCP/RAG 診斷聊天、無設備聊天及語音轉寫均有成功紀錄。未保存測試音檔。
+- 跨容器 S02/RESTORE：管理者登入後 `POST /api/simulation/commands` S02 回 accepted；CV-001 後續 API 快照為 3 個 active alarms。RESTORE 回 accepted，後續快照為 0 個 active alarms。修正工業 `RestClient` 使用 `SimpleClientHttpRequestFactory` 後已重建 Compose 並通過。
+- E03/E05 本機整合：S02 的 `CV-E007` 單碼解除後剩餘兩個 active alarms；industrial 停止 18 秒時 CV-001 為 `OFFLINE`、`stale=true` 且保留兩個告警；重連完整 snapshot 後恢復為 `STOPPED`、`stale=false`。最後 RESTORE 成功接受。
+- 安全回應：未登入 `GET /api/auth/me` 實測 401；viewer 登入成功，呼叫 admin-only simulation 實測 403。登入頁刷新後不再顯示初始 403 錯誤。
+- E16 網路界線：Compose 只有 web 發布 `127.0.0.1:18080`；backend/db/industrial 只在內網。Nginx 對 `/api/internal/`、`/mcp`、FUXA project、Node-RED、dashboard/HMI 路徑回 `404`；從 industrial 內網直打 backend 的 internal runs/MCP 缺密鑰回 `401`。
+- Docker 持久性：`docker compose restart` 後四服務正常、API 200；產線 2、設備 6、維修 80、READY 文件 30、chunks 429 保持，工業 run sequence 持續更新。
+- 備份還原（E19 部分）：唯一臨時 DB `pg_dump -Fc` 後還原，關鍵表筆數一致（production_lines/equipment/fault_codes/incidents/maintenance_records/READY documents/chunks = `2|6|30|70|80|30|429`）。只清理由本測試建立的臨時 DB 與 dump；原 DB 與 `data/postgres` 均保留。Knowledge storage 檔案 hash 還原未驗證。
+- 瀏覽器/RWD：本機登入頁在 360、390、768、1024、1440 寬度檢查未見水平溢位；登入後核心頁面/操作與手機真機尚待使用者及真機驗收。首頁 HTTP 200。
+- 資源採樣（短暫單點，非負載/長時間測試）：backend 392.1 MiB/1.5 GiB（25.53%，CPU 0.21%）、db 39.93 MiB/1 GiB（3.90%，CPU 0.02%）、industrial 103.7 MiB/1.25 GiB（8.10%，CPU 0.05%）、web 13.2 MiB/128 MiB（10.31%，CPU 0%）；合計約 549 MiB / 3.875 GiB 限額。這不是 CX33 或 15 分鐘/24 小時資源驗收。
 
-測試 E01–E20 與 RAG 30題、A/B/C、CX33 資源及真機驗收請依 PROJECT_HANDOFF §19 逐項填入真實數據；保留缺測原因。不得提交金鑰、原始音訊、密碼或私人 SSH 資料。
+## 尚未執行或需使用者操作
+
+- 完整 E01–E20、RAG 30 題品質評估與 A/B/C 對照、瀏覽器登入後核心流程與行動版完整驗收尚未完成；不得標示為 PASS。
+- 使用者須先於 `http://localhost:18080` 親自操作並回覆確認。此確認前不得連線、部署、切流或在 CX33 執行任何變更。
+- 正式部署、TLS、GHCR、正式環境核心 smoke、附件/知識檔案備份還原、CX33 資源觀察及 24 小時運行均為 NOT_RUN。
+- 不得提交金鑰、密碼、原始音訊或私人 SSH 資料；測試資料庫持久內容需保留。

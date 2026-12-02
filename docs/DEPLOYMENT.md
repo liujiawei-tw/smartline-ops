@@ -1,6 +1,10 @@
 # SmartLine-Ops｜部署計畫（尚未執行）
 
-正式目標：既有 Hetzner CX33 159.69.186.207；/opt/smartline-ops；目標 HTTPS https://159.69.186.207/（尚未驗證，非目前可用網址）。此文件為操作基準，詳規以 EXECUTION_CONTRACT §6 與 PROJECT_HANDOFF §17 為準。未經啟動指令授權不得進行實際主機變更。
+正式目標：既有 Hetzner CX33 159.69.186.207；/opt/smartline-ops；目標 HTTPS https://159.69.186.207/（尚未驗證，非目前可用網址）。使用者已授權條件式部署；依使用者要求，須先完成本機整合並由使用者親自操作後回覆確認，才可連線或變更正式主機。此文件為操作基準，詳規以 EXECUTION_CONTRACT §6 與 PROJECT_HANDOFF §17 為準。
+
+## 正式部署前使用者驗收門檻
+
+完成程式實作、本機 Docker 整合及必要測試後，先提供本機可操作版本，由使用者親自走過核心流程。只有使用者回覆確認無問題後，才開始連線或變更正式主機；驗收前不得部署、切換正式流量或開放正式登入。
 
 ## 前置檢查
 1. 在指定 Windows 工作根目錄，git status、remote、branch、commit；docker version、docker compose version；使用本機隔離 DB 與本機 .env（Git ignore）。

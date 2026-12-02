@@ -1,0 +1,176 @@
+{
+  "generator": "smartline-ops-synthetic-data",
+  "generatorVersion": "1.0.0",
+  "seed": 20261202,
+  "anchor": "2026-12-02T00:00:00Z",
+  "generatedAt": "2026-12-02T00:00:00Z",
+  "runtimeContainsGold": false,
+  "runtimeContainsScenarioTruth": false,
+  "files": [
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-CVA100-MANUAL-v1.pdf",
+      "sha256": "799411dad6fe62b7e82c09a32a6cd3f346eacffa0bbfce95bee6ea2ad2d75862",
+      "sizeBytes": 41702
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-RBA100-MANUAL-v1.pdf",
+      "sha256": "dc18f7f812af93d2a2d31aa23fe580b5d54585e2306aa05a98f7eb4599ef7985",
+      "sizeBytes": 43217
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-VSA100-MANUAL-v1.pdf",
+      "sha256": "5308402b08ff764cff1f89994e469c572b41b8b5d9195c5dad1fc80cc8bf76ec",
+      "sizeBytes": 42655
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-CVB200-MANUAL-v1.pdf",
+      "sha256": "1377068e3b5ab3fcbfb4a4ade4c8812cc544eca21b66585d96a97cf974f139a6",
+      "sizeBytes": 42741
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-RBB200-MANUAL-v1.pdf",
+      "sha256": "8ddbb0507e602fe4c6c69212b19ac3b867173af2ea3ed9cb64764fac4de8bc07",
+      "sizeBytes": 42473
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-VSB200-MANUAL-v1.pdf",
+      "sha256": "9f4d826bee32a1d8057553e8e4a715c453e2809e40fe93aaa9b71cc6e77dfe53",
+      "sizeBytes": 43988
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-LINEA-OVERVIEW-v1.pdf",
+      "sha256": "ad48f225e24459d28749625c17f69b5b08c4c898b135624e6e48ec3ed541d71d",
+      "sizeBytes": 30293
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-LINEB-OVERVIEW-v1.pdf",
+      "sha256": "141123d459b8d3f199a4e318cb9493ae16eb460d3ab0a02f13c0a1ca09640dd1",
+      "sizeBytes": 30292
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-SAFE-01-v1.pdf",
+      "sha256": "d57d2fd364fa85030d110a484c36251e286db6060e221b939db0f5005865eca8",
+      "sizeBytes": 29267
+    },
+    {
+      "path": "synthetic-data/documents/pdf/SL-PDF-SAFE-02-v1.pdf",
+      "sha256": "02c7c2f7ea8217d3823a24982039ed5f4353c5acdf4da7068578e9fcdab250c1",
+      "sizeBytes": 30746
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-CVA100-SOP-v1.docx",
+      "sha256": "bee499bf5c6b0c1bb2821dc1236bcf2d128c0305c6cfb65b4f2500a89a741174",
+      "sizeBytes": 3613
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-RBA100-SOP-v1.docx",
+      "sha256": "501ff4a96b536f0e1bd1225fbf1a2f25945c32e601b9203585e74522e528d1df",
+      "sizeBytes": 3616
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-VSA100-SOP-v1.docx",
+      "sha256": "9e0087e8deeb26ff0b0fc3919a1cbe274f0bc2bca61a73689806a5a95a1178d6",
+      "sizeBytes": 3604
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-CVB200-SOP-v1.docx",
+      "sha256": "81afde7885ac80586d3a68698fcc6591d6397d044b2798290626a1c50a6b92f3",
+      "sizeBytes": 3641
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-RBB200-SOP-v1.docx",
+      "sha256": "563b88bb0eaecf4e3cd84f744cd18c2bf5325481a2009a9e6da5f9cdaa3a7d6b",
+      "sizeBytes": 3610
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-VSB200-SOP-v1.docx",
+      "sha256": "dee8442ca3ecc7f3fec4a1aa8e0a527d3bdac4bb0931f69165c32f585db72874",
+      "sizeBytes": 3627
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-OPS-SAFE-01-v1.docx",
+      "sha256": "83b64a51d0c5badbf4ab4e3565f920a99308e2f08123f1ae2de93dfacb7fd304",
+      "sizeBytes": 3223
+    },
+    {
+      "path": "synthetic-data/documents/docx/SL-DOCX-OPS-SAFE-02-v1.docx",
+      "sha256": "c243adb237faed645361a86015441280b9b3de3498ac9afaae8cb558dec038ab",
+      "sizeBytes": 3235
+    },
+    {
+      "path": "synthetic-data/documents/xlsx/SL-XLSX-CVA100-REFERENCE-v1.xlsx",
+      "sha256": "c31d9429fc15162b770308853da413b7210d56d11a2e647b8de4dfb056ed5274",
+      "sizeBytes": 6035
+    },
+    {
+      "path": "synthetic-data/documents/xlsx/SL-XLSX-RBA100-REFERENCE-v1.xlsx",
+      "sha256": "4b4d96f1bd0ce792e8169165bfdd9705faf4b1fbb25142c0a18b174caa460cbd",
+      "sizeBytes": 6041
+    },
+    {
+      "path": "synthetic-data/documents/xlsx/SL-XLSX-VSA100-REFERENCE-v1.xlsx",
+      "sha256": "551a04465392b024fcabd2bb5506987b128e345a832f109ab0bb470c77576f13",
+      "sizeBytes": 6048
+    },
+    {
+      "path": "synthetic-data/documents/xlsx/SL-XLSX-CVB200-REFERENCE-v1.xlsx",
+      "sha256": "7a8bec62f9d7ac3ad52a9c2dccb9b0527234f9400e43e26958eb7cdada2a7f55",
+      "sizeBytes": 6152
+    },
+    {
+      "path": "synthetic-data/documents/xlsx/SL-XLSX-RBB200-REFERENCE-v1.xlsx",
+      "sha256": "b77834d2f6e3ae05b52e275574b77cc2d3cbaa144fcc40f2ba458cce9e374918",
+      "sizeBytes": 6046
+    },
+    {
+      "path": "synthetic-data/documents/xlsx/SL-XLSX-VSB200-REFERENCE-v1.xlsx",
+      "sha256": "ba0af5f2f09cb10d34ab57ff823d64a81286c321b132f959d6d464e5b6b916b3",
+      "sizeBytes": 6073
+    },
+    {
+      "path": "synthetic-data/documents/txt/SL-TXT-CVA100-FAQ-v1.txt",
+      "sha256": "381a22f46ac71439b9cd74060d98988732fbce76f4daeaef079a9bd048d93e81",
+      "sizeBytes": 1864
+    },
+    {
+      "path": "synthetic-data/documents/txt/SL-TXT-RBA100-FAQ-v1.txt",
+      "sha256": "a6c53d9667a501a11fff3b8c0f0eecba32e20b5ed086b5c07fcc03f9899a29b4",
+      "sizeBytes": 1887
+    },
+    {
+      "path": "synthetic-data/documents/txt/SL-TXT-VSA100-FAQ-v1.txt",
+      "sha256": "210a4e598ab02a2731f33f2baa31825e182c39c75766551b66e523e9c28fe59b",
+      "sizeBytes": 1882
+    },
+    {
+      "path": "synthetic-data/documents/txt/SL-TXT-CVB200-FAQ-v1.txt",
+      "sha256": "6a72a23afd573dd84227440a5c7c45e97c128ef7726f21d0e063395a3e673a73",
+      "sizeBytes": 1979
+    },
+    {
+      "path": "synthetic-data/documents/txt/SL-TXT-RBB200-FAQ-v1.txt",
+      "sha256": "adafc7cc6231f9dbb1c99567105f14b1993011919bcb8cb78329bb89b6374213",
+      "sizeBytes": 1896
+    },
+    {
+      "path": "synthetic-data/documents/txt/SL-TXT-VSB200-FAQ-v1.txt",
+      "sha256": "e945731c30bcd00b5075ec63a3ace49c2df561ecdb8f9003791691a097c5e6e3",
+      "sizeBytes": 1897
+    },
+    {
+      "path": "synthetic-data/database/seed.json",
+      "sha256": "5647a0343b0d6dbfe25239d97f01cb6c28bc82370c2203a8c605ea82619ca3d1",
+      "sizeBytes": 323281
+    },
+    {
+      "path": "synthetic-data/scenarios/scenarios.json",
+      "sha256": "e8a249a402e45dbd50d9385b424c410c1d7a64b98488a07f3ef9d6281552bb13",
+      "sizeBytes": 8041
+    },
+    {
+      "path": "synthetic-data/evaluation/gold.json",
+      "sha256": "6e0381b71d936cbade16cc3318936e089f141f062598a16a90c91268289df0cb",
+      "sizeBytes": 30183
+    }
+  ]
+}

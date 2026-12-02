@@ -90,7 +90,7 @@ public class IndustrialService {
             Set<UUID> occurrenceIds = new HashSet<>();
             for (ApiDtos.ActiveAlarmSnapshot alarm : equipment.activeAlarms()) {
                 if (alarm.code() == null || alarm.occurrenceId() == null || alarm.raisedAt() == null) {
-                    throw ApiException.invalid("告警代碼、occurrenceId 與 raisedAt 為必填。");
+                    throw ApiException.invalid("警報代碼、occurrenceId 與 raisedAt 為必填。");
                 }
                 if (!occurrenceIds.add(alarm.occurrenceId())) throw ApiException.invalid("同一設備的 occurrenceId 不可重複。");
                 validateFaultCode(ref.modelId(), alarm.code());
@@ -106,7 +106,7 @@ public class IndustrialService {
                         jdbcTemplate.update("UPDATE fault_events SET status='CLEARED',cleared_at=? WHERE id=? AND status='ACTIVE'",
                                 Timestamp.from(snapshot.observedAt()), entry.getValue().id());
                     } else {
-                        // 將缺口資訊合併進原 evidence，保留告警既有來源及其他證據。
+                        // 將缺口資訊合併進原 evidence，保留警報既有來源及其他證據。
                         jdbcTemplate.update("""
                                 UPDATE fault_events
                                    SET status='CLEARED',cleared_at=?,evidence=COALESCE(evidence,'{}'::jsonb)||?::jsonb
@@ -115,7 +115,7 @@ public class IndustrialService {
                                 dataGapEvidence(gapTypes, previousProgress, current, snapshot), entry.getValue().id());
                     }
                 } else if (!entry.getValue().occurrenceId().equals(incoming.get(entry.getKey()).occurrenceId())) {
-                    throw ApiException.conflict("同碼 active 告警不得在未觀測到解除時更換 occurrenceId。");
+                    throw ApiException.conflict("同碼 active 警報不得在未觀測到解除時更換 occurrenceId。");
                 }
             }
             for (ApiDtos.ActiveAlarmSnapshot alarm : incoming.values()) {
@@ -141,11 +141,17 @@ public class IndustrialService {
     }
 
     public ApiDtos.CommandResponse sendCommand(ApiDtos.CommandRequest request) {
+        return sendCommand(request, null);
+    }
+
+    /** 對話確認僅能解除預覽中的同一次警報，避免復發警報被舊確認清除。 */
+    public ApiDtos.CommandResponse sendCommand(ApiDtos.CommandRequest request, Map<String,String> expectedOccurrences) {
         validateCommand(request);
         UUID commandId = UUID.randomUUID();
         Map<String, Object> payload = new HashMap<>();
         payload.put("commandId", commandId);
         payload.put("command", request.command());
+        if (expectedOccurrences != null) payload.put("expectedOccurrences", expectedOccurrences);
         if (request.equipmentCode() != null) payload.put("equipmentCode", request.equipmentCode());
         if (request.codes() != null) payload.put("codes", request.codes());
         if (request.scenarioId() != null) payload.put("scenarioId", request.scenarioId());
@@ -185,7 +191,7 @@ public class IndustrialService {
         if (!commands.contains(request.command())) throw ApiException.invalid("command 格式不正確。");
         if (Set.of("RAISE_ALARM", "CLEAR_ALARM").contains(request.command())) {
             if (request.equipmentCode() == null || request.codes() == null || request.codes().isEmpty() || request.codes().size() > 5) {
-                throw ApiException.invalid("告警操作需指定設備與 1 至 5 個代碼。");
+                throw ApiException.invalid("警報操作需指定設備與 1 至 5 個代碼。");
             }
             UUID modelId = equipmentRef(request.equipmentCode()).modelId();
             for (String code : request.codes()) validateFaultCode(modelId, code);
@@ -235,7 +241,7 @@ public class IndustrialService {
     private void validateFaultCode(UUID modelId, String code) {
         Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM fault_codes WHERE model_id=? AND code=?",
                 Integer.class, modelId, code);
-        if (count == null || count == 0) throw ApiException.invalid("告警代碼不屬於此設備型號。");
+        if (count == null || count == 0) throw ApiException.invalid("警報代碼不屬於此設備型號。");
     }
 
     private Map<String, ExistingAlarm> activeAlarms(UUID equipmentId) {

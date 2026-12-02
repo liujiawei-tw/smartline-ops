@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
-import { api, ApiError } from "./api";
+import { api, ApiError, AUTH_EXPIRED_EVENT } from "./api";
 import { Shell } from "./components/Shell";
 import { LoadingState } from "./components/LoadingState";
 import type { User } from "./types";
@@ -12,6 +12,7 @@ const LoginPage = lazy(() => import("./pages/LoginPage").then((page) => ({ defau
 const MaintenancePage = lazy(() => import("./pages/MaintenancePage").then((page) => ({ default: page.MaintenancePage })));
 const MonitoringPage = lazy(() => import("./pages/MonitoringPage").then((page) => ({ default: page.MonitoringPage })));
 const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((page) => ({ default: page.SimulatorPage })));
+const UsersPage = lazy(() => import("./pages/UsersPage").then((page) => ({ default: page.UsersPage })));
 
 export function useCurrentUser() {
   const [user, setUser] = useState<User | null>(null);
@@ -29,6 +30,11 @@ export function useCurrentUser() {
     }
   };
   useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    const expired = () => { setUser(null); setError("登入已失效，請重新登入。若帳號權限或密碼已變更，請使用最新設定。"); };
+    window.addEventListener(AUTH_EXPIRED_EVENT, expired);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, expired);
+  }, []);
   return { user, setUser, loading, error, refresh };
 }
 
@@ -47,7 +53,8 @@ export default function App() {
         <Route path="/assistant" element={<AssistantPage user={auth.user!} />} />
         <Route path="/maintenance" element={<MaintenancePage user={auth.user!} />} />
         <Route path="/knowledge" element={<KnowledgePage user={auth.user!} />} />
-        <Route path="/simulator" element={auth.user?.role === "ADMIN" ? <SimulatorPage /> : <ForbiddenPage />} />
+        <Route path="/simulator" element={auth.user?.role === "ADMIN" || auth.user?.role === "ENGINEER" ? <SimulatorPage /> : <ForbiddenPage />} />
+        <Route path="/users" element={auth.user?.role === "ADMIN" ? <UsersPage user={auth.user} /> : <ForbiddenPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
@@ -56,7 +63,7 @@ export default function App() {
 }
 
 function ForbiddenPage() {
-  return <main className="page"><div className="empty-state"><span className="empty-icon">!</span><h1>沒有管理權限</h1><p>模擬控制僅供管理者使用。</p></div></main>;
+  return <main className="page"><div className="empty-state"><span className="empty-icon">!</span><h1>沒有管理權限</h1><p>此頁面僅供管理者使用，請從導覽列選擇可用功能。</p></div></main>;
 }
 
 function NotFoundPage() {

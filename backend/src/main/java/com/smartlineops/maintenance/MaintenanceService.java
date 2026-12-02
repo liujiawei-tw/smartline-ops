@@ -44,6 +44,48 @@ public class MaintenanceService {
     private final SmartLineOpsProperties properties;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    /** 對話僅能取回本人、同一會話內尚未到期的草稿。 */
+    public ApiDtos.MaintenanceDraftResponse sessionDraft(UUID sessionId, Authentication authentication) {
+        UUID owner = userId(authentication.getName());
+        verifyChatSessionOwner(sessionId, owner);
+        UUID id = jdbcTemplate.query("SELECT id FROM maintenance_drafts WHERE session_id=? AND user_id=? AND state='PENDING' AND expires_at>now() ORDER BY created_at DESC,id LIMIT 1",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, sessionId, owner);
+        return id == null ? null : draft(id);
+    }
+
+    /** 已排除案件的最後一次正式維修結果可作為結案證據，不能引用其他案件或較舊成功嘗試。 */
+    public boolean hasConfirmedRecovery(UUID incidentId) {
+        if (incidentId == null) return false;
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM maintenance_incidents i
+                  WHERE i.id=? AND i.status='RESOLVED'
+                    AND (SELECT r.result FROM maintenance_records r WHERE r.incident_id=i.id
+                         ORDER BY r.confirmed_at DESC,r.id DESC LIMIT 1)='RESOLVED')
+                """, Boolean.class, incidentId));
+    }
+
+    /** 明確自然語言狀態更新仍逐步通過既有領域狀態檢查，整批在同一交易完成。 */
+    public ApiDtos.IncidentResponse advanceIncident(UUID id, String target, Authentication authentication) {
+        if (!hasRole(authentication, "ENGINEER") && !hasRole(authentication, "ADMIN")) throw ApiException.forbidden("需要工程師權限。");
+        if (target == null || !INCIDENT_STATES.contains(target)) throw ApiException.invalid("不支援的維修狀態。");
+        return transactionTemplate.execute(tx -> {
+            jdbcTemplate.queryForObject("SELECT version FROM maintenance_incidents WHERE id=? FOR UPDATE", Integer.class, id);
+            ApiDtos.IncidentResponse current = incident(id);
+            if (current.status().equals(target)) return current;
+            List<String> order = List.of("OPEN", "DIAGNOSING", "IN_REPAIR", "RESOLVED", "CLOSED");
+            if ("CLOSED".equals(current.status())) throw ApiException.conflict("已結案事件不可修改，復發請建立新報修單。");
+            if ("RESOLVED".equals(current.status()) && "IN_REPAIR".equals(target)) {
+                return patchIncident(id, new IncidentPatch(current.version(), target, null, null, null, null));
+            }
+            if (order.indexOf(target) < order.indexOf(current.status())) throw ApiException.conflict("此狀態無法回退。");
+            while (!current.status().equals(target)) {
+                String next = order.get(order.indexOf(current.status()) + 1);
+                current = patchIncident(id, new IncidentPatch(current.version(), next, null, null, null, null));
+            }
+            return current;
+        });
+    }
+
     public ApiDtos.IncidentResponse createIncident(IncidentCreate request, Authentication authentication) {
         validateEquipment(request.equipmentCode());
         List<UUID> alarms = parseAlarmIds(request.alarmOccurrenceIds());
@@ -521,7 +563,7 @@ public class MaintenanceService {
             List<String> rows = jdbcTemplate.query("SELECT status FROM fault_events WHERE equipment_id=? AND occurrence_id=?",
                     (rs, row) -> rs.getString(1), equipment, occurrence);
             if (rows.isEmpty() || (!allowHistorical && !"ACTIVE".equals(rows.getFirst()))) {
-                throw ApiException.invalid("告警 occurrence 不存在、設備不符或狀態不允許。");
+                throw ApiException.invalid("警報 occurrence 不存在、設備不符或狀態不允許。");
             }
         }
     }
@@ -531,7 +573,7 @@ public class MaintenanceService {
             UUID eventId = faultEventId(occurrence);
             UUID existingIncident = jdbcTemplate.query("SELECT incident_id FROM fault_events WHERE id=?",
                     rs -> rs.next() ? rs.getObject(1, UUID.class) : null, eventId);
-            if (existingIncident != null && !existingIncident.equals(incidentId)) throw ApiException.conflict("告警已關聯至其他事件。");
+            if (existingIncident != null && !existingIncident.equals(incidentId)) throw ApiException.conflict("警報已關聯至其他事件。");
             jdbcTemplate.update("INSERT INTO incident_fault_events(incident_id,fault_event_id,linked_at) VALUES (?,?,?) ON CONFLICT DO NOTHING",
                     incidentId, eventId, Timestamp.from(linkedAt));
             jdbcTemplate.update("UPDATE fault_events SET incident_id=? WHERE id=? AND incident_id IS NULL", incidentId, eventId);
@@ -546,7 +588,7 @@ public class MaintenanceService {
     private UUID faultEventId(UUID occurrenceId) {
         UUID id = jdbcTemplate.query("SELECT id FROM fault_events WHERE occurrence_id=?",
                 rs -> rs.next() ? rs.getObject(1, UUID.class) : null, occurrenceId);
-        if (id == null) throw ApiException.invalid("找不到告警 occurrence。");
+        if (id == null) throw ApiException.invalid("找不到警報 occurrence。");
         return id;
     }
 

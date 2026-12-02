@@ -39,6 +39,11 @@ public class ChatController {
         return chatService.messages(id, authentication, page, size);
     }
 
+    @GetMapping("/sessions/{id}/draft")
+    public ApiDtos.MaintenanceDraftResponse draft(@PathVariable UUID id, Authentication authentication) {
+        return chatService.sessionDraft(id, authentication);
+    }
+
     @PostMapping("/sessions/{id}/messages")
     public ApiDtos.ChatReply send(@PathVariable UUID id, @Valid @RequestBody ChatService.ChatMessageCreate request,
                                   Authentication authentication) {

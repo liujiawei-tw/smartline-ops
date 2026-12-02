@@ -65,9 +65,9 @@ public class SeedDataLoader implements ApplicationRunner {
             log.info("資料庫已有產線資料，保留現有資料並略過初始資料匯入。");
             return;
         }
-        Integer adminCount = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users WHERE username='admin' AND enabled=true", Integer.class);
+        Integer adminCount = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users WHERE role='ADMIN' AND enabled=true", Integer.class);
         if (adminCount == null || adminCount == 0) {
-            log.warn("找不到可供 seed 關聯的 admin 帳號；保留既有帳號並略過初始資料匯入。");
+            log.warn("尚未建立管理員，略過合成資料匯入；請先執行首次管理員建立命令，再重啟 backend。");
             return;
         }
         try {
@@ -290,7 +290,10 @@ public class SeedDataLoader implements ApplicationRunner {
         String username = required(row, key);
         List<UUID> ids = jdbcTemplate.query("SELECT id FROM app_users WHERE username=? AND enabled=true",
                 (rs, index) -> rs.getObject(1, UUID.class), username);
-        if (ids.isEmpty()) throw new IllegalStateException("seed user 不存在或已停用：" + username);
+        // 合成資料的來源帳號只是匯入歸屬，沒有同名帳號時由目前管理員承接，不另建固定密碼帳號。
+        if (ids.isEmpty()) ids = jdbcTemplate.query("SELECT id FROM app_users WHERE role='ADMIN' AND enabled=true ORDER BY created_at,id LIMIT 1",
+                (rs, index) -> rs.getObject(1, UUID.class));
+        if (ids.isEmpty()) throw new IllegalStateException("尚無啟用中的管理員可匯入合成資料。");
         return ids.getFirst();
     }
 

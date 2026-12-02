@@ -19,7 +19,7 @@ public class SimulationController {
     private final IndustrialService industrialService;
 
     @PostMapping("/commands")
-    @PreAuthorize("hasRole('ADMIN')")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ResponseEntity<ApiDtos.CommandResponse> command(@Valid @RequestBody ApiDtos.CommandRequest request) {
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(industrialService.sendCommand(request));
     }

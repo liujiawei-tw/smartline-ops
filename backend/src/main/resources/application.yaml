@@ -113,4 +113,3 @@ smartlineops:
     industrial-secret: ${INDUSTRIAL_SHARED_SECRET:}
     mcp-internal-secret: ${MCP_INTERNAL_SECRET:}
     app-session-secret: ${APP_SESSION_SECRET:}
-    initial-admin-password: ${INITIAL_ADMIN_PASSWORD:}

@@ -1,12 +1,47 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 2026-12-03 本機程式碼提交與推送
+
+- 依使用者明確授權，將基準 `7b04ce4` 後累積的本機程式、測試、文件與合成資料整理提交至 `feature/smartline-ops-mvp`，不合併 main、不操作正式主機。
+- 推送前 `git fetch origin` PASS，遠端功能分支與本機基準同為 `7b04ce4`；`git diff --check` PASS。198 個可提交檔案的常見金鑰格式及本機長機密值比對 PASS；`.env` 與 `data/` 備份維持 Git 忽略。
+- 本輪僅提交與推送，應用測試未重跑（NOT_RUN）；先前實測結果及未完成驗收仍依下方各節。推送將觸發既有 GitHub Actions 驗證及通過後的映像發布，實際 CI 結果另以該提交的 Actions 紀錄為準。
+
 更新日期：2026-12-02。功能分支 `feature/smartline-ops-mvp`。本機 Docker/API 核心流程已驗收，等待使用者親自操作；正式主機尚未連線。使用者確認無問題後，才可開始正式部署。
+
+## 2026-12-02 最新：資料庫帳號管理重構
+
+此節取代下方舊版 ENV 平台密碼及同步腳本說明；舊段落僅保留先前操作歷史。基準 commit 仍為 `7b04ce4`，本輪及前輪修改尚未提交／推送。已 fetch 確認 origin default branch 為 main，安全續作既有功能分支，未操作正式 VPS。
+
+### 資料庫登入與管理員功能
+
+- 平台只以 `app_users` 的 BCrypt 雜湊、啟用狀態與角色驗證登入。移除 InitialUsersBootstrap、三組 INITIAL 平台密碼設定、初始化產生密碼與舊版同步腳本；本機 `.env` 也已移除三組平台密碼。既有 admin／engineer／viewer 帳號、密碼與角色保留，不受重啟或 ENV 變更覆寫。
+- 新增 admin 專用 `/users` 及四組 `/api/admin/users` 操作：分頁搜尋、新增帳號、調整角色／啟用狀態、重設其他使用者密碼。本人密碼從右上角核對目前密碼後變更。沿用使用者原先指定的新密碼 1–4 個 Unicode 字元要求。
+- Flyway V4 增加 `auth_version`、`updated_at` 與無密碼內容的帳號稽核。角色／密碼／啟用狀態變更會撤銷舊 session／MCP scope；SSE 每次推送前也核對版號。管理交易鎖與樂觀版號防競態，保護自己及最後一位管理員，不硬刪除帳號或維修關聯。
+- 全新空資料庫使用 `scripts/create-initial-admin.ps1`，透過容器內獨立 InitialAdminCli、安全標準輸入、共用交易鎖及 BOOTSTRAP 稽核建立第一位管理員；已有帳號一律拒絕。合成資料可歸屬任意名稱的現有管理員，沒有固定帳號／密碼依賴。
+
+### 本輪實際驗證
+
+- 變更前 `data/backups/before-user-management-v4.sql` 備份 PASS（6,918,998 bytes，Git 忽略，含原資料庫）；未清除既有資料或 volumes。
+- `& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package`：PASS，59 tests，0 failures/errors/skipped，包含 admin／CSRF、雜湊、角色／啟用狀態、自己／最後管理員保護、版本衝突、舊 session／scope／SSE、首次管理員及既有核心回歸。
+- `npm run build`：PASS，708 modules；impeccable detector 五個 UI 目標 `[]`。既有 ECharts 533 kB chunk 提醒保留。
+- `docker compose build backend web`、`up -d --no-deps backend web`：PASS，V4 成功套用，既有帳號保留。移除本機 `.env` 平台密碼後 Compose `config -q` PASS；重啟後 HTTP CSRF／登入後頁面正常。首次就緒腳本在短暫啟動期間逾時，後續 localhost／127.0.0.1 皆 HTTP 200，且使用者已重新登入成功。
+- `scripts/validate/user-management-smoke.ps1`：PASS，28 項實際 HTTP 檢查，含舊密碼失效、管理員重設、角色及停用、本人改密碼、版本衝突與 CSRF。首輪過快登入觸發既有 Nginx 10r/m 限流而中斷；調整測試間隔後重跑全數通過，未停用限流。測試帳號 `qa_account_a14c241273`、`qa_account_2091d8450c` 均已停用並保留稽核；原有三個帳號未改密碼。
+- 全新唯一隔離 DB 套用 V1–V4、透過正式 backend 容器 PropertiesLauncher 執行 CLI：PASS，第一位 `first.manager` 管理員 BCrypt／BOOTSTRAP 稽核正確；再次初始化拒絕且僅一個帳號；僅清理由本輪建立的隔離 DB。先前一度因自動審核額度暫停而未執行，恢復後實測完成。
+- 使用者登入後，瀏覽器實際檢查 `/users`：PASS。桌面及手機新增表單、資料庫帳號清單、admin 自我停用／降權 disabled、360／390／768／1024／1440px 無水平溢位，臨時 viewport 已重設。沒有在瀏覽器改動現有帳號密碼。
+- 無平台密碼 ENV 重啟後，以使用者既有 admin session 建新對話查 MR-0001：PASS。真實 Gemini 回覆正確處理／FAILED／UNCONFIRMED，MCP trace 六項均成功（含 get_maintenance_record），參考來源預設收合。非全 30 題評估。
+- `git diff --check`：PASS。30 題評估、手機實機、正式部署、正式資源觀察等既有未完成項目仍依下表，不因本輪測試宣稱全部通過。
+
+### 額外回報：FUXA 登入
+
+- FUXA 為獨立登入系統，不共用平台 PostgreSQL 帳密。唯讀核對顯示目前 `.env` 的 FUXA_ADMIN_PASSWORD 與持久化 SQLite 不符，舊容器初始值仍符合，造成 HTTP 401。
+- 經使用者明確授權，先以 SQLite `VACUUM INTO` 備份到既有 appdata 下 `account-backups/`，交易內僅更新 FUXA admin 密碼雜湊為目前 `.env` 值；流程檔 hash 一致。以本機 HMI override 重建 industrial 載入設定，沒有清除任何資料。
+- 真實 `/api/signin`：PASS，使用目前 4 字元密碼成功；驗證 1 個原生 HMI、73 個 Tags 保留，六台設備 freshness 6/6，展示埠仍僅 `127.0.0.1:1881`。FUXA 仍依原本獨立服務方式管理帳號，此次不是平台使用者管理的帳密來源。
 
 | Phase | 狀態 | 已知驗收狀態 |
 |---|---|---|
 | 0 | PASS | 固定依賴、全 Compose、FUXA/Node-RED、Gemini、MCP/RAG 與跨容器命令皆有本機通過紀錄。 |
 | 1 | PASS | 固定合成資料生成及驗證通過；資料庫已套用 Flyway 並匯入 seed。 |
-| 2 | IN_PROGRESS | S02、單碼解除/保留其他告警、OFFLINE/stale、重連快照與 RESTORE 後端 API 通過；完整 E01–E20 尚未全部完成。 |
+| 2 | IN_PROGRESS | S02、單碼解除/保留其他警報、OFFLINE/stale、重連快照與 RESTORE 後端 API 通過；完整 E01–E20 尚未全部完成。 |
 | 3 | IN_PROGRESS | 文件解析、索引、Gemini RAG 與 MCP 聊天已通過代表性真實呼叫；30 題完整評估未執行。 |
 | 4 | IN_PROGRESS | Gemini 語音轉寫已通過；維修草稿/確認/回饋全閉環尚未完成驗收。 |
 | 5 | IN_PROGRESS | 前端 production build、登入狀態、管理/檢視者權限 API 通過；本機 FUXA loopback HMI 可供展示。Nginx 同源 authenticated read-only HMI route/React link 尚未完成且 `/hmi/` 仍封鎖；登入後核心瀏覽器流程、完整 RWD 與全部安全案例未完成。 |
@@ -19,18 +54,59 @@
 - 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換，預設 `gemini-3.5-flash-lite`；API key 只由 `.env` 注入。
 - 正式主機 SSH/既有服務、GHCR 發布憑證、IP TLS 簽發/續期尚未查驗。未連線或變更正式 VPS。
 
+## 2026-12-02 使用者回報修正（本機）
+
+基準 commit `7b04ce4`，續作於 `feature/smartline-ops-mvp`，本輪變更尚未提交／推送。原有 ChatService 語氣調整完整保留。已 fetch 確認 origin default branch 為 main；既有功能分支與未提交資料不覆蓋，未操作正式 VPS。
+
+### 1. 密碼規則
+
+- 後續經使用者明確授權，執行 `pwsh -NoProfile -File scripts/sync-local-passwords.ps1`：PASS。admin／engineer／viewer 已全部同步為使用者目前 `.env` 設定，取代先前工程師隨機密碼；重新建立 backend 載入 ENV，三個帳號逐一登入與登出 PASS。沒有變更角色、服務密鑰或維修資料。一般 restart 不會同步密碼，日後修改 ENV 要另行明確執行此同步指令。
+- 新設定及首次初始化密碼為 1–4 個 Unicode 字元，不限制字母／數字／符號組合，保留空白及中文。既有長密碼可登入，服務重啟不重設使用者。
+- 加入需登入及 CSRF 的本人更改密碼 API 與右上角表單；核對目前密碼、BCrypt 與雜湊 compare-and-set。初始化腳本僅縮短三個平台登入密碼，其他服務 secret 維持原強度。
+- 依使用者後續要求，已透過 API 將目前使用的 engineer 帳號改為隨機 4 字元，並同步本機忽略的 `.env`；新值再次登入 API PASS。未修改其他帳號，密碼未寫入文件或輸出。
+
+### 2. 維修查詢 MCP 與來源收合
+
+- 新增 `get_maintenance_record`、`list_maintenance_incidents`；事件工具支援 INC 編號／UUID，紀錄支援 MR 編號／UUID，參數綁定精確查詢且編號大小寫相容。查無資料明示空資料。
+- ChatService 實際呼叫 MCP 讀取指定編號；修正 output.data 包裝讀取，讓型號及歷史紀錄進入證據與來源。沒有有效警報也查歷史案例。加入真實 incident／record 來源，不由模型生成來源 ID。
+- AI「參考來源」改為與「本次查詢紀錄」相同的 details，預設收合；可前往對應事件／紀錄。
+
+### 3. 監控代號標示
+
+- 監控拓樸與警報明示產線代碼、設備代碼、型號及故障代碼；AI 診斷入口改為文字按鈕。
+
+### 4. 操作引導
+
+- 依 impeccable 的 Operate／clarify／onboard 原則保留既有介面，補上監控→診斷→維修紀錄的下一步、助手查詢與草稿範例、維修事件與紀錄用途說明、事件點選及來源定位。
+- `impeccable context --target frontend/src/pages/MonitoringPage.tsx` PASS，無 PRODUCT／DESIGN，按既有介面作 scoped refinement；未另行改設計系統。首次 UI 批次 detector 8 個目標全部 `[]`。
+
+### 5. 草稿 incidentId 與確認
+
+- 已綁定或明確查證的事件由後端帶入，不採用模型猜測 UUID。未綁定時以設備篩選事件下拉選單，或由使用者明確建立事件；即使警報已解除仍可建立空警報事件。
+- 欄位待補提示使用中文並隨目前表單即時更新；安全預設為原因未確認／結果待確認。確認先 PATCH 保存修改，再以回傳的新版本確認，避免舊內容／版本被提交。
+
+### 本輪驗證
+
+- `& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package`：PASS，38 tests、0 failure/error/skipped（Java 21.0.10、Boot 4.2.0）。沙箱內初次測試因 Mockito attach 管線權限 BLOCKED，停止後以授權執行完成；早期兩個 mock 驗證設定錯誤已修正並重測。
+- `npm run build` 與 `docker compose build backend web`／最後 web 重建：PASS，707 modules；既有 ECharts 約 533 kB chunk 提醒仍存在。
+- `docker compose up -d --no-deps backend web` 與最後 web 更新：PASS，僅更新本機 backend/web；db/industrial 未重建，持久資料保留，四服務運作。
+- `pwsh -NoProfile -File scripts/validate/assistant-regression.ps1`：舊版確實 FAIL「紀錄編號經 MCP 精確查詢」。修正後 `-CompleteDraft` 最終 PASS 9 項：編號精確查詢、紀錄來源、自然語言草稿、事件帶入、事件來源、無缺 incidentId、MCP 確認、重送冪等、新紀錄大小寫回查。真實 Gemini、Streamable HTTP tools/list/call 與資料庫均參與，沒有 mock API。
+- 該閉環保留測試事件 `INC-20261202-984cad42` 與紀錄 `MR-20261202-288f1b26`；前一輪亦保留一組測試事件／紀錄，未刪除既有資料。新增回歸腳本可重跑，但每次 CompleteDraft 都會新增一組明確測試資料。
+- `git diff --check`：PASS。登入前／原監控視覺已檢視；更新後登入內的桌面／手機畫面驗證 BLOCKED，需使用者完成瀏覽器登入。自動審核拒絕讀取無關記事本與將含服務密鑰的 `.env` 載入瀏覽器，均已停止，未曝光憑證；API 新密碼登入 PASS 不視為瀏覽器登入 PASS。
+- 30 題整體評估、手機真機、正式部署及既有其他 NOT_RUN 項目維持原狀，沒有因本輪針對性回歸而宣稱全部驗收完成。
+
 ## 已執行檢查
 
 - 前端 `npm run build`：PASS，TypeScript 與 Vite build 成功（707 modules）；ECharts 裝置趨勢 chunk 約 532.72 kB，仍有 Vite 500 kB 提醒。`npm audit`：0 vulnerabilities。
 - 後端 `& .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package`：PASS，22 tests、0 failures/errors/skipped，Boot JAR repackage 成功。涵蓋工業 HTTP request factory、未登入 401、角色/CSRF 403、密鑰/短效 scope、音訊檔案限制、資料庫查詢邊界、run UUID 永久退役與序列/執行批次缺口證據；`SmartLineOpsPropertiesTest` 驗證自訂 `application.yaml` 組態綁定。
 - `powershell -ExecutionPolicy Bypass -File .\scripts\validate\validate.ps1`：PASS。核對固定資料筆數、FK、時間順序、四種文件解析、繁中 PDF 抽取、hash/manifest、12 情境與 30 題 gold 結構。生成前後 manifest SHA-256 相同：`42A2D01E7540328155C326D712C86BD4CF4216A6D75A0DD05FA8405C65D9EE25`。
-- `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File industrial\fuxa\smoke-local.ps1 -KeepArtifactsOnFailure`：PASS。涵蓋安全初始化、FUXA roles/secure mode、73 個 HMI tags、Node-RED 服務密鑰、S02 六設備快照、多告警、Tag 讀回、告警解除及重啟復原。
+- `pwsh.exe -NoProfile -ExecutionPolicy Bypass -File industrial\fuxa\smoke-local.ps1 -KeepArtifactsOnFailure`：PASS。涵蓋安全初始化、FUXA roles/secure mode、73 個 HMI tags、Node-RED 服務密鑰、S02 六設備快照、多警報、Tag 讀回、警報解除及重啟復原。
 - `docker compose -f compose.yaml -f industrial\compose.hmi-local.yaml up -d --build industrial`：PASS。僅重建 industrial 並沿用既有 bind mounts；`port industrial 1881` 實際回 `127.0.0.1:1881`，FUXA `/` HTTP 200。從本機 `.env` 驗證 admin 登入成功，讀到 1 個原生 HMI view、73 個 Server Tags，4/4 個抽樣即時 Tag 值可讀；匿名 `GET /api/project` 為 200 但不含 Server Tags，匿名 `GET /api/getTagValue` 為 401。Nginx `/hmi/`、`/api/project`、`/nodered/flows` 均為 404；直連 loopback FUXA `/nodered/flows` 為 401。
 - `docker compose up -d --build backend`：PASS，backend 與 industrial 重建、db/web 保持運作。Flyway V3 永久 run registry migration 成功；`flyway_schema_history` 最新成功版本為 3。升級前後資料仍為 2 lines、6 equipment、80 maintenance records、30 READY documents、429 document chunks；registry 包含升級前 receipts/status/telemetry run UUID，並保留後續退役 run。Spring Boot 4 需明確加入 `spring-boot-starter-flyway`，已納入後端依賴。
-- 本機 DB 觀察：2 條線、6 設備、30 故障碼、70 incidents、80 維修、72 telemetry、30 READY 知識文件及 429 chunks；最新重啟後目前 sequence 24，active 告警 0。先前同一 run 測試曾到 sequence 1,064。這是本機合成資料，不代表正式資料。
-- 本機 API：管理者登入及監控/設備/告警/維修/文件查詢通過；檢視者登入及唯讀查詢通過，送出模擬控制回 403。Gemini 真實 API：嵌入、含 MCP/RAG 診斷聊天、無設備聊天及語音轉寫均有成功紀錄。未保存測試音檔。
+- 本機 DB 觀察：2 條線、6 設備、30 故障碼、70 incidents、80 維修、72 telemetry、30 READY 知識文件及 429 chunks；最新重啟後目前 sequence 24，active 警報 0。先前同一 run 測試曾到 sequence 1,064。這是本機合成資料，不代表正式資料。
+- 本機 API：管理者登入及監控/設備/警報/維修/文件查詢通過；檢視者登入及唯讀查詢通過，送出模擬控制回 403。Gemini 真實 API：嵌入、含 MCP/RAG 診斷聊天、無設備聊天及語音轉寫均有成功紀錄。未保存測試音檔。
 - 跨容器 S02/RESTORE：管理者登入後 `POST /api/simulation/commands` S02 回 accepted；CV-001 後續 API 快照為 3 個 active alarms。RESTORE 回 accepted，後續快照為 0 個 active alarms。修正工業 `RestClient` 使用 `SimpleClientHttpRequestFactory` 後已重建 Compose 並通過。V3 套用後再次實測管理者登入 PASS、S02 後 3 個 active alarms、RESTORE 後 0 個 active alarms。
-- E03/E05 本機整合：S02 的 `CV-E007` 單碼解除後剩餘兩個 active alarms；industrial 停止 18 秒時 CV-001 為 `OFFLINE`、`stale=true` 且保留兩個告警；重連完整 snapshot 後恢復為 `STOPPED`、`stale=false`。最後 RESTORE 成功接受。
+- E03/E05 本機整合：S02 的 `CV-E007` 單碼解除後剩餘兩個 active alarms；industrial 停止 18 秒時 CV-001 為 `OFFLINE`、`stale=true` 且保留兩個警報；重連完整 snapshot 後恢復為 `STOPPED`、`stale=false`。最後 RESTORE 成功接受。
 - 安全回應：未登入 `GET /api/auth/me` 實測 401；viewer 登入成功，呼叫 admin-only simulation 實測 403。登入頁刷新後不再顯示初始 403 錯誤。
 - E16 網路界線：預設 Compose 只有 web 發布 `127.0.0.1:18080`；backend/db/industrial 只在內網。僅本機展示 override 額外發布 FUXA 到 `127.0.0.1:1881`；Nginx 對 `/api/internal/`、`/mcp`、FUXA project、Node-RED、dashboard/HMI 路徑仍回 `404`。此 loopback fallback 使用 FUXA 自身登入且涵蓋整個 FUXA listener，不是平台 session 驗證的唯讀 viewer，不可放入 production Compose；從 industrial 內網直打 backend 的 internal runs/MCP 缺密鑰回 `401`。
 - Docker 持久性：`docker compose restart` 後四服務正常、API 200；產線 2、設備 6、維修 80、READY 文件 30、chunks 429 保持，工業 run sequence 持續更新。
@@ -46,10 +122,10 @@
 | Case | 狀態 | 已執行 / 尚缺 |
 |---|---|---|
 | E01 | PASS | FUXA/Node-RED 啟動、HMI project/73 tags、重啟復原已由本機 smoke 驗證。 |
-| E02 | PARTIAL | S02 API 後 CV-001 3 告警通過；首頁畫面與使用者操作待驗收。 |
-| E03 | PASS | 單碼解除後另兩個告警保留；RESTORE 清除模擬告警通過。 |
+| E02 | PARTIAL | S02 API 後 CV-001 3 警報通過；首頁畫面與使用者操作待驗收。 |
+| E03 | PASS | 單碼解除後另兩個警報保留；RESTORE 清除模擬警報通過。 |
 | E04 | PARTIAL | 單元測試覆蓋 event 重送、舊 sequence、退役 run ID 與缺口證據；未另做完整 HTTP 延遲/重送 E2E。 |
-| E05 | PASS | industrial 停止 18 秒後 OFFLINE/stale 並保留告警；重連完整快照復原通過。 |
+| E05 | PASS | industrial 停止 18 秒後 OFFLINE/stale 並保留警報；重連完整快照復原通過。 |
 | E06 | PARTIAL | 真實 Gemini/MCP 聊天已有代表性呼叫；設備卡導航與獨立助手瀏覽器流程待驗收。 |
 | E07 | PARTIAL | PDF/TXT/DOCX/XLSX 解析、索引代表性驗證通過；四種上傳與來源定位 UI 未完整走查。 |
 | E08 | PARTIAL | 有型號篩選實作與 RAG 呼叫；同碼跨型號的完整對照題尚未評分。 |
@@ -70,3 +146,66 @@
 - 使用者須先於 `http://localhost:18080` 親自操作並回覆確認。此確認前不得連線、部署、切流或在 CX33 執行任何變更。
 - 正式部署、TLS、GHCR、正式環境核心 smoke、附件/知識檔案備份還原、CX33 資源觀察及 24 小時運行均為 NOT_RUN。
 - 不得提交金鑰、密碼、原始音訊或私人 SSH 資料；測試資料庫持久內容需保留。
+
+
+## 2026-12-02 自然語言維修流程調整
+
+依本對話最新需求實作；明確自然語言操作視為使用者確認，取代舊版聊天一律表單確認要求。既有未提交變更保留，本輪無 push、正式部署或資料刪除。
+
+- 已加入新增報修事件、狀態更新、草稿調出與原稿修改、自然語言直接確認正式紀錄；語音轉寫送出沿用相同後端。事件歧義需指定 INC 編號；模型不提供關聯 UUID。狀態前進保留原領域驗證，明確排除加結案要求才能 CLOSED，保留警報。
+- 同一對話重新載入可取回本人有效草稿；修改保留未提及欄位，直接確認使用同一份草稿及既有 MCP token／冪等保護。草稿下拉顯示實際事件狀態與警報筆數。
+- 本輪單元測試包含明確報修、否定／疑問／假設拒寫、排除後結案、缺恢復描述不結案、取回草稿、保留欄位及同稿直接 MCP 確認；mock 測試不代表真實 Gemini E2E。
+- 真實 Gemini 新流程、登入後瀏覽器操作與手機語音端到端：NOT_RUN（本輪未取得登入 session）；既有 30 題及正式機驗收狀態維持原紀錄。
+
+- `backend/mvnw.cmd -f backend/pom.xml -B -ntp test`（授權本機執行）：PASS，66 tests，0 failures/errors/skipped；其中 ChatServiceTest 12 tests。Java 21.0.10 / Boot 4.2.0。初次沙箱執行未完成已停止；最終以授權命令完成。
+- `npm run build`：PASS，708 modules；既有 ECharts 約 533 kB 提醒保留。`docker compose build backend web`：PASS。`git diff --check`：PASS。分支 feature/smartline-ops-mvp，既有基準 7b04ce4 後未提交變更沿用，不替其他工作提交。
+
+- `docker compose up -d --no-deps backend web`：PASS，僅更新本機兩服務，DB／industrial 保留。更新後 `/actuator/health` UP、首頁 HTTP 200、新增草稿端點匿名 HTTP 401：PASS。HTTP 沙箱 socket 拒絕後已改授權執行驗證；沒有輸出憑證。
+
+
+## 2026-12-02 警報診斷對話隔離
+
+- 依使用者最新指示，監控／設備診斷入口以警報 occurrence 集合選取對話，移除同設備最近對話 fallback。同一次有效警報重複進入會續用；解除後重發的新 occurrence 建立新對話。多警報集合去重排序，集合不同會建立另一段對話；舊對話保留但不臆測其警報歸屬。獨立助手入口維持最近對話導覽。
+- 建立 API 新增 alarmOccurrenceIds；後端驗證設備／ACTIVE 狀態、限制 30 筆及 UUID 非空。同使用者鎖與 V5 唯一索引避免並行重複建立；查詢不受前端 100 筆紀錄限制。既有一般聊天、歷史查詢與維修紀錄保留。
+- 基準 commit 7b04ce4，feature/smartline-ops-mvp 既有未提交內容續作，無提交／push／正式部署。
+- `npm run build` PASS（708 modules，既有 ECharts 533 kB 提醒）；`backend/mvnw.cmd -f backend/pom.xml -B -ntp test` 最終 PASS，67 tests、0 failures/errors/skipped。新增回歸覆蓋同次續用、重發新建、已解除及不合法警報拒絕。初次新增測試發現 immutable List.contains(null) 問題，已改為 stream 空值驗證後重跑通過；沙箱 Mockito attach 停滯已停止，授權本機執行完成。
+- `docker compose build backend web`、`up -d --no-deps backend web` PASS。先備份到 Git 忽略的 data/backups/before-chat-diagnosis-v5.sql，DB／industrial 保留；實際 Flyway 最新 `5|t`、backend health UP。`git diff --check` PASS。
+- 登入後瀏覽器點擊及真實 Gemini 新警報診斷 E2E：NOT_RUN；本輪未取得登入 session，未宣稱通過。使用者可重新登入本機並重新進入 AI 診斷。既有 30 題與正式機驗收狀態維持不變。
+
+## 2026-12-03 自然語言解除警報與用語統一
+
+- 管理員可在助手明確指定設備及故障代碼（或明確指定全部警報），後端列出預覽；五分鐘內回覆「確認解除警報」才送出 CLEAR_ALARM。工程師／檢視者維持無模擬控制權限。
+- 預覽保存 occurrenceId，確認及工業流程再次核對，避免清掉復發的新警報；同一對話序列化並消耗預覽。命令接受只回報已送出，解除以工業 snapshot 回報為準。
+- 維修完成／結案仍不自動解除警報。此明確、經權限驗證的助手模擬控制是原規格 AI 不控制設備的限定例外，不開放 RESTORE、RESET 或實體設備控制。
+- 中文用語統一為「警報」，包含前端、後端訊息、文件、工業匯出、資料生成器及重新生成的文件與 manifest。既有使用者輸入、歷史訊息與已上傳文件保留原文。
+- 後端測試 PASS：73 tests，0 failure/error/skipped；新增六項解除流程測試。前端 build PASS（既有 ECharts 大區塊提醒）。合成資料重新生成含四格式解析、FK/時間及 hash 驗證 PASS；FUXA flow/tag 語法與 export 檢查 PASS。
+- 完整登入後聊天→工業服務→監控解除的瀏覽器 E2E：NOT_RUN，未使用現有帳號憑證或任意清除使用者當前警報。未提交／推送、未操作正式主機。
+
+- 最終增補：模型輸出偽造解除預覽的防護測試、聊天回歸共 19 tests PASS；最後預覽綁定調整再跑解除服務 6 tests PASS。`node scripts/validate/alarm-clear-flow.cjs` PASS（舊 occurrence 拒絕／解除指定警報保留其他警報）。
+- 本機 backend/web/industrial 已重建並更新；DB 保留。啟動器對持久化 flow 先備份、僅升級已知命令片段，實際容器讀回 occurrence guard 已啟用。完整登入後解除 E2E 仍 NOT_RUN。
+- 本機啟動曾因批次用語替換改到已套用 V5 migration 註解造成 Flyway checksum mismatch：FAIL，已恢復該歷史 migration 原始內容；不修改 schema history 或執行 repair。歷史 migration 註解作為唯一原始用語保留例外。
+- 最終重建／啟動：PASS。恢復 V5 原註解後，容器內直接查 backend `/actuator/health` 回 UP；Flyway checksum 阻塞已排除。除不可變歷史 migration 註解外，`rg -l` 原用語搜尋無結果，`git diff --check` PASS。
+
+
+## 2026-12-03 工程師模擬控制權限
+
+- 依使用者明確要求，ENGINEER 與 ADMIN 均可使用模擬控制頁及 POST /api/simulation/commands：情境、推送啟停、觸發／解除警報、恢復與重置。後端 Security 與 Controller 同步授權；VIEWER 仍拒絕。
+- 工程師桌面導覽新增模擬控制，手機第五個導覽為模擬。助手解除警報開放 ENGINEER，沿用五分鐘預覽、確認及 occurrenceId 核對。帳號與文件管理仍僅 ADMIN。
+- PASS：npm run build（708 modules，既有 ECharts chunk 提醒）；backend/mvnw.cmd -f backend/pom.xml -B -ntp -Dtest=SecurityBoundaryTest,AlarmClearServiceTest test：9 tests，0 failure/error/skipped（Java 21.0.10 / Boot 4.2.0）。沙箱 Mockito attach 停滯後停止，授權本機重跑通過。
+- PASS：docker compose build backend web；docker compose up -d --no-deps backend web。只更新本機 backend/web，保留 DB 與 industrial；無資料庫 migration。
+- NOT_RUN：登入後瀏覽器與真實工業觸發／解除端到端，本輪未使用帳號憑證或修改當前警報。正式主機與 push 未執行。
+- 分支 feature/smartline-ops-mvp，保留既有未提交變更。git fetch origin 因 .git/FETCH_HEAD 寫入權限拒絕，未同步分支；本輪未更動 Git 歷史。
+
+
+## 2026-12-03 自然語言維修語意與跨輪承接
+
+- 根因已重現：同一次 Gemini 已回 SAVE_DRAFT，但後端仍以本輪固定關鍵字及問號／否定 regex 作授權，阻擋「找 到 問 題 點…已 經 清 除 灰塵…運行正常」；結案又強制本輪重複恢復描述。新增 spokenRepairProgress 回歸先實際 FAIL（draft 為 null），修正後 PASS。
+- 改由同一次結構化 LLM 推論 REQUEST／CONFIRM／REPORT／NONE、操作、欄位與本輪原句依據，移除維修命令關鍵字 gate。後端保留角色、案件、設備、合法欄位、原句 grounding 與領域驗證；沒有增加獨立 validator 模型。REPORT 僅保存草稿，正式提交需要本輪請求或確認；沒有待確認草稿時的短答不重建正式紀錄。
+- 明確提供目前設備、已選案件、有效草稿、近期對話、正規化文字及正式恢復證據。回報原因／處置／恢復可更新同一草稿；前輪 USER 恢復描述或同案件最後一筆正式 RESOLVED 紀錄可供結案，不引用 ASSISTANT 推測。教學／澄清時保留既有草稿顯示與版號；歧義保留 UNCONFIRMED，傳回具體問題，不重問設備／案件。
+- 真實 Gemini 實測發現 SAVE_DRAFT 額外 status UNKNOWN、snake_case action_taken 及文字 feedback 會被原領域 validator 拒絕；已修正無關 status 忽略，補齊 payload 欄位／型別契約與最多一次結構修正。原始訊息完整保存，空白與 Unicode 正規化僅供理解及原句核對。
+- PASS：完整 `backend/mvnw.cmd -f backend/pom.xml -B -ntp test` 82 tests，0 failure/error/skipped；最終草稿顯示及完整 payload 型別調整後 `-Dtest=ChatServiceTest,MaintenanceServiceTest test` 再 PASS 23 tests（ChatService 22）。Java 21.0.10 / Boot 4.2.0。沒有宣稱 mock 測試是語意模型驗證。
+- PASS：`python -u scripts/validate/natural-maintenance-flow.py` 最終 14 項實際 HTTP／DB 檢查，真實 Gemini、Streamable HTTP MCP 與現有 PostgreSQL 參與。使用原始口語與字間空白：報修→「風熱不良」草稿保持未確認並問「你說的是散熱不良嗎？」→更正為散熱不良、清灰、正常運轉→否定／教學不寫入→一次確認正式紀錄並結案。沒有重複問設備／案件或要求重述恢復。
+- 最終保留測試事件 `INC-20261202-5777e582`、正式紀錄 `MR-20261202-92b8999a`，結果 RESOLVED、事件 CLOSED。先前通過輪次另保留 `INC-20261202-c4e1076d`／`MR-20261202-58ad8f7f`；失敗輪次保留其已建立的測試案件以供追查，沒有刪除資料。每輪獨立 qa_natural 帳號均於 finally 停用並保留無密碼稽核；未使用或更改既有帳號密碼，也未解除現有警報。
+- PASS：`docker compose build backend`、`up -d --no-deps backend`，最終 health UP；本機 Nginx reload 更新後端容器上游。無 migration，DB／industrial 保留。初次更新就緒前一次 HTTP 502 已排除；腳本加入就緒等待。
+- `git diff --check` PASS。基準 7b04ce4，功能分支 feature/smartline-ops-mvp；保留所有其他未提交修改。git fetch 沙箱初次拒絕，授權執行後 PASS；未更動分支歷史、提交／push 或正式部署。
+- NOT_RUN：登入後瀏覽器點擊及真機錄音，本輪以實際 API 文字輸入驗證；30 題整體評估與正式機驗收維持既有未完成狀態。單次語意流程通過不代表任何可能說法都已驗證。

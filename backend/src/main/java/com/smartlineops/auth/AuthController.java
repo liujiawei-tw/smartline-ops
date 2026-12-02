@@ -7,12 +7,13 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -35,6 +36,7 @@ public class AuthController {
     private final AppUserDetailsService userDetailsService;
     private final SecurityContextRepository securityContextRepository;
     private final CsrfTokenRepository csrfTokenRepository;
+    private final PasswordService passwordService;
 
     @GetMapping("/csrf")
     public ApiDtos.CsrfResponse csrf(CsrfToken csrfToken) {
@@ -49,7 +51,7 @@ public class AuthController {
         try {
             authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(request.username(), request.password()));
-        } catch (BadCredentialsException exception) {
+        } catch (AuthenticationException exception) {
             throw new ApiException("INVALID_CREDENTIALS", "帳號或密碼不正確。", HttpStatus.UNAUTHORIZED);
         }
 
@@ -82,7 +84,17 @@ public class AuthController {
         return ResponseEntity.noContent().build();
     }
 
-    public record LoginRequest(@NotBlank @Size(max = 80) String username,
-                               @NotBlank @Size(max = 200) String password) {
+    @PostMapping("/password")
+    public ResponseEntity<Void> changePassword(@Valid @RequestBody PasswordChangeRequest request,
+                                               Authentication authentication) {
+        passwordService.changePassword(authentication, request.currentPassword(), request.newPassword());
+        return ResponseEntity.noContent().build();
     }
+
+    public record LoginRequest(@NotBlank @Size(max = 80) String username,
+                               @NotNull @Size(min = 1, max = 200) String password) {
+    }
+
+    public record PasswordChangeRequest(@NotNull @Size(min = 1, max = 200) String currentPassword,
+                                        @NotNull @Size(min = 1, max = 8) String newPassword) { }
 }

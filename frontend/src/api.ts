@@ -9,6 +9,7 @@ import type {
   LinesResponse,
   MaintenanceDraft,
   MaintenanceRecord,
+  ManagedUser,
   Page,
   TelemetryItem,
   User,
@@ -30,6 +31,7 @@ export class ApiError extends Error {
 }
 
 let csrf: { token: string; headerName: string } | undefined;
+export const AUTH_EXPIRED_EVENT = "smartlineops:auth-expired";
 
 async function readResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
@@ -55,15 +57,34 @@ async function request<T>(path: string, init: RequestInit = {}, addCsrf = true):
     headers.set("Content-Type", "application/json");
   }
   const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
-  if (response.status === 401) csrf = undefined;
+  if (response.status === 401) {
+    csrf = undefined;
+    if (!["/api/auth/login", "/api/auth/csrf", "/api/auth/me", "/api/auth/logout"].includes(path)) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  }
   return readResponse<T>(response);
 }
 
 const json = (body: unknown): string => JSON.stringify(body);
 
 export const api = {
+  users: {
+    list: (page = 0, q = "") => {
+      const query = new URLSearchParams({ page: String(page), size: "20" });
+      if (q) query.set("q", q);
+      return request<Page<ManagedUser>>(`/api/admin/users?${query}`);
+    },
+    create: (input: { username: string; password: string; role: User["role"] }) =>
+      request<ManagedUser>("/api/admin/users", { method: "POST", body: json(input) }),
+    update: (id: string, input: { version: number; role: User["role"]; enabled: boolean }) =>
+      request<ManagedUser>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: json(input) }),
+    resetPassword: (id: string, version: number, newPassword: string) =>
+      request<ManagedUser>(`/api/admin/users/${encodeURIComponent(id)}/password`, { method: "POST", body: json({ version, newPassword }) }),
+  },
   auth: {
     me: () => request<User>("/api/auth/me"),
+    changePassword: (currentPassword: string, newPassword: string) => request<void>("/api/auth/password", {
+      method: "POST", body: json({ currentPassword, newPassword }),
+    }),
     login: async (username: string, password: string) => {
       csrf = undefined;
       const headers = await csrfHeaders();
@@ -93,8 +114,9 @@ export const api = {
       body: json(command),
     }),
   chat: {
+    draft: (id: string) => request<MaintenanceDraft | null>(`/api/chat/sessions/${encodeURIComponent(id)}/draft`).then(value => value?.id ? value : null),
     sessions: () => request<Page<ChatSession>>("/api/chat/sessions?page=0&size=100"),
-    createSession: (input: { equipmentCode?: string; incidentId?: string }) =>
+    createSession: (input: { equipmentCode?: string; incidentId?: string; alarmOccurrenceIds?: string[] }) =>
       request<ChatSession>("/api/chat/sessions", { method: "POST", body: json(input) }),
     messages: (id: string) => request<Page<ChatMessage>>(`/api/chat/sessions/${encodeURIComponent(id)}/messages?page=0&size=100`),
     send: (id: string, input: { text: string; equipmentCode?: string; alarmOccurrenceIds?: string[] }) =>
@@ -119,7 +141,11 @@ export const api = {
       body: form,
     });
   },
-  incidents: () => request<Page<Incident>>("/api/incidents?page=0&size=100"),
+  incidents: (equipmentCode?: string) => {
+    const query = new URLSearchParams({ page: "0", size: "100" });
+    if (equipmentCode) query.set("equipmentCode", equipmentCode);
+    return request<Page<Incident>>("/api/incidents?" + query);
+  },
   records: (equipmentCode?: string) => {
     const query = new URLSearchParams({ page: "0", size: "100" });
     if (equipmentCode) query.set("equipmentCode", equipmentCode);

@@ -2,7 +2,7 @@
 
 智慧產線監控與 AI 設備維修平台｜MVP V5.0
 
-整合 FUXA 原生工業 HMI、內建 Node-RED、Java/Spring Boot、Gemini RAG/MCP、語音轉文字、維修紀錄與 PostgreSQL/pgvector。兩條產線六台設備，支援多重告警、獨立 AI 聊天及工程師確認後的維修知識閉環。
+整合 FUXA 原生工業 HMI、內建 Node-RED、Java/Spring Boot、Gemini RAG/MCP、語音轉文字、維修紀錄與 PostgreSQL/pgvector。兩條產線六台設備，支援多重警報、獨立 AI 聊天及工程師確認後的維修知識閉環。
 
 **目前狀態：等待使用者本機驗收。** Docker Compose、S02/RESTORE 跨容器流程、管理者/檢視者權限、備份還原筆數比對、重啟持久性、Gemini 聊天/嵌入/語音及 FUXA/Node-RED smoke 已有實測紀錄。E01–E20 全表、30 題及 A/B/C 評估、手機真機操作與使用者瀏覽器核心流程仍有未完成項目，詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署；必須先由使用者親自操作本機版本並確認無問題，才會開始正式主機部署。此為模擬產線作品集環境，資料依統一虛構設備規格建立，不連接實體工業控制系統，不能作為實廠維修操作指引。
 
@@ -17,16 +17,20 @@ docker compose up -d --build
 docker compose ps
 ```
 
-開啟 [http://localhost:18080](http://localhost:18080)。本機登入帳號如下：
+開啟 [http://localhost:18080](http://localhost:18080)，使用資料庫中的帳號登入。既有 `admin`、`engineer`、`viewer` 帳號與密碼保留；平台登入密碼不再放於 `.env`，也不會因重啟或修改 ENV 被覆寫。
 
-| 系統/角色 | 登入網址 | 帳號 | 密碼查閱位置 |
-|---|---|---|---|
-| 平台管理者 | [http://localhost:18080](http://localhost:18080) | `admin` | 專案根目錄 `.env` 的 `INITIAL_ADMIN_PASSWORD` |
-| 平台工程師 | [http://localhost:18080](http://localhost:18080) | `engineer` | 專案根目錄 `.env` 的 `INITIAL_ENGINEER_PASSWORD` |
-| 平台檢視者 | [http://localhost:18080](http://localhost:18080) | `viewer` | 專案根目錄 `.env` 的 `INITIAL_VIEWER_PASSWORD` |
-| FUXA HMI（僅啟用本機 override） | [http://127.0.0.1:1881](http://127.0.0.1:1881) | `admin` | 專案根目錄 `.env` 的 `FUXA_ADMIN_PASSWORD` |
+全新空資料庫啟動後，先由持有主機操作權限的人員建立第一位管理員：
 
-實際密碼由本機 `.env` 保存；此 README 只列出對應變數名稱，不存放密碼值，避免憑證被提交或推送到 GitHub。完整驗收步驟與 FUXA 本機啟用方式見 [DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md)。
+```powershell
+pwsh -NoProfile -File scripts/create-initial-admin.ps1
+docker compose restart backend
+```
+
+命令會安全提示帳號、密碼及確認密碼，僅在資料庫完全沒有使用者時建立 ADMIN，並留下稽核紀錄；不會覆寫已有帳號。重啟 backend 後會在尚無產線資料時匯入合成資料，匯入歸屬採已建立的管理員，不要求固定帳號名稱。
+
+管理員登入後從「使用者管理」新增帳號、調整角色、啟用／停用及重設其他使用者密碼。所有密碼只以 BCrypt 雜湊存於資料庫，不能查閱原密碼。停用保留維修與聊天關聯；帳號異動會撤銷舊登入及 MCP scope，監控長連線也會在下一次推送前檢查權限。系統保護最後一位啟用管理員，管理員不能停用自己或移除自己的管理權限。
+
+本人密碼使用右上角「更改密碼」，核對目前密碼後更新，完成需重新登入。依目前產品需求，新密碼仍為 1–4 個 Unicode 字元，不限字元種類。`.env` 僅保存服務連線與機密；FUXA 為獨立服務，其本機管理密碼仍由 `FUXA_ADMIN_PASSWORD` 配置。完整驗收與 FUXA 啟用方式見 [DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md)。
 
 聊天模型由 [application.yaml](backend/src/main/resources/application.yaml) 的 `smartlineops.llm.model` 設定；修改後執行 `docker compose up -d --build backend` 套用。Gemini API key 僅從 `.env` 的 `GEMINI_API_KEY` 注入。暫停服務使用 `docker compose stop`；本機 PostgreSQL 資料留在 `data/postgres`，不要刪除該目錄。
 

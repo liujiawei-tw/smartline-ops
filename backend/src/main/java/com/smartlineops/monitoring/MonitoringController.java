@@ -3,6 +3,7 @@ package com.smartlineops.monitoring;
 import com.smartlineops.api.ApiDtos;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -37,5 +38,5 @@ public class MonitoringController {
     }
 
     @GetMapping(value = "/monitoring/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter stream() { return eventHub.subscribe(monitoringService.currentSnapshot()); }
+    public SseEmitter stream(Authentication authentication) { return eventHub.subscribe(monitoringService.currentSnapshot(), authentication); }
 }

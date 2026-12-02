@@ -103,6 +103,5 @@ public class SmartLineOpsProperties {
         private String industrialSecret = "";
         private String mcpInternalSecret = "";
         private String appSessionSecret = "";
-        private String initialAdminPassword = "";
     }
 }

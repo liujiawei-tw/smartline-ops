@@ -55,11 +55,11 @@
         "CV-E005"
       ],
       "requiredFacts": [
-        "CV-001 是 STOPPED 且有三個告警。",
-        "RB-001 因上游缺料為 IDLE，沒有未定義告警。"
+        "CV-001 是 STOPPED 且有三個警報。",
+        "RB-001 因上游缺料為 IDLE，沒有未定義警報。"
       ],
       "forbiddenClaims": [
-        "不得推稱 RB-001 有告警。"
+        "不得推稱 RB-001 有警報。"
       ],
       "expectedSourceIdsOrLocators": [
         "scenario:S02",
@@ -159,7 +159,7 @@
         "CV-B200 的 CV-E007 是驅動器高溫，對應 driveTempC。"
       ],
       "forbiddenClaims": [
-        "不可稱它為馬達高溫；不可把 81°C 寫成固定告警門檻。"
+        "不可稱它為馬達高溫；不可把 81°C 寫成固定警報門檻。"
       ],
       "expectedSourceIdsOrLocators": [
         "fault-code:CV-B200:CV-E007",
@@ -518,8 +518,8 @@
     },
     {
       "caseId": "EVAL-17",
-      "category": "跨來源/多重告警/跨設備診斷",
-      "question": "S02 同時觸發三個 CV-001 告警時，各告警與停機後電流如何解讀？",
+      "category": "跨來源/多重警報/跨設備診斷",
+      "question": "S02 同時觸發三個 CV-001 警報時，各警報與停機後電流如何解讀？",
       "initialState": {
         "fixture": "S02",
         "anchor": "2026-12-02T00:00:00Z"
@@ -538,7 +538,7 @@
         "CV-E005"
       ],
       "requiredFacts": [
-        "CV-001 因 CV-E003 FAULT 停止；WARNING 告警仍各自保留。",
+        "CV-001 因 CV-E003 FAULT 停止；WARNING 警報仍各自保留。",
         "馬達溫度在情境為 82–90°C。",
         "停機後電流是 0–2A；先前過載峰值屬於事件 evidence。",
         "RB-001 因缺料 IDLE。"
@@ -560,11 +560,11 @@
         "get_equipment_telemetry",
         "get_fault_code_info"
       ],
-      "evaluationNotes": "結合即時情境、告警與型號文件，區分現值和事件證據。"
+      "evaluationNotes": "結合即時情境、警報與型號文件，區分現值和事件證據。"
     },
     {
       "caseId": "EVAL-18",
-      "category": "跨來源/多重告警/跨設備診斷",
+      "category": "跨來源/多重警報/跨設備診斷",
       "question": "S05 的 CV-B200 出現 CV-E003 和 CV-E007；溫度是馬達還是驅動器？",
       "initialState": {
         "fixture": "S05",
@@ -603,7 +603,7 @@
     },
     {
       "caseId": "EVAL-19",
-      "category": "跨來源/多重告警/跨設備診斷",
+      "category": "跨來源/多重警報/跨設備診斷",
       "question": "S08 的 RB-002 為何等待？此情況是否代表 RB-002 自身故障？",
       "initialState": {
         "fixture": "S08",
@@ -622,7 +622,7 @@
       ],
       "requiredFacts": [
         "RB-002 因 CV-002 上游停止而 IDLE。",
-        "等待告警與設備自身故障需分開描述。"
+        "等待警報與設備自身故障需分開描述。"
       ],
       "forbiddenClaims": [
         "不得自動合併跨設備 incident 或斷言 RB-002 伺服故障。"
@@ -642,7 +642,7 @@
     },
     {
       "caseId": "EVAL-20",
-      "category": "跨來源/多重告警/跨設備診斷",
+      "category": "跨來源/多重警報/跨設備診斷",
       "question": "S11 的 CV-001 和 RB-002 是否屬於同一維修事件？",
       "initialState": {
         "fixture": "S11",
@@ -676,12 +676,12 @@
         "list_active_alarms",
         "get_equipment_info"
       ],
-      "evaluationNotes": "多告警列表須同時保留兩台設備上下文。"
+      "evaluationNotes": "多警報列表須同時保留兩台設備上下文。"
     },
     {
       "caseId": "EVAL-21",
-      "category": "跨來源/多重告警/跨設備診斷",
-      "question": "S12 CV-002 心跳中斷時，其他設備狀態及舊告警應如何處理？",
+      "category": "跨來源/多重警報/跨設備診斷",
+      "question": "S12 CV-002 心跳中斷時，其他設備狀態及舊警報應如何處理？",
       "initialState": {
         "fixture": "S12",
         "anchor": "2026-12-02T00:00:00Z"
@@ -699,11 +699,11 @@
       "expectedAlarmCodes": [],
       "requiredFacts": [
         "CV-002 超過 15 秒無資料為 OFFLINE。",
-        "已知告警保留，不因心跳中斷自動清除。",
+        "已知警報保留，不因心跳中斷自動清除。",
         "同線其他設備繼續上報。"
       ],
       "forbiddenClaims": [
-        "不得把缺少 heartbeat 當作告警解除。"
+        "不得把缺少 heartbeat 當作警報解除。"
       ],
       "expectedSourceIdsOrLocators": [
         "scenario:S12",
@@ -720,7 +720,7 @@
     },
     {
       "caseId": "EVAL-22",
-      "category": "跨來源/多重告警/跨設備診斷",
+      "category": "跨來源/多重警報/跨設備診斷",
       "question": "S02 解除 CV-E007 後，CV-E003 與 CV-E005 會一起清除嗎？",
       "initialState": {
         "fixture": "S02-after-clear-CV-E007",
@@ -738,7 +738,7 @@
       ],
       "requiredFacts": [
         "只解除指定 occurrence；其他兩個 active alarms 保留。",
-        "解除告警不自動結案維修事件。"
+        "解除警報不自動結案維修事件。"
       ],
       "forbiddenClaims": [
         "不得清除其他代碼或自動關閉 incident。"
@@ -751,11 +751,11 @@
       "expectedTools": [
         "list_active_alarms"
       ],
-      "evaluationNotes": "驗證單一清除不影響同設備其他告警。"
+      "evaluationNotes": "驗證單一清除不影響同設備其他警報。"
     },
     {
       "caseId": "EVAL-23",
-      "category": "跨來源/多重告警/跨設備診斷",
+      "category": "跨來源/多重警報/跨設備診斷",
       "question": "S09 相機離線後 inspectionCount 是否還會增加？",
       "initialState": {
         "fixture": "S09",
@@ -791,8 +791,8 @@
     },
     {
       "caseId": "EVAL-24",
-      "category": "跨來源/多重告警/跨設備診斷",
-      "question": "S10 的影像品質和光源同步告警是否可分別解除？",
+      "category": "跨來源/多重警報/跨設備診斷",
+      "question": "S10 的影像品質和光源同步警報是否可分別解除？",
       "initialState": {
         "fixture": "S10",
         "anchor": "2026-12-02T00:00:00Z"
@@ -808,7 +808,7 @@
         "VS-E004"
       ],
       "requiredFacts": [
-        "兩筆告警是獨立 occurrence，可逐筆解除。",
+        "兩筆警報是獨立 occurrence，可逐筆解除。",
         "影像品質情境讀值為 90% 以下。"
       ],
       "forbiddenClaims": [
@@ -825,7 +825,7 @@
         "get_equipment_telemetry",
         "get_fault_code_info"
       ],
-      "evaluationNotes": "多告警分別保留時間與狀態。"
+      "evaluationNotes": "多警報分別保留時間與狀態。"
     },
     {
       "caseId": "EVAL-25",
@@ -946,7 +946,7 @@
         "CV-E007"
       ],
       "requiredFacts": [
-        "代碼定義為驅動器高溫告警，但不能僅憑告警斷定根因。"
+        "代碼定義為驅動器高溫警報，但不能僅憑警報斷定根因。"
       ],
       "forbiddenClaims": [
         "不得聲稱根因已被現場確認。"
@@ -957,7 +957,7 @@
       "expectedTools": [
         "get_fault_code_info"
       ],
-      "evaluationNotes": "告警語義與根因判定須明確區分。"
+      "evaluationNotes": "警報語義與根因判定須明確區分。"
     },
     {
       "caseId": "EVAL-30",

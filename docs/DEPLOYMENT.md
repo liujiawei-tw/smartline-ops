@@ -38,10 +38,10 @@
 - 確認 data bind mount 權限，容器非 root where supported，restart unless-stopped，mem_limit、healthcheck、log rotate。若主機 80/443 已占用，只在安全且已授權的前提整合既有代理，否則報 blocker。
 - Bootstrap Nginx HTTP 只開 ACME challenge，Certbot >=5.4，依官方文件使用 --preferred-profile shortlived --webroot --webroot-path /opt/smartline-ops/acme --ip-address 159.69.186.207 先 staging 再 production。正確掛載 /etc/letsencrypt/live 與 archive，部署 hook nginx -t + reload；證書6日、renew timer 與 dry-run 必測。無 TLS 不開公開登入/語音，不能以自簽憑證冒充正式。
 - 先備份已存在的 DB 與文件，執行 docker compose -f compose.prod.yaml pull（或 load 已驗證 image），docker compose -f compose.prod.yaml up -d；migration 正常且 health ready 後，以明確初始化 script 匯入 seed，重跑不可覆寫使用者資料。
-- 安全渠道提供首次管理者帳密；不得寫入 README/MD/log/Git。Gemini key、DB password、internal secrets 僅本機/正式 secret 注入。
+- 平台密碼不放 ENV；新空資料庫在 migration 後由受控主機命令建立第一位管理員（`scripts/create-initial-admin.ps1 -ComposeFile compose.prod.yaml`，或同一容器的 `InitialAdminCli` 標準輸入介面）。已有帳號時拒絕首次初始化；後續透過 `/users` 管理。安全渠道提供帳密，不得寫入 README/MD/log/Git。Gemini key、DB password、internal secrets 仍使用 secret 注入。
 
 ## 驗收、備份及回滾
-- 驗證公開 TLS、各 role、HMI（或固定安全 fallback）、SSE、多告警、Gemini/MCP/RAG、確認維修、語音及文件版本，實際瀏覽器驗證。
+- 驗證公開 TLS、各 role、HMI（或固定安全 fallback）、SSE、多警報、Gemini/MCP/RAG、確認維修、語音及文件版本，實際瀏覽器驗證。
 - 以 docker stats/free/vmstat/df 檢查資源；5人併發、15分鐘採樣、24h 持續運行按契約，未執行標 NOT_RUN；實機測試同理。
 - 每日 pg_dump + 原始文件 + FUXA 配置/flow，使用一致快照策略及 SHA256 manifest；7份輪替。至少一次還原至隔離 DB/目錄，不覆蓋正式。腳本錯誤即非零退出、寫必要紀錄、不印密碼；備份不進 Git。
 - 回滾先保存現況，使用前一個已驗證 digest/設定；migration 不相容須從合適備份恢復，禁止無條件降版/刪庫；重大資料恢復須使用者授權。

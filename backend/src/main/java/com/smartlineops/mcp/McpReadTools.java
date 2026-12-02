@@ -15,23 +15,19 @@ import tools.jackson.databind.ObjectMapper;
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
 import com.smartlineops.monitoring.MonitoringService;
+import lombok.RequiredArgsConstructor;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
+@RequiredArgsConstructor
 public class McpReadTools {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final MonitoringService monitoringService;
-
-    public McpReadTools(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, MonitoringService monitoringService) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.objectMapper = objectMapper;
-        this.monitoringService = monitoringService;
-    }
 
     @McpTool(name = "list_production_lines", description = "列出產線與設備即時狀態，可選擇特定產線。", generateOutputSchema = true)
     public Map<String, Object> listProductionLines(@McpToolParam(required = false, description = "產線代碼") String lineCode) {
@@ -53,7 +49,7 @@ public class McpReadTools {
                 equipment.stale() ? List.of("目前狀態已超過資料新鮮度門檻。") : List.of());
     }
 
-    @McpTool(name = "list_active_alarms", description = "列出設備或產線的 active 告警 occurrence，最多 50 筆。", generateOutputSchema = true)
+    @McpTool(name = "list_active_alarms", description = "列出設備或產線的 active 警報 occurrence，最多 50 筆。", generateOutputSchema = true)
     public Map<String, Object> listActiveAlarms(
             @McpToolParam(required = false, description = "設備代碼") String equipmentCode,
             @McpToolParam(required = false, description = "產線代碼") String lineCode) {
@@ -98,11 +94,50 @@ public class McpReadTools {
                 missing.isEmpty() ? List.of() : List.of("部分代碼不屬於指定型號或不存在。"));
     }
 
-    @McpTool(name = "get_maintenance_incident", description = "取得維修事件、關聯告警及維修狀態。", generateOutputSchema = true)
-    public Map<String, Object> getMaintenanceIncident(@McpToolParam(description = "事件 UUID") String incidentId) {
-        UUID id;
-        try { id = UUID.fromString(incidentId); } catch (Exception exception) { throw ApiException.invalid("incidentId 必須是 UUID。"); }
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
+    @McpTool(name = "get_maintenance_incident", description = "依事件 UUID 或維修事件編號精確取得事件、關聯警報及維修狀態。", generateOutputSchema = true)
+    public Map<String, Object> getMaintenanceIncident(@McpToolParam(description = "事件 UUID 或維修事件編號，例如 INC-0001") String incidentId) {
+        String reference = maintenanceReference(incidentId);
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(incidentQuery() + " WHERE i.id::text=? OR lower(i.incident_no)=lower(?)", reference, reference);
+        if (rows.isEmpty()) return output(Map.of(), List.of(), Instant.now(), List.of("找不到指定維修事件，請確認維修事件編號。"));
+        Map<String, Object> incident = normalizeAlarms(rows.getFirst());
+        return output(incident, List.of("incident:" + incident.get("id")), Instant.now(), List.of());
+    }
+
+    @McpTool(name = "list_maintenance_incidents", description = "查詢最近的維修事件供使用者選擇，可限定設備，最多五筆；不得自行猜測草稿應關聯的事件。", generateOutputSchema = true)
+    public Map<String, Object> listMaintenanceIncidents(
+            @McpToolParam(required = false, description = "設備代碼") String equipmentCode,
+            @McpToolParam(required = false, description = "結果數 1 至 5") Integer limit) {
+        int max = maintenanceLimit(limit);
+        String code = equipmentCode == null || equipmentCode.isBlank() ? null : equipmentCode.trim();
+        if (code != null && !code.matches("(?:CV|RB|VS)-\\d{3}")) throw ApiException.invalid("設備代碼格式不正確。");
+        List<Map<String, Object>> incidents = jdbcTemplate.queryForList(incidentQuery()
+                        + " WHERE (?::varchar IS NULL OR e.code=?) ORDER BY i.opened_at DESC,i.id ASC LIMIT ?", code, code, max)
+                .stream().map(this::normalizeAlarms).toList();
+        return output(Map.of("incidents", incidents), incidents.stream().map(row -> "incident:" + row.get("id")).toList(),
+                Instant.now(), incidents.isEmpty() ? List.of("沒有符合條件的維修事件。") : List.of());
+    }
+
+    @McpTool(name = "get_maintenance_record", description = "依維修紀錄 UUID 或維修紀錄編號精確查詢已儲存的維修內容、確認原因、結果與關聯警報。", generateOutputSchema = true)
+    public Map<String, Object> getMaintenanceRecord(@McpToolParam(description = "維修紀錄 UUID 或編號，例如 MR-0001") String recordId) {
+        String reference = maintenanceReference(recordId);
+        List<Map<String, Object>> records = jdbcTemplate.queryForList("""
+                SELECT r.id,r.record_no,r.incident_id,i.incident_no,r.cause_status,r.confirmed_cause,r.action_taken,
+                       r.result,r.started_at,r.finished_at,r.downtime_minutes,r.confirmed_at,
+                       e.code AS equipment_code,m.code AS model_code,
+                       COALESCE((SELECT jsonb_agg(jsonb_build_object('occurrenceId',f.occurrence_id,'code',fc.code,
+                           'status',f.status,'raisedAt',f.raised_at) ORDER BY f.raised_at,f.id)
+                           FROM maintenance_record_fault_events link JOIN fault_events f ON f.id=link.fault_event_id
+                           JOIN fault_codes fc ON fc.id=f.fault_code_id WHERE link.maintenance_record_id=r.id),'[]'::jsonb) AS alarms
+                  FROM maintenance_records r JOIN maintenance_incidents i ON i.id=r.incident_id
+                  JOIN equipment e ON e.id=r.equipment_id JOIN equipment_models m ON m.id=e.model_id
+                 WHERE r.id::text=? OR lower(r.record_no)=lower(?)
+                """, reference, reference).stream().map(this::normalizeAlarms).toList();
+        return output(Map.of("records", records), records.stream().map(row -> "record:" + row.get("id")).toList(), Instant.now(),
+                records.isEmpty() ? List.of("找不到指定維修紀錄，請確認維修紀錄編號。") : List.of("原因確認狀態與維修結果須分別判讀，不可將未確認原因視為定論。"));
+    }
+
+    private String incidentQuery() {
+        return """
                 SELECT i.id,i.incident_no,i.status,i.opened_at,i.resolved_at,i.closed_at,i.cause_status,i.confirmed_cause,
                        i.version,e.code AS equipment_code,m.code AS model_code,
                        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',f.id,'occurrenceId',f.occurrence_id,
@@ -110,18 +145,40 @@ public class McpReadTools {
                            FROM incident_fault_events link JOIN fault_events f ON f.id=link.fault_event_id
                            JOIN fault_codes fc ON fc.id=f.fault_code_id WHERE link.incident_id=i.id),'[]'::jsonb) AS alarms
                   FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id
-                  JOIN equipment_models m ON m.id=e.model_id WHERE i.id=?
-                """, id);
-        if (rows.isEmpty()) throw ApiException.notFound("找不到指定維修事件。");
-        Map<String, Object> incident = rows.getFirst();
-        return output(incident, List.of("incident:" + id), Instant.now(), List.of());
+                  JOIN equipment_models m ON m.id=e.model_id
+                """;
     }
 
-    @McpTool(name = "find_similar_maintenance_records", description = "依型號與告警代碼查詢最多五筆歷史維修案例。", generateOutputSchema = true)
+    private String maintenanceReference(String value) {
+        if (value == null || value.isBlank() || value.length() > 64) throw ApiException.invalid("維修編號必填且不可超過 64 字元。");
+        // 業務編號與 UUID 都以綁定參數精確比對，不接受自由 SQL 或模糊查詢。
+        return value.trim();
+    }
+
+    private int maintenanceLimit(Integer value) {
+        int limit = value == null ? 5 : value;
+        if (limit < 1 || limit > 5) throw ApiException.invalid("limit 必須介於 1 到 5。");
+        return limit;
+    }
+
+    private Map<String, Object> normalizeAlarms(Map<String, Object> row) {
+        Map<String, Object> result = new LinkedHashMap<>(row);
+        Object alarms = row.get("alarms");
+        if (!(alarms instanceof List<?>)) {
+            try {
+                result.put("alarms", alarms == null ? List.of() : objectMapper.readValue(alarms.toString(), new TypeReference<List<Map<String, Object>>>() { }));
+            } catch (Exception exception) {
+                throw new IllegalStateException("維修關聯警報資料格式不正確。", exception);
+            }
+        }
+        return result;
+    }
+
+    @McpTool(name = "find_similar_maintenance_records", description = "依型號與警報代碼查詢最多五筆歷史維修案例。", generateOutputSchema = true)
     public Map<String, Object> findSimilarMaintenanceRecords(
             @McpToolParam(required = false, description = "設備代碼") String equipmentCode,
             @McpToolParam(required = false, description = "設備型號代碼") String modelCode,
-            @McpToolParam(required = false, description = "告警代碼") List<String> codes,
+            @McpToolParam(required = false, description = "警報代碼") List<String> codes,
             @McpToolParam(required = false, description = "自然語言補充條件") String query,
             @McpToolParam(required = false, description = "結果數 1 至 5") Integer limit) {
         if ((equipmentCode == null || equipmentCode.isBlank()) && (modelCode == null || modelCode.isBlank())) {

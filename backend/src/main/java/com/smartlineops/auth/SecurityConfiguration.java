@@ -5,6 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -15,6 +16,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
@@ -26,6 +28,7 @@ import org.springframework.security.web.context.SecurityContextRepository;
 public class SecurityConfiguration {
 
     private final InternalSecretFilter internalSecretFilter;
+    private final JdbcTemplate jdbcTemplate;
 
     @Bean
     PasswordEncoder passwordEncoder() {
@@ -65,7 +68,8 @@ public class SecurityConfiguration {
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/actuator/health", "/api/auth/csrf", "/api/auth/login").permitAll()
                         .requestMatchers("/api/internal/industrial/**", "/mcp", "/mcp/").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/simulation/**").hasRole("ADMIN")
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/simulation/**").hasAnyRole("ENGINEER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/knowledge/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/knowledge/**").hasRole("ADMIN")
                         .requestMatchers("/api/knowledge/**").authenticated()
@@ -73,7 +77,9 @@ public class SecurityConfiguration {
                         .anyRequest().authenticated())
                 .formLogin(form -> form.disable())
                 .logout(logout -> logout.disable())
-                .addFilterBefore(internalSecretFilter, AnonymousAuthenticationFilter.class);
+                .addFilterBefore(internalSecretFilter, AnonymousAuthenticationFilter.class)
+                // 僅加入安全鏈，不註冊成 servlet Filter bean，避免在安全上下文載入前執行或重複執行。
+                .addFilterAfter(new SessionVersionFilter(jdbcTemplate), SecurityContextHolderFilter.class);
         return http.build();
     }
 }

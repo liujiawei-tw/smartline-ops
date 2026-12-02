@@ -89,7 +89,7 @@ function Wait-ForScenario([string[]]$codes) {
         if ($actual.Count -eq $expected.Count -and ($actual -join ',') -eq ($expected -join ',')) { return $snapshot }
         Start-Sleep -Milliseconds 500
     }
-    throw "未收到預期告警集合：$($codes -join ', ')。"
+    throw "未收到預期警報集合：$($codes -join ', ')。"
 }
 
 $adminPassword = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
@@ -248,10 +248,10 @@ database.all("SELECT name FROM sqlite_master WHERE type='table'", (tablesError, 
 
     $clearBody = @{ command = 'CLEAR_ALARM'; equipmentCode = 'CV-001'; codes = @('CV-E007'); commandId = [guid]::NewGuid().ToString() } | ConvertTo-Json -Compress
     $clearResponse = Invoke-Http "$baseUrl/dashboard/industrial/commands" 'POST' @{ 'X-Industrial-Secret' = $serviceSecret } $clearBody
-    Assert-Condition ($clearResponse.StatusCode -eq 202) '解除單一告警命令未被接受。'
+    Assert-Condition ($clearResponse.StatusCode -eq 202) '解除單一警報命令未被接受。'
     $clearedSnapshot = Wait-ForScenario @('CV-E003', 'CV-E005')
     $clearedCv = $clearedSnapshot.equipment | Where-Object { $_.equipmentCode -eq 'CV-001' }
-    Assert-Condition ($clearedCv.activeAlarms.Count -eq 2) '解除單一告警時其他 active alarm 被清除。'
+    Assert-Condition ($clearedCv.activeAlarms.Count -eq 2) '解除單一警報時其他 active alarm 被清除。'
 
     $logs = & docker logs $containerName 2>&1 | Out-String
     Assert-Condition ($logs.Contains('[Node-RED] Started')) 'FUXA 內建 Node-RED 未回報啟動。'

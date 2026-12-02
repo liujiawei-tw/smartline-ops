@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -31,6 +32,8 @@ class SecurityBoundaryTest {
     @MockitoBean
     private McpUserScopeRegistry scopeRegistry;
 
+    @MockitoBean private JdbcTemplate jdbcTemplate;
+
     @Test
     void authenticatedReadersCanGetKnowledgeButCannotMutateIt() throws Exception {
         mockMvc.perform(get("/api/knowledge/items").with(user("viewer").roles("VIEWER")))
@@ -44,13 +47,13 @@ class SecurityBoundaryTest {
     }
 
     @Test
-    void engineerCanManageMaintenanceAndOnlyAdminCanSimulate() throws Exception {
+    void engineerCanManageMaintenanceAndSimulate() throws Exception {
         mockMvc.perform(post("/api/maintenance/probe").with(user("engineer").roles("ENGINEER")).with(csrf()))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/maintenance/probe").with(user("viewer").roles("VIEWER")).with(csrf()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/simulation/probe").with(user("engineer").roles("ENGINEER")).with(csrf()))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk());
         mockMvc.perform(post("/api/simulation/probe").with(user("admin").roles("ADMIN")).with(csrf()))
                 .andExpect(status().isOk());
     }

@@ -7,7 +7,7 @@
 `fuxa/generate.mjs` 讀取 `synthetic-data/specification/` 的產線、型號、故障碼與情境規格，產生：
 
 - `fuxa/project.json`：FUXA 原生 SVG HMI、FUXA Server Tags。
-- `fuxa/tag-mapping.json`：設備/指標/告警至 FUXA Tag ID 的可重現對照。
+- `fuxa/tag-mapping.json`：設備/指標/警報至 FUXA Tag ID 的可重現對照。
 - `fuxa/flows.json`：內建 Node-RED 模擬、控制與 snapshot 流程。
 
 重新產生並檢查：
@@ -45,7 +45,7 @@ FUXA 1.3.6 內建 `set-tag` 節點的名稱解析會呼叫 `getTagId()`，但該
 | FUXA logs | `/usr/src/app/FUXA/server/_logs` |
 | HMI images | `/usr/src/app/FUXA/_images` |
 | Node-RED flows | `/usr/src/app/FUXA/server/_appdata/node-red/flows.json` |
-| 模擬告警、run、計數器恢復狀態 | `/usr/src/app/FUXA/server/_appdata/industrial-state.json` |
+| 模擬警報、run、計數器恢復狀態 | `/usr/src/app/FUXA/server/_appdata/industrial-state.json` |
 
 Compose 必須持久掛載前四個路徑。內嵌 Node-RED 的 flow/userDir 位於 `_appdata/node-red`，因此包含在 `_appdata` 持久掛載中。不得用 `down -v`、prune 或覆寫既有資料目錄。
 
@@ -59,7 +59,7 @@ Node-RED 僅呼叫以下 backend 內部 API，不直寫 DB：
 - `POST /api/internal/industrial/snapshots`，每 3 秒完整同步所有有心跳設備；body 包含 UUID `eventId`/`runId`、run 內單調 `sequence` 與 UTC `observedAt`。
 - FUXA 內建 Node-RED HTTP-in 私有路徑 `POST /dashboard/industrial/commands`，只接受 backend 代理的 `START`、`PAUSE`、`RAISE_ALARM`、`CLEAR_ALARM`、`SCENARIO`、`RESTORE`、`RESET`。
 
-以上 backend 請求均使用容器環境中的 `X-Industrial-Secret`。S01–S12 由 `simulation-scenarios.json` 定義；警報解除不會刪除歷史。S12 只停止 CV-002 心跳，超過 15 秒後從 snapshot 省略它並保留既有告警；其他五台持續上報。每次 container restart 建立新 run，先恢復持久化中的 active occurrence，再註冊 run 並傳送完整 snapshot。
+以上 backend 請求均使用容器環境中的 `X-Industrial-Secret`。S01–S12 由 `simulation-scenarios.json` 定義；警報解除不會刪除歷史。S12 只停止 CV-002 心跳，超過 15 秒後從 snapshot 省略它並保留既有警報；其他五台持續上報。每次 container restart 建立新 run，先恢復持久化中的 active occurrence，再註冊 run 並傳送完整 snapshot。
 
 ## 本機人工操作
 

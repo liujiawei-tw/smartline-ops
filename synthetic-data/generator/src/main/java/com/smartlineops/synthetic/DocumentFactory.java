@@ -199,7 +199,7 @@ final class DocumentFactory {
             XSSFSheet maintenanceSheet = workbook.createSheet("保養週期");
             row(maintenanceSheet, 0, "項目", "觀察頻率", "記錄內容", "注意事項");
             row(maintenanceSheet, 1, "外觀與狀態", "依現場計畫", "異常、時間與設備狀態", "由授權人員依廠內規範執行。" );
-            row(maintenanceSheet, 2, "感測與回報", "發生異常時", "型號、告警碼與前後讀值", "不可只靠單一告警碼推定根因。" );
+            row(maintenanceSheet, 2, "感測與回報", "發生異常時", "型號、警報碼與前後讀值", "不可只靠單一警報碼推定根因。" );
             row(maintenanceSheet, 3, "維護後觀察", "處置後", "復歸條件與確認者", "模擬資料不代表實機安全條件。" );
             for (XSSFSheet sheet : List.of(faultsSheet, specSheet, maintenanceSheet)) {
                 for (int c = 0; c < sheet.getRow(0).getLastCellNum(); c++) sheet.autoSizeColumn(c);
@@ -220,7 +220,7 @@ final class DocumentFactory {
         for (Map<String, Object> fault : faults(modelCode)) {
             lines.add("問：" + DatasetBuilder.string(fault, "code") + " 代表什麼？");
             lines.add("答：" + DatasetBuilder.string(fault, "title") + "。" + DatasetBuilder.string(fault, "description"));
-            lines.add("問：可以只依告警碼確認原因嗎？");
+            lines.add("問：可以只依警報碼確認原因嗎？");
             lines.add("答：不可以。先核對設備型號、資料時間及相關量測；根因須由授權工程師依現場證據確認。");
         }
         lines.add("型號正常觀察範圍");
@@ -236,10 +236,10 @@ final class DocumentFactory {
         lines.add(code + " 維護手冊"); lines.add("文件代碼：SL-PDF-" + code.replace("-", "") + "-MANUAL | 版本：1 | 適用型號：" + code + " | 文件類型：維護手冊");
         lines.add("適用範圍"); lines.add(DatasetBuilder.string(model, "description") + " 本文件供虛擬產線查詢與模擬資料驗收使用，不代表實機製造商規格。");
         lines.add("正常觀察值"); lines.add(specSummary(model));
-        lines.add("告警碼與初步核對");
+        lines.add("警報碼與初步核對");
         for (Map<String, Object> fault : codes) {
             lines.add(DatasetBuilder.string(fault, "code") + "｜" + DatasetBuilder.string(fault, "title") + "｜" + DatasetBuilder.string(fault, "severity"));
-            lines.add(DatasetBuilder.string(fault, "description") + " 核對設備型號、資料時間、前後狀態及關聯告警；單一告警不足以確認根因。");
+            lines.add(DatasetBuilder.string(fault, "description") + " 核對設備型號、資料時間、前後狀態及關聯警報；單一警報不足以確認根因。");
         }
         lines.add("維護記錄"); lines.add("記錄設備代碼、型號、觀察時間、量測與處置結果。失敗的嘗試應保留，後續成功處置另建記錄。未確認的原因須明確標示未確認。");
         lines.add("安全限制"); lines.add("由授權人員依實際廠區的安全隔離程序、正式設備手冊與主管要求處置；本文件不提供電氣參數、保護裝置旁路或帶電作業步驟。");
@@ -249,11 +249,11 @@ final class DocumentFactory {
     private List<String> modelSop(Map<String, Object> model, List<Map<String, Object>> codes) {
         String code = DatasetBuilder.string(model, "code");
         List<String> lines = new ArrayList<>(List.of(code + " 排查 SOP", "文件代碼：SL-DOCX-" + code.replace("-", "") + "-SOP | 版本：1 | 適用型號：" + code + " | 文件類型：排查程序",
-                "## 1. 確認設備上下文", "以設備代碼確認型號與產線，確認觀察時間和狀態新鮮度。資料過期或設備離線時，保留已知告警並標示資料缺口。",
-                "## 2. 依型號核對告警", "僅使用本型號對應的故障碼定義；不同型號即使代碼相同，也可能代表不同量測來源或現象。"));
+                "## 1. 確認設備上下文", "以設備代碼確認型號與產線，確認觀察時間和狀態新鮮度。資料過期或設備離線時，保留已知警報並標示資料缺口。",
+                "## 2. 依型號核對警報", "僅使用本型號對應的故障碼定義；不同型號即使代碼相同，也可能代表不同量測來源或現象。"));
         for (Map<String, Object> fault : codes) {
             lines.add("### " + DatasetBuilder.string(fault, "code") + "｜" + DatasetBuilder.string(fault, "title"));
-            lines.add(DatasetBuilder.string(fault, "description") + " 比較事件前後指標、狀態及同時間關聯告警；記錄證據，不將告警本身當成根因。");
+            lines.add(DatasetBuilder.string(fault, "description") + " 比較事件前後指標、狀態及同時間關聯警報；記錄證據，不將警報本身當成根因。");
         }
         lines.add("## 3. 處理與記錄"); lines.add("依實際廠區規範由授權工程師處置。維修每次嘗試均獨立記錄；若首次未排除異常，再記錄後續嘗試，不覆寫失敗紀錄。只有現場確認後才記為已確認原因。" );
         lines.add("## 4. 限制"); lines.add("此 SOP 僅為虛擬資料集的高階排查流程，不包含品牌專用參數或危險操作；所有實機操作須依正式文件與廠區安全程序。" );
@@ -266,7 +266,7 @@ final class DocumentFactory {
         List<String> lines = new ArrayList<>(List.of(lineCode + " 設備操作概覽", "文件代碼：SL-PDF-" + lineCode.replace("-", "") + "-OVERVIEW | 版本：1 | 適用範圍：" + lineCode + " | 文件類型：設備概覽",
                 "流程與設備", "本產線依序由進料輸送帶、組裝機械手臂與 AOI 檢測設備組成。上下游狀態可協助解讀等待現象，但不同設備的事件仍分開處理。"));
         for (Map<String, Object> eq : equipment) lines.add(DatasetBuilder.string(eq, "code") + "｜" + DatasetBuilder.string(eq, "name") + "｜型號 " + DatasetBuilder.string(eq, "modelCode") + "｜位置 " + eq.get("position"));
-        lines.add("觀察原則"); lines.add("警告不一定代表設備停止；FAULT 類告警依模擬邏輯使相關設備停止。OFFLINE 表示資料新鮮度不足，保留已知告警，不以缺少心跳自動清除事件。" );
+        lines.add("觀察原則"); lines.add("警告不一定代表設備停止；FAULT 類警報依模擬邏輯使相關設備停止。OFFLINE 表示資料新鮮度不足，保留已知警報，不以缺少心跳自動清除事件。" );
         lines.add("限制"); lines.add("此概覽描述虛擬產線關係，不作為實廠控制邏輯或安全連鎖規格。" );
         return lines;
     }
@@ -278,10 +278,10 @@ final class DocumentFactory {
                 "適用範圍", "本文件只提供一般安全管理原則，不取代正式設備手冊、法規、廠內作業許可或專業判斷。"));
         if (!handoff) {
             lines.add("作業前確認"); lines.add("由具資格且獲授權的人員依廠區程序辨識設備、風險、隔離與復歸責任。若設備狀態或隔離條件不清楚，停止工作並尋求主管或安全人員協助。" );
-            lines.add("異常期間"); lines.add("保留告警、設備狀態與觀察時間；不要旁路防護、帶電拆解或依未確認的 AI 建議操作。" );
+            lines.add("異常期間"); lines.add("保留警報、設備狀態與觀察時間；不要旁路防護、帶電拆解或依未確認的 AI 建議操作。" );
             lines.add("維護後"); lines.add("由授權人員確認工作區與設備符合正式復歸條件，記錄執行人、結果及待追蹤事項。" );
         } else {
-            lines.add("回報內容"); lines.add("記錄設備代碼、型號、告警碼、發生與解除時間、指標及觀察來源。資料中斷或時間不明時直接標示缺口，不推測精確發生時間。" );
+            lines.add("回報內容"); lines.add("記錄設備代碼、型號、警報碼、發生與解除時間、指標及觀察來源。資料中斷或時間不明時直接標示缺口，不推測精確發生時間。" );
             lines.add("交接內容"); lines.add("區分已觀察事實、文件內容、歷史處置結果與待確認假設。失敗嘗試不覆寫；根因僅在有現場證據且經授權人員確認後標記確認。" );
             lines.add("升級處理"); lines.add("涉及安全連鎖、異常溫升或不可靠通訊時，依現場程序保持安全狀態並通知負責人員。" );
         }
@@ -291,7 +291,7 @@ final class DocumentFactory {
     private List<String> genericSop(boolean restore) {
         String title = restore ? "維護後復歸確認流程" : "異常處理與安全交接流程";
         return List.of(title, "文件代碼：SL-DOCX-OPS-SAFE-0" + (restore ? "2" : "1") + " | 版本：1 | 適用範圍：全廠 | 文件類型：安全作業流程",
-                "## 1. 核對資料", "確認設備代碼、型號、事件時間與資料新鮮度；告警碼以型號為範圍查詢。遇到離線或缺少時間資訊時，註明缺口。",
+                "## 1. 核對資料", "確認設備代碼、型號、事件時間與資料新鮮度；警報碼以型號為範圍查詢。遇到離線或缺少時間資訊時，註明缺口。",
                 restore ? "## 2. 復歸確認" : "## 2. 安全處置",
                 restore ? "由獲授權人員依實際設備手冊與廠區復歸程序逐項確認。平台模擬恢復不代表實機復歸已完成。" : "由具資格人員依正式程序處置；不旁路防護、不進行未授權帶電操作。",
                 "## 3. 記錄與交接", "保留每次維修嘗試、結果、執行者與證據。未確認原因須維持未確認；AI 建議不構成維修確認。",

@@ -21,9 +21,9 @@
       "relatedEquipment": [],
       "expectedEffects": [
         "CV-001 停止",
-        "僅清除指定告警時其他告警仍保留"
+        "僅清除指定警報時其他警報仍保留"
       ],
-      "restoreBehavior": "管理者清除告警並明確恢復模擬設備。"
+      "restoreBehavior": "管理者清除警報並明確恢復模擬設備。"
     },
     {
       "scenarioId": "S02",
@@ -48,7 +48,7 @@
         {
           "equipmentCode": "RB-001",
           "operatingState": "IDLE",
-          "reason": "上游缺料等待，不建立未定義告警"
+          "reason": "上游缺料等待，不建立未定義警報"
         }
       ],
       "expectedEffects": [
@@ -56,7 +56,7 @@
         "RB-001 缺料待機",
         "停機後電流不代表觸發過載峰值"
       ],
-      "restoreBehavior": "逐一清除告警；僅設備本身無故障時恢復下游。"
+      "restoreBehavior": "逐一清除警報；僅設備本身無故障時恢復下游。"
     },
     {
       "scenarioId": "S03",
@@ -78,7 +78,7 @@
       "expectedEffects": [
         "警告不等同停機"
       ],
-      "restoreBehavior": "管理者清除指定告警。"
+      "restoreBehavior": "管理者清除指定警報。"
     },
     {
       "scenarioId": "S04",
@@ -101,7 +101,7 @@
       "expectedEffects": [
         "顯示速度證據與觀測時間"
       ],
-      "restoreBehavior": "管理者清除指定告警。"
+      "restoreBehavior": "管理者清除指定警報。"
     },
     {
       "scenarioId": "S05",
@@ -125,7 +125,7 @@
       "expectedEffects": [
         "CV-E007 在 CV-B200 表示驅動器高溫；CV-A100 同碼表示馬達高溫"
       ],
-      "restoreBehavior": "管理者清除告警並明確恢復設備。"
+      "restoreBehavior": "管理者清除警報並明確恢復設備。"
     },
     {
       "scenarioId": "S06",
@@ -147,7 +147,7 @@
       "expectedEffects": [
         "伺服故障時停止自動循環"
       ],
-      "restoreBehavior": "管理者清除告警並明確恢復設備。"
+      "restoreBehavior": "管理者清除警報並明確恢復設備。"
     },
     {
       "scenarioId": "S07",
@@ -167,9 +167,9 @@
       },
       "relatedEquipment": [],
       "expectedEffects": [
-        "告警保留，警告不等同停機"
+        "警報保留，警告不等同停機"
       ],
-      "restoreBehavior": "管理者清除指定告警。"
+      "restoreBehavior": "管理者清除指定警報。"
     },
     {
       "scenarioId": "S08",
@@ -221,7 +221,7 @@
       "expectedEffects": [
         "停止新增檢測計數"
       ],
-      "restoreBehavior": "管理者確認連線恢復並清除告警。"
+      "restoreBehavior": "管理者確認連線恢復並清除警報。"
     },
     {
       "scenarioId": "S10",
@@ -244,7 +244,7 @@
       "expectedEffects": [
         "兩個警告可獨立解除"
       ],
-      "restoreBehavior": "管理者清除指定告警。"
+      "restoreBehavior": "管理者清除指定警報。"
     },
     {
       "scenarioId": "S11",
@@ -276,7 +276,7 @@
         "兩線事件分開保存",
         "跨設備診斷不合併事件"
       ],
-      "restoreBehavior": "各設備告警分別清除及恢復。"
+      "restoreBehavior": "各設備警報分別清除及恢復。"
     },
     {
       "scenarioId": "S12",
@@ -305,7 +305,7 @@
       ],
       "expectedEffects": [
         "CV-002 超過 15 秒無資料顯示 OFFLINE",
-        "保留已知告警不自動清除",
+        "保留已知警報不自動清除",
         "其他設備繼續上報"
       ],
       "restoreBehavior": "重連後使用完整 snapshot 對帳；資料缺口不編造發生時間。"

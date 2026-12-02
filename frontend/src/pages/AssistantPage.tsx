@@ -4,7 +4,7 @@ import { api, ApiError } from "../api";
 import { Icon } from "../components/Icon";
 import { ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
 import { timeLabel } from "../lib/presentation";
-import type { ChatMessage, ChatSession, ChatResult, EquipmentDetails, LinesResponse, MaintenanceDraft, SourceRef, User } from "../types";
+import type { ChatMessage, ChatSession, ChatResult, EquipmentDetails, Incident, LinesResponse, MaintenanceDraft, SourceRef, User } from "../types";
 
 export function AssistantPage({ user }: { user: User }) {
   const [search] = useSearchParams();
@@ -22,6 +22,8 @@ export function AssistantPage({ user }: { user: User }) {
   const [contextEquipment, setContextEquipment] = useState(requestedEquipment || "");
   const [selectedAlarms, setSelectedAlarms] = useState<string[]>(requestedAlarms);
   const [draft, setDraft] = useState<MaintenanceDraft | null>(null);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [incidentError, setIncidentError] = useState("");
   const [draftBusy, setDraftBusy] = useState(false);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
@@ -48,15 +50,23 @@ export function AssistantPage({ user }: { user: User }) {
     void api.chat.sessions().then(async (page) => {
       if (!alive) return;
       setSessions(page.items);
-      const matching = requestedEquipment ? page.items.find((item) => item.equipmentCode === requestedEquipment) : undefined;
-      if (matching) setSessionId(matching.id);
-      else if (requestedEquipment) {
-        const created = await api.chat.createSession({ equipmentCode: requestedEquipment }).catch(() => null);
-        if (alive && created) { setSessions((items) => [created, ...items]); setSessionId(created.id); }
+      if (requestedEquipment) {
+        // 監控入口交由後端依警報 occurrence 找回對話，不再依設備沿用舊故障。
+        const created = await api.chat.createSession({
+          equipmentCode: requestedEquipment,
+          alarmOccurrenceIds: requestedAlarms.length ? requestedAlarms : undefined,
+        });
+        if (alive) {
+          setContextEquipment(requestedEquipment);
+          setSelectedAlarms(requestedAlarms);
+          setDraft(null);
+          setSessions((items) => [created, ...items.filter((item) => item.id !== created.id)]);
+          setSessionId(created.id);
+        }
       } else if (page.items[0]) setSessionId(page.items[0].id);
     }).catch((cause) => { if (alive) setError(messageFor(cause)); });
     return () => { alive = false; window.clearTimeout(timer.current); recorder.current?.stream.getTracks().forEach((track) => track.stop()); };
-  }, []);
+  }, [requestedEquipment, requestedAlarms]);
 
   useEffect(() => {
     if (!contextEquipment) { setEquipment(null); setSelectedAlarms([]); return; }
@@ -79,6 +89,7 @@ export function AssistantPage({ user }: { user: User }) {
     setLoadingMessages(true);
     void api.chat.messages(sessionId).then((page) => {
       if (alive) setMessages(page.items);
+      return api.chat.draft(sessionId).then(value => { if (alive) setDraft(value); });
     }).catch((cause) => { if (alive) setError(messageFor(cause)); })
       .finally(() => { if (alive) setLoadingMessages(false); });
     return () => { alive = false; };
@@ -125,7 +136,7 @@ export function AssistantPage({ user }: { user: User }) {
         toolTrace: reply.toolTrace,
         createdAt: new Date().toISOString(),
       }]);
-      setDraft(reply.draft || null);
+      setDraft(reply.draft ? { ...reply.draft, payload: { ...reply.draft.payload, causeStatus: reply.draft.payload.causeStatus ?? "UNCONFIRMED", result: reply.draft.payload.result ?? "UNKNOWN" } } : null);
       void refreshSessions().catch(() => undefined);
     } catch (cause) {
       setInput(text);
@@ -182,22 +193,50 @@ export function AssistantPage({ user }: { user: User }) {
     if (!draft || !canConfirm) return;
     setDraftBusy(true); setError("");
     try {
-      const record = await api.chat.confirmDraft(draft.id, draft.version);
+      // 先保存畫面上的修改，再以伺服器最新版本確認，避免確認舊草稿。
+      const saved = await api.chat.updateDraft(draft.id, draft.version, draft.payload);
+      setDraft(saved);
+      if (saved.missingFields.length) { setError("請先補齊草稿中的待補欄位，再確認建立。"); return; }
+      const record = await api.chat.confirmDraft(saved.id, saved.version);
       setDraft(null); setNotice(`已建立維修紀錄 ${record.recordNo}。`);
     } catch (cause) { setError(messageFor(cause)); }
     finally { setDraftBusy(false); }
   };
 
+  const createDraftIncident = async () => {
+    if (!draft?.payload.equipmentCode || !canConfirm) return;
+    setDraftBusy(true); setError("");
+    try {
+      const details = await api.equipment(draft.payload.equipmentCode);
+      const available = details.activeAlarms.map((alarm) => alarm.occurrenceId);
+      const requested = draft.payload.alarmOccurrenceIds?.length ? draft.payload.alarmOccurrenceIds : contextEquipment === details.code && selectedAlarms.length ? selectedAlarms : available;
+      const alarmOccurrenceIds = requested.filter((id) => available.includes(id));
+      const incident = await api.createIncident({ equipmentCode: details.code, alarmOccurrenceIds });
+      setIncidents((items) => [incident, ...items]);
+      setDraft({ ...draft, payload: { ...draft.payload, incidentId: incident.id, alarmOccurrenceIds: incident.alarmOccurrenceIds } });
+      setNotice(`已建立維修事件 ${incident.incidentNo} 並帶入草稿；請核對後確認建立維修紀錄。`);
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setDraftBusy(false); }
+  };
+
+  useEffect(() => {
+    if (!draft?.payload.equipmentCode) { setIncidents([]); return; }
+    let alive = true;
+    void api.incidents(draft.payload.equipmentCode).then((page) => { if (alive) { setIncidents(page.items); setIncidentError(""); } })
+      .catch(() => { if (alive) setIncidentError("維修事件清單載入失敗，請儲存草稿後重新開啟，或到維修紀錄頁確認事件。"); });
+    return () => { alive = false; };
+  }, [draft?.id, draft?.payload.equipmentCode]);
+
   return <main className="page assistant-page">
-    <PageHeading eyebrow="維修協助" title="AI 維修助手" detail="依據設備狀態、技術文件與歷史紀錄整理可追溯的排查方向。" action={<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button>} />
+    <PageHeading eyebrow="維修協助" title="AI 維修助手" detail="可直接報修、更新處理狀態、保存草稿或結案；指令明確且資料齊全時會直接執行。" action={<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button>} />
     {error && <ErrorNotice message={error} />}{notice && <div className="success-notice" role="status">{notice}</div>}
     <div className="assistant-layout">
       <aside className="session-panel"><div className="session-panel-heading"><span>對話紀錄</span><button className="icon-button" onClick={() => void newSession()} aria-label="建立新對話">＋</button></div>{sessions.length ? <div className="session-list">{sessions.map((session) => <button key={session.id} className={`session-item${session.id === sessionId ? " selected" : ""}`} onClick={() => { setSessionId(session.id); setDraft(null); }}><strong>{session.title || session.equipmentCode || "新對話"}</strong><small>{session.equipmentCode || "未指定設備"} · {timeLabel(session.updatedAt)}</small></button>)}</div> : <p className="session-empty">開始一段新對話。</p>}</aside>
       <section className="chat-panel" aria-label="AI 對話">
-        <div className="chat-context-bar"><label htmlFor="chat-equipment">設備脈絡</label><select id="chat-equipment" value={contextEquipment} onChange={(event) => { setContextEquipment(event.target.value); setSelectedAlarms([]); }}><option value="">不指定設備</option>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select>{equipment && <span className="context-status">{equipment.modelCode} · {equipment.activeAlarmCount} 組有效告警</span>}</div>
-        {equipment && equipment.activeAlarms.length > 0 && <div className="alarm-selection"><span>帶入告警</span>{equipment.activeAlarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" checked={selectedAlarms.includes(alarm.occurrenceId)} disabled={selectedAlarms.length === 1 && selectedAlarms.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarms((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} />{alarm.code}<small>{alarm.title}</small></label>)}</div>}
-        <div className="chat-messages" ref={scrollRef} aria-live="polite">{loadingMessages ? <LoadingState label="正在載入對話…" /> : messages.length === 0 ? <div className="chat-welcome"><span className="assistant-orbit" aria-hidden="true"><Icon name="assistant" size={23} /></span><h2>從證據開始排查</h2><p>可以詢問設備狀態、型號故障碼、手冊內容，或查看相似維修案例。</p><div className="suggestion-list"><button onClick={() => setInput(contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有告警？")}>{contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有告警？"}</button><button onClick={() => setInput("請說明可能的原因及可查證的資料來源。")}>說明可能原因與資料來源</button></div></div> : messages.map((message) => <MessageCard key={message.id} message={message} />)}{busy && <div className="message-row assistant"><span className="message-avatar"><Icon name="assistant" size={15} /></span><div className="message-bubble assistant-bubble typing"><span /><span /><span />正在整理資料…</div></div>}{draft && <DraftEditor draft={draft} disabled={!canConfirm} busy={draftBusy} onChange={setDraft} onSave={() => void saveDraft()} onConfirm={() => void confirmDraft()} />}</div>
-        <form className="chat-composer" onSubmit={(event) => void sendMessage(event)}><div className="composer-actions"><button type="button" className={`icon-button microphone-button${recording ? " recording" : ""}`} disabled={transcribing} onClick={() => recording ? stopRecording() : void startRecording()} aria-label={recording ? "停止錄音" : transcribing ? "正在轉寫" : "語音輸入"}>{recording ? <Icon name="stop" size={17} /> : transcribing ? "…" : <Icon name="microphone" size={17} />}</button><span>{recording ? "錄音中，最長 60 秒" : transcribing ? "正在轉成文字…" : "可用文字或語音描述問題"}</span></div><div className="composer-input-row"><textarea aria-label="輸入問題" value={input} onChange={(event) => setInput(event.target.value)} placeholder="描述設備狀況或輸入問題…" maxLength={4000} rows={2} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button className="button button-primary send-button" disabled={busy || transcribing || !input.trim()} aria-label="送出訊息">送出 <span aria-hidden="true">↑</span></button></div><small className="composer-footnote">AI 提供排查方向，不取代工程師確認；維修紀錄須經人員確認。</small></form>
+        <div className="chat-context-bar"><label htmlFor="chat-equipment">查詢設備</label><select id="chat-equipment" value={contextEquipment} onChange={(event) => { setContextEquipment(event.target.value); setSelectedAlarms([]); }}><option value="">不指定設備</option>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select>{equipment && <span className="context-status">型號 {equipment.modelCode} · {equipment.activeAlarmCount} 組有效警報</span>}</div>
+        {equipment && equipment.activeAlarms.length > 0 && <div className="alarm-selection"><span>帶入故障代碼</span>{equipment.activeAlarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" checked={selectedAlarms.includes(alarm.occurrenceId)} disabled={selectedAlarms.length === 1 && selectedAlarms.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarms((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} />{alarm.code}<small>{alarm.title}</small></label>)}</div>}
+        <div className="chat-messages" ref={scrollRef} aria-live="polite">{loadingMessages ? <LoadingState label="正在載入對話…" /> : messages.length === 0 ? <div className="chat-welcome"><span className="assistant-orbit" aria-hidden="true"><Icon name="assistant" size={23} /></span><h2>從證據開始排查</h2><p>選擇下方範例填入問題，再按「送出」。維修完成後，描述設備、實際處理與結果，即可整理待確認草稿。</p><div className="suggestion-list"><button onClick={() => setInput(contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？")}>{contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？"}</button><button onClick={() => setInput(contextEquipment ? "請查詢 " + contextEquipment + " 的維修紀錄與事件。" : "請查詢維修紀錄 MR-0042。")}>查詢維修紀錄</button><button onClick={() => setInput((contextEquipment || "CV-001") + " 已完成維修，請建立草稿。實際處理：；處理結果：；原因是否已確認：。")}>填寫維修草稿</button></div></div> : messages.map((message) => <MessageCard key={message.id} message={message} />)}{busy && <div className="message-row assistant"><span className="message-avatar"><Icon name="assistant" size={15} /></span><div className="message-bubble assistant-bubble typing"><span /><span /><span />正在整理資料…</div></div>}{draft && <DraftEditor onCreateIncident={() => void createDraftIncident()} incidents={incidents} incidentError={incidentError} draft={draft} disabled={!canConfirm} busy={draftBusy} onChange={setDraft} onSave={() => void saveDraft()} onConfirm={() => void confirmDraft()} />}</div>
+        <form className="chat-composer" onSubmit={(event) => void sendMessage(event)}><div className="composer-actions"><button type="button" className={`icon-button microphone-button${recording ? " recording" : ""}`} disabled={transcribing} onClick={() => recording ? stopRecording() : void startRecording()} aria-label={recording ? "停止錄音" : transcribing ? "正在轉寫" : "語音輸入"}>{recording ? <Icon name="stop" size={17} /> : transcribing ? "…" : <Icon name="microphone" size={17} />}</button><span>{recording ? "錄音中，最長 60 秒" : transcribing ? "正在轉成文字…" : "可用文字或語音描述問題"}</span></div><div className="composer-input-row"><textarea aria-label="輸入問題" value={input} onChange={(event) => setInput(event.target.value)} placeholder="例如：查詢 MR-0042，或描述設備異常與實際維修結果…" maxLength={4000} rows={2} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button className="button button-primary send-button" disabled={busy || transcribing || !input.trim()} aria-label="送出訊息">送出 <span aria-hidden="true">↑</span></button></div><small className="composer-footnote">AI 提供排查方向，不取代工程師確認；管理員可說「請解除 CV-001 的 CV-E003 警報」，核對預覽後回覆「確認解除警報」。</small></form>
       </section>
     </div>
   </main>;
@@ -207,17 +246,19 @@ function MessageCard({ message }: { message: ChatMessage }) {
   const isUser = message.role.toUpperCase() === "USER";
   const result: ChatResult | undefined = message.structuredResult || undefined;
   const sources = message.sourceRefs || [];
-  return <article className={`message-row${isUser ? " user" : " assistant"}`}><span className="message-avatar" aria-hidden="true">{isUser ? <Icon name="user" size={15} /> : <Icon name="assistant" size={15} />}</span><div className={`message-bubble${isUser ? " user-bubble" : " assistant-bubble"}`}><div className="message-content">{isUser ? message.content : result?.summary || result?.text || message.content}</div>{result?.possibleCauses?.length ? <div className="cause-list"><strong>可能原因，仍待現場確認</strong>{result.possibleCauses.map((item) => <div className="cause-item" key={`${item.priority}-${item.cause}`}><span>{item.priority}</span><div><strong>{item.cause}</strong><p>{item.reason}</p>{item.check && <small>{item.check}</small>}</div></div>)}</div> : null}{result?.recommendedActions?.length ? <div className="recommendation-block"><strong>建議查核</strong><ul>{result.recommendedActions.map((action, index) => <li key={index}>{action}</li>)}</ul></div> : null}{result?.limitations?.map((item) => <p className="limitation-note" key={item}>注意：{item}</p>)}{result?.missingFields?.length ? <p className="limitation-note">尚缺資料：{result.missingFields.join("、")}</p> : null}{sources.length > 0 && <div className="source-list"><span>參考來源</span>{sources.map((source) => <SourceChip key={source.id} source={source} />)}</div>}{message.toolTrace?.length ? <details className="tool-trace"><summary>本次查詢紀錄 · {message.toolTrace.length} 項工具</summary>{message.toolTrace.map((trace, index) => <div key={`${trace.name}-${index}`}><strong>{trace.name}</strong><span>{trace.success ? "完成" : "失敗"} · {trace.durationMs} ms · {trace.sourceIds.length} 項來源</span></div>)}</details> : null}{!isUser && <small className="message-time">{timeLabel(message.createdAt)}</small>}</div></article>;
+  return <article className={`message-row${isUser ? " user" : " assistant"}`}><span className="message-avatar" aria-hidden="true">{isUser ? <Icon name="user" size={15} /> : <Icon name="assistant" size={15} />}</span><div className={`message-bubble${isUser ? " user-bubble" : " assistant-bubble"}`}><div className="message-content">{isUser ? message.content : result?.summary || result?.text || message.content}</div>{result?.possibleCauses?.length ? <div className="cause-list"><strong>可能原因，仍待現場確認</strong>{result.possibleCauses.map((item) => <div className="cause-item" key={`${item.priority}-${item.cause}`}><span>{item.priority}</span><div><strong>{item.cause}</strong><p>{item.reason}</p>{item.check && <small>{item.check}</small>}</div></div>)}</div> : null}{result?.recommendedActions?.length ? <div className="recommendation-block"><strong>建議查核</strong><ul>{result.recommendedActions.map((action, index) => <li key={index}>{action}</li>)}</ul></div> : null}{result?.limitations?.map((item) => <p className="limitation-note" key={item}>注意：{item}</p>)}{result?.type !== "DRAFT" && result?.missingFields?.length ? <p className="limitation-note">尚缺資料：{result.missingFields.map(fieldLabel).join("、")}</p> : null}{sources.length > 0 && <details className="tool-trace source-disclosure"><summary>參考來源 · {sources.length} 項</summary><div className="source-list">{sources.map((source) => <SourceChip key={source.id} source={source} />)}</div></details>}{message.toolTrace?.length ? <details className="tool-trace"><summary>本次查詢紀錄 · {message.toolTrace.length} 項工具</summary>{message.toolTrace.map((trace, index) => <div key={`${trace.name}-${index}`}><strong>{trace.name}</strong><span>{trace.success ? "完成" : "失敗"} · {trace.durationMs} ms · {trace.sourceIds.length} 項來源</span></div>)}</details> : null}{!isUser && <small className="message-time">{timeLabel(message.createdAt)}</small>}</div></article>;
 }
 
 function SourceChip({ source }: { source: SourceRef }) {
-  const destination = source.recordId ? "/maintenance" : "/knowledge";
-  return <Link to={destination} className="source-chip" title={source.snippet}><span className="source-type">{source.type === "DOCUMENT" ? "文件" : source.type === "RECORD" ? "維修" : "設備"}</span><span>{source.title}</span><small>{source.locator}</small></Link>;
+  const destination = source.recordId ? "/maintenance?record=" + encodeURIComponent(source.title) : source.type === "MAINTENANCE_INCIDENT" ? "/maintenance?incident=" + encodeURIComponent(source.id.replace(/^incident:/, "")) : source.type === "DOCUMENT" ? "/knowledge" : "/monitoring";
+  return <Link to={destination} className="source-chip" title={source.snippet}><span className="source-type">{source.type === "DOCUMENT" ? "文件" : source.recordId ? "維修紀錄" : source.type === "MAINTENANCE_INCIDENT" ? "維修事件" : source.type === "ALARM" ? "警報" : source.type === "TELEMETRY" ? "量測" : "設備"}</span><span>{source.title}</span><small>{source.locator}</small></Link>;
 }
 
-function DraftEditor({ draft, disabled, busy, onChange, onSave, onConfirm }: { draft: MaintenanceDraft; disabled: boolean; busy: boolean; onChange: (draft: MaintenanceDraft) => void; onSave: () => void; onConfirm: () => void }) {
+function DraftEditor({ onCreateIncident, incidents, incidentError, draft, disabled, busy, onChange, onSave, onConfirm }: { onCreateIncident: () => void; incidents: Incident[]; incidentError: string; draft: MaintenanceDraft; disabled: boolean; busy: boolean; onChange: (draft: MaintenanceDraft) => void; onSave: () => void; onConfirm: () => void }) {
+  const missingFields: string[] = (["equipmentCode", "incidentId", "causeStatus", "actionTaken", "result"] as const).filter((field) => !draft.payload[field]?.trim());
+  if (draft.payload.causeStatus === "CONFIRMED" && !draft.payload.confirmedCause?.trim()) missingFields.push("confirmedCause");
   const patch = (values: Partial<MaintenanceDraft["payload"]>) => onChange({ ...draft, payload: { ...draft.payload, ...values } });
-  return <section className="draft-card"><div className="draft-heading"><div><span className="eyebrow">待確認</span><h3>維修紀錄草稿</h3></div><span className="draft-expiry">有效至 {timeLabel(draft.expiresAt)}</span></div><p className="draft-warning">AI 擷取內容僅作草稿；請確認設備、原因與實際處理情形。</p><div className="draft-form-grid"><label>設備代碼<input value={draft.payload.equipmentCode || ""} onChange={(event) => patch({ equipmentCode: event.target.value })} /></label><label>原因狀態<select value={draft.payload.causeStatus || "UNCONFIRMED"} onChange={(event) => patch({ causeStatus: event.target.value as "CONFIRMED" | "UNCONFIRMED" })}><option value="UNCONFIRMED">尚未確認</option><option value="CONFIRMED">已確認</option></select></label><label className="draft-wide">確認原因<input value={draft.payload.confirmedCause || ""} onChange={(event) => patch({ confirmedCause: event.target.value })} placeholder="原因未確認時可留空" /></label><label className="draft-wide">維修處理<textarea value={draft.payload.actionTaken || ""} onChange={(event) => patch({ actionTaken: event.target.value })} rows={2} /></label><label>結果<select value={draft.payload.result || "UNKNOWN"} onChange={(event) => patch({ result: event.target.value as NonNullable<MaintenanceDraft["payload"]["result"]> })}><option value="UNKNOWN">待確認</option><option value="RESOLVED">已排除</option><option value="PARTIAL">部分完成</option><option value="FAILED">未排除</option></select></label><label>停機分鐘<input type="number" min="0" value={draft.payload.downtimeMinutes ?? ""} onChange={(event) => patch({ downtimeMinutes: event.target.value ? Number(event.target.value) : null })} /></label><label className="draft-wide">備註<textarea value={draft.payload.notes || ""} onChange={(event) => patch({ notes: event.target.value })} rows={2} /></label></div>{draft.missingFields.length > 0 && <p className="field-help">待補欄位：{draft.missingFields.join("、")}</p>}<div className="draft-actions"><button className="button button-secondary" disabled={busy} onClick={onSave}>儲存草稿</button><button className="button button-primary" disabled={disabled || busy || draft.state !== "PENDING"} onClick={onConfirm}>{busy ? "處理中…" : disabled ? "需工程師確認" : "確認並建立正式紀錄"}</button></div></section>;
+  return <section className="draft-card"><div className="draft-heading"><div><h3>維修紀錄草稿（尚未正式建立）</h3></div><span className="draft-expiry">有效至 {timeLabel(draft.expiresAt)}</span></div><p className="draft-warning">可直接說「把處理結果改成已排除」或「確認建立正式紀錄」，也可編輯下方欄位並按一次確認。報修單追蹤故障狀態，維修紀錄保存每次實際處理。</p><div className="draft-form-grid"><label>設備代碼<input value={draft.payload.equipmentCode || ""} onChange={(event) => patch({ equipmentCode: event.target.value, incidentId: null, alarmOccurrenceIds: [] })} /></label><label>維修事件<select value={draft.payload.incidentId || ""} onChange={(event) => { const incident = incidents.find((item) => item.id === event.target.value); patch({ incidentId: incident?.id || null, alarmOccurrenceIds: incident?.alarmOccurrenceIds || [] }); }}><option value="">請選擇此設備的維修事件</option>{incidents.filter((item) => item.equipmentCode === draft.payload.equipmentCode && (item.status !== "CLOSED" || item.id === draft.payload.incidentId)).map((item) => <option key={item.id} value={item.id}>{item.incidentNo} · {({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "已排除", CLOSED: "已結案" })[item.status]} · {item.alarmOccurrenceIds.length} 組警報</option>)}</select></label><label>原因狀態<select value={draft.payload.causeStatus || "UNCONFIRMED"} onChange={(event) => patch({ causeStatus: event.target.value as "CONFIRMED" | "UNCONFIRMED" })}><option value="UNCONFIRMED">尚未確認</option><option value="CONFIRMED">已確認</option></select></label><label className="draft-wide">確認原因<input value={draft.payload.confirmedCause || ""} onChange={(event) => patch({ confirmedCause: event.target.value })} placeholder="原因未確認時可留空" /></label><label className="draft-wide">維修處理<textarea value={draft.payload.actionTaken || ""} onChange={(event) => patch({ actionTaken: event.target.value })} rows={2} /></label><label>結果<select value={draft.payload.result || "UNKNOWN"} onChange={(event) => patch({ result: event.target.value as NonNullable<MaintenanceDraft["payload"]["result"]> })}><option value="UNKNOWN">待確認</option><option value="RESOLVED">已排除</option><option value="PARTIAL">部分完成</option><option value="FAILED">未排除</option></select></label><label>停機分鐘<input type="number" min="0" value={draft.payload.downtimeMinutes ?? ""} onChange={(event) => patch({ downtimeMinutes: event.target.value ? Number(event.target.value) : null })} /></label><label className="draft-wide">備註<textarea value={draft.payload.notes || ""} onChange={(event) => patch({ notes: event.target.value })} rows={2} /></label></div><div className="draft-incident-help"><span>建立事件時會帶入目前有效警報；警報已解除或沒有警報時，也可明確建立新事件。</span>{!draft.payload.incidentId && <button className="button button-secondary" disabled={disabled || busy || !draft.payload.equipmentCode} onClick={onCreateIncident}>建立新維修事件</button>}</div>{incidentError && <p className="field-help" role="alert">{incidentError}</p>}{missingFields.length > 0 && <p className="field-help" aria-live="polite">待補欄位：{missingFields.map(fieldLabel).join("、")}</p>}<div className="draft-actions"><button className="button button-secondary" disabled={busy} onClick={onSave}>儲存草稿</button><button className="button button-primary" disabled={disabled || busy || missingFields.length > 0 || draft.state !== "PENDING"} onClick={onConfirm}>{busy ? "處理中…" : disabled ? "需工程師確認" : "確認並建立正式紀錄"}</button></div></section>;
 }
 
 function messageFor(cause: unknown) {
@@ -225,3 +266,5 @@ function messageFor(cause: unknown) {
   if (cause instanceof Error) return cause.message;
   return "目前無法完成操作，請稍後再試。";
 }
+
+function fieldLabel(field: string) { return ({ incidentId: "維修事件（請從清單選擇）", equipmentCode: "設備代碼", actionTaken: "維修處理", causeStatus: "原因狀態", confirmedCause: "已確認原因", result: "處理結果", alarmOccurrenceIds: "關聯警報" } as Record<string, string>)[field] || field; }

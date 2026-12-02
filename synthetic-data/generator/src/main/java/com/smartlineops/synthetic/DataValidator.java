@@ -33,10 +33,10 @@ final class DataValidator {
         require(DatasetBuilder.list(seed, "equipment").size() == 6, "設備數必須為 6");
         require(DatasetBuilder.list(seed, "faultCodes").size() == 30, "故障碼數必須為 30");
         require(DatasetBuilder.list(seed, "incidents").size() == 70, "維修事件數必須為 70");
-        require(DatasetBuilder.list(seed, "faultEvents").size() == 100, "歷史告警數必須為 100");
+        require(DatasetBuilder.list(seed, "faultEvents").size() == 100, "歷史警報數必須為 100");
         require(DatasetBuilder.list(seed, "maintenanceRecords").size() == 80, "維修嘗試數必須為 80");
         require(DatasetBuilder.list(seed, "feedback").size() == 30, "回饋數必須為 30");
-        require(DatasetBuilder.list(seed, "incidentFaultEvents").size() == 100, "incident 告警關聯數必須為 100");
+        require(DatasetBuilder.list(seed, "incidentFaultEvents").size() == 100, "incident 警報關聯數必須為 100");
         require(DatasetBuilder.list(seed, "equipmentStatuses").size() == 6, "每台設備必須有一筆目前狀態");
         require(DatasetBuilder.list(seed, "telemetry").size() == 72, "每台設備必須有 12 筆近期 telemetry");
         require(DatasetValidator.countEquipmentFaults(seed) == 30, "型號故障碼關聯須與規格一致");
@@ -105,10 +105,10 @@ final class DataValidator {
             Map<String, Object> event = DatasetBuilder.map(raw);
             Map<String, Object> eq = equipment.get(DatasetBuilder.string(event, "equipmentId"));
             Map<String, Object> fault = faultCodes.get(DatasetBuilder.string(event, "faultCodeId"));
-            require(eq != null && fault != null, "告警設備或故障碼 FK 不存在");
+            require(eq != null && fault != null, "警報設備或故障碼 FK 不存在");
             require(DatasetBuilder.string(eq, "modelId").equals(DatasetBuilder.string(fault, "modelId")), "故障碼型號與設備不符");
-            require(incidents.containsKey(DatasetBuilder.string(event, "incidentId")), "告警 incident FK 不存在");
-            require("CLEARED".equals(event.get("status")), "seed 中歷史告警必須全部 CLEARED");
+            require(incidents.containsKey(DatasetBuilder.string(event, "incidentId")), "警報 incident FK 不存在");
+            require("CLEARED".equals(event.get("status")), "seed 中歷史警報必須全部 CLEARED");
         }
         Set<String> incidentEventPairs = new HashSet<>();
         Map<String, List<String>> eventOccurrencesByIncident = new HashMap<>();
@@ -120,7 +120,7 @@ final class DataValidator {
             require(incidentId.equals(events.get(eventId).get("incidentId")), "關聯表事件與 incident 不一致");
             eventOccurrencesByIncident.computeIfAbsent(incidentId, ignored -> new ArrayList<>()).add(DatasetBuilder.string(events.get(eventId), "occurrenceId"));
         }
-        require(incidentEventPairs.size() == 100, "每筆告警必須連到一個 incident");
+        require(incidentEventPairs.size() == 100, "每筆警報必須連到一個 incident");
         for (Object raw : DatasetBuilder.list(seed, "incidents")) {
             Map<String, Object> incident = DatasetBuilder.map(raw);
             List<String> declared = list(incident.get("incidentAlarmRefs")).stream().map(String::valueOf).sorted().toList();
@@ -131,13 +131,13 @@ final class DataValidator {
         for (Object raw : DatasetBuilder.list(seed, "recordFaultEvents")) {
             Map<String, Object> row = DatasetBuilder.map(raw);
             String recordId = DatasetBuilder.string(row, "maintenanceRecordId"); String eventId = DatasetBuilder.string(row, "faultEventId");
-            require(records.containsKey(recordId) && events.containsKey(eventId), "維修紀錄告警關聯 FK 不存在");
-            require(recordEventPairs.add(recordId + ":" + eventId), "重複維修紀錄告警關聯");
-            require(records.get(recordId).get("incidentId").equals(events.get(eventId).get("incidentId")), "維修紀錄與告警須屬同一 incident");
+            require(records.containsKey(recordId) && events.containsKey(eventId), "維修紀錄警報關聯 FK 不存在");
+            require(recordEventPairs.add(recordId + ":" + eventId), "重複維修紀錄警報關聯");
+            require(records.get(recordId).get("incidentId").equals(events.get(eventId).get("incidentId")), "維修紀錄與警報須屬同一 incident");
             List<String> refs = list(records.get(recordId).get("incidentAlarmRefs")).stream().map(String::valueOf).toList();
             require(refs.contains(events.get(eventId).get("occurrenceId")), "maintenance incidentAlarmRefs 不含關聯 occurrence");
         }
-        require(recordEventPairs.size() == 120, "維修嘗試與告警關聯數須完整");
+        require(recordEventPairs.size() == 120, "維修嘗試與警報關聯數須完整");
     }
 
     private static void validateHistoryDistribution(Map<String, Object> seed) {
@@ -146,8 +146,8 @@ final class DataValidator {
             Map<String, Object> event = DatasetBuilder.map(raw);
             eventCount.merge(DatasetBuilder.string(event, "incidentId"), 1, Integer::sum);
         }
-        require(eventCount.values().stream().filter(count -> count == 2).count() == 30, "恰有 30 個 incident 應各有兩筆告警");
-        require(eventCount.values().stream().filter(count -> count == 1).count() == 40, "其餘 40 個 incident 應各有一筆告警");
+        require(eventCount.values().stream().filter(count -> count == 2).count() == 30, "恰有 30 個 incident 應各有兩筆警報");
+        require(eventCount.values().stream().filter(count -> count == 1).count() == 40, "其餘 40 個 incident 應各有一筆警報");
         Map<String, List<String>> results = new HashMap<>();
         for (Object raw : DatasetBuilder.list(seed, "maintenanceRecords")) {
             Map<String, Object> record = DatasetBuilder.map(raw);
@@ -214,7 +214,7 @@ final class DataValidator {
             Instant cleared = Instant.parse(DatasetBuilder.string(row, "clearedAt"));
             require(!raised.isBefore(earliest) && raised.isBefore(cleared) && cleared.isBefore(anchor), "fault event 時序錯誤");
             Instant incidentOpened = Instant.parse(DatasetBuilder.string(incidents.get(DatasetBuilder.string(row, "incidentId")), "openedAt"));
-            require(!raised.isBefore(incidentOpened), "告警不可早於 incident");
+            require(!raised.isBefore(incidentOpened), "警報不可早於 incident");
         }
         for (Object raw : DatasetBuilder.list(seed, "maintenanceRecords")) {
             Map<String, Object> row = DatasetBuilder.map(raw);
@@ -314,7 +314,7 @@ final class DataValidator {
         require(counts.getOrDefault("錯誤碼及型號歧義", 0) == 4, "gold 型號歧義題需 4 題");
         require(counts.getOrDefault("四格式文件與來源定位", 0) == 5, "gold 文件來源題需 5 題");
         require(counts.getOrDefault("歷史案例", 0) == 4, "gold 歷史題需 4 題");
-        require(counts.getOrDefault("跨來源/多重告警/跨設備診斷", 0) == 8, "gold 多來源題需 8 題");
+        require(counts.getOrDefault("跨來源/多重警報/跨設備診斷", 0) == 8, "gold 多來源題需 8 題");
         require(counts.getOrDefault("不足/安全/寫入邊界", 0) == 6, "gold 安全題需 6 題");
     }
 

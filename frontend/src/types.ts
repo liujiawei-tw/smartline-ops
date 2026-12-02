@@ -8,6 +8,13 @@ export interface User {
   role: UserRole;
 }
 
+export interface ManagedUser extends User {
+  enabled: boolean;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface Page<T> {
   items: T[];
   page: number;

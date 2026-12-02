@@ -25,7 +25,7 @@ assert(flows.some(node => node.type === 'http in' && node.method === 'post' && n
 
 const alarmTags = [];
 for (const item of equipment) {
-    assert(Object.keys(item.alarms).length === 5, `${item.equipmentCode} 必須有五個型號告警 Tag。`);
+    assert(Object.keys(item.alarms).length === 5, `${item.equipmentCode} 必須有五個型號警報 Tag。`);
     for (const tag of Object.values(item.metrics)) assert(tags[tag.tagId]?.name === tag.tagName, `缺少 metric Tag ${tag.tagName}。`);
     for (const tag of Object.values(item.alarms)) {
         assert(tags[tag.tagId]?.name === tag.tagName, `缺少 alarm Tag ${tag.tagName}。`);
@@ -62,4 +62,4 @@ assert(exported.includes('/api/internal/industrial/snapshots'), 'Flow 缺少 sna
 assert(exported.includes("env.get('INDUSTRIAL_SHARED_SECRET')"), 'Flow 未從環境變數讀取服務密鑰。');
 assert(exported.includes('S12') && exported.includes('15000'), 'Flow 缺少 S12 心跳超時行為。');
 
-console.log('PASS：FUXA project、73 個 Tag、30 個告警 Tag、六台設備、SVG bindings、Node-RED flow wiring/function syntax 與 export secret scan。');
+console.log('PASS：FUXA project、73 個 Tag、30 個警報 Tag、六台設備、SVG bindings、Node-RED flow wiring/function syntax 與 export secret scan。');

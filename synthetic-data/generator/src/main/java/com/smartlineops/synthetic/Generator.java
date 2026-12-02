@@ -56,7 +56,7 @@ public final class Generator {
         byte[] manifest = manifest(outputs);
         publishSafely(root, outputs, manifest);
         DataValidator.validateFiles(root);
-        System.out.println("PASS：已確定性生成 2 線、6 設備、6 型號、30 故障碼、70 incidents、100 歷史告警、80 維修、30 回饋、30 原始文件、12 情境與 30 gold 題。");
+        System.out.println("PASS：已確定性生成 2 線、6 設備、6 型號、30 故障碼、70 incidents、100 歷史警報、80 維修、30 回饋、30 原始文件、12 情境與 30 gold 題。");
         System.out.println("依賴：Java 21、Apache PDFBox 3.0.8、Apache POI OOXML 5.5.1；輸出經 PDF 文字抽取、DOCX/XLSX 解析、FK/時序/hash 驗證。");
     }
 

@@ -350,6 +350,7 @@
 - PASS：真實本機瀏覽器及 HTTP／DB 維修流程。OPERATOR 報修 `INC-20261203-29ae10be`，ENGINEER 接手並追加工作紀錄；先保存 `MR-20261203-2814112c`（UNKNOWN），事件維持 `IN_REPAIR`，HTTP 同 requestId 重試回同一紀錄且 count=1。使用者其後親自在瀏覽器完成第二次報告 `MR-20261203-2dbeb5ea`（RESOLVED）及交付結案；事件 `CLOSED`，原 UNKNOWN 報告未被修改，兩次處理各自保留紀錄。設備為本機模擬資料，驗收報告內容標示 TEST，未宣稱真實設備已維修。
 - UX 開發者探索驗收：從 OPERATOR 快速報修進入工程師工作台、直接追加紀錄與開啟完成面板，不需 AI 或排查清單；無警報且監控 RUNNING/新鮮時，保存 UNKNOWN 後可繼續維修；後續由使用者自行填寫並完成 RESOLVED／交付。維修紀錄深連結顯示報修人、接手者、報告結果與台灣時間；手機 390×844 工作台曾發現底部導覽遮擋主按鈕，已於本輪修正並確認按鈕可見。沒有獨立新手受試者或實體手機測試。
 - PASS（版面 smoke、非完整情境）：在完成面板以瀏覽器量測 390×844、1024×768、1440×900、360×800、500×844、768×900；各尺寸 document scrollWidth 與 clientWidth 相同，未見水平溢位。這不是每個尺寸獨立跑完 S04/S09，也不代表鍵盤／實體觸控全通過。
-- R01 PASS；R03 PASS（上述實際 OPERATOR 報修）；R05 PASS（使用者親自完成正常無警報／設備運轉中路徑）；R08 PASS（UNKNOWN 先保存，後續 RESOLVED 新紀錄、交付、結案）；R16 部分 PASS（兩次結果、角色、深連結與 UTC+8 時間可見；分頁／>100 筆及 CLOSED 唯讀矩陣未全跑）。R02、R06、R12、R13、R14 僅有本節列出的 boundary/unit／occurrence／冪等層級證據，其完整 HTTP/MCP 多入口矩陣仍 NOT_RUN。
-- NOT_RUN：完整 R04、R07、R09–R11、R15、R17；S04/S09 各自在 390×844、1024×768、1440×900 的獨立完整任務矩陣；360/500/768 的全部核心頁面；鍵盤焦點／實體手機觸控；獨立新手 UX 研究；30 題模型語義評分與 Gemini/RAG/MCP A/B 對照。既有 V2 的 S09 成績不當成本版 V3 PASS。
+- R01 部分 PASS（舊 DB 遷移／identity/hash／歷史保留已測；fresh DB 與 disabled VIEWER 案例未另跑）；R03 PASS（上述實際 OPERATOR 報修）；R05 PASS（使用者親自完成正常無警報／設備運轉中路徑）；R08 PASS（UNKNOWN 先保存，後續 RESOLVED 新紀錄、交付、結案）；R16 部分 PASS（兩次結果、角色、深連結與 UTC+8 時間可見；分頁／>100 筆及 CLOSED 唯讀矩陣未全跑）。R02、R06、R12、R13、R14 僅有本節列出的 boundary/unit／occurrence／冪等層級證據，其完整 HTTP/MCP 多入口矩陣仍 NOT_RUN。
+- NOT_RUN：fresh DB migration bootstrap；完整 R04、R07、R09–R11、R15、R17；S04/S09 各自在 390×844、1024×768、1440×900 的獨立完整任務矩陣；360/500/768 的全部核心頁面；鍵盤焦點／實體手機觸控；獨立新手 UX 研究；30 題模型語義評分與 Gemini/RAG/MCP A/B 對照。既有 V2 的 S09 成績不當成本版 V3 PASS。
 - NOT_RUN：VPS 正式部署、commit 後 CI、外部 push/PR；使用者要求的範圍是本機實作與驗收，沒有遠端部署授權。本節記錄為續作狀態，不覆寫此前歷史紀錄。
+- 本機程式提交 PASS：`2c0af6c feat: implement V3 industrial maintenance workflow`，父提交為 `4ed5a30`；尚未 push。

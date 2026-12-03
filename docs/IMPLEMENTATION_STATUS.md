@@ -374,3 +374,10 @@
 - PASS：結束核對設備 VS-001 回到 RUNNING、0 active alarms、快照新鮮、同 simulator runId、PENDING 命令數 0；QA 帳號已停用、`auth_version=1` 並保有 SYSTEM CREATE/UPDATE audit。QA incident、控制與報告歷史保留，沒有刪除資料或 volume。
 - PASS：唯讀比對使用者事件 `INC-20261203-29ae10be` 仍為 CLOSED/version 3、0 active linked alarms，正式紀錄仍為使用者自己建立的 TEST 紀錄；本次 E2E 未修改該事件或使用者瀏覽器。
 - R09 PARTIAL：API 控制閉環與狀態回報通過，但 completion-panel 控制 UI 的登入後瀏覽器操作、三個指定 viewport／鍵盤焦點實測仍 NOT_RUN；本次不以 API PASS 代稱 UX PASS。隔離瀏覽器建立受阻：CUA `iab` 回報 `Browser is not available: iab`，命名 Chrome 隱藏 session 回報 `Capability is not available: visibility`；因此沒有列舉、讀取或使用使用者既有瀏覽器／cookies，也未新增 QA 資料。R11 斷流／逾時任務及其它既有 NOT_RUN 矩陣維持原狀。
+
+## 2026-12-03 V3 隔離瀏覽器與實際角色路由續驗
+
+- PASS（限定 UI smoke）：改用全新命名 Chrome QA 工作階段，省略環境不支援的 visibility 覆寫後正常登入；沒有取得或使用使用者既有頁籤/cookies。以已結案 QA 事件 `INC-20261203-04b910b9` 開啟完成面板，在 390×844、1024×768、1440×900 三個 viewport，標題均取得焦點且位於視窗內；document scrollWidth 分別為 380/1014/1430，均不大於 innerWidth 390/1024/1440。390×844 返回工作內容後，焦點在工作紀錄標題、捲動完成時標題頂端約 80px；頁面末端正式紀錄連結位於視窗 y=598–646px，沒有固定元素覆蓋。完成後重設 viewport 並關閉臨時頁籤。
+- PASS：此瀏覽器驗收使用唯一 `qa_ui_*` ENGINEER，測後 `enabled=false`、`auth_version=1`，CREATE/UPDATE 稽核各一筆；只讀已結案 QA 事件，沒有新建事件或發送控制命令。
+- PASS（實際 HTTP R02 限定矩陣）：另以唯一 `qa_role_*` OPERATOR 登入本機 Docker，事件與 workflow GET 200；私人工作草稿 GET、舊事件 PATCH、報告 compose POST、警報解除預覽 POST、復機 POST、管理帳號 GET 均 403；報修 POST 不帶 CSRF 為 403。停用後同一 session 再查事件為 401；QA 帳號保留 CREATE/UPDATE 稽核。這些是真實路由／session 驗證，非 mock ProbeController。
+- R09/R18 仍 PARTIAL：此輪實測的是已結案事件的完成面板與版面，未把 S04/S09 各自在三尺寸完整重跑，也未在作用中警報狀態點選前端預覽／確認或做實體觸控。30 題語義評分、fresh DB migration 與 R11 斷流情境仍 NOT_RUN。

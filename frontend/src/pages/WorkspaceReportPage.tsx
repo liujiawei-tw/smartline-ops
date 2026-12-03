@@ -31,7 +31,7 @@ export function WorkspaceReportPage({ user }: { user: User }) {
       let page = 0;
       while (true) {
         const activities = await api.incidentActivities(incidentId, page++);
-        notes.push(...activities.items.filter((item) => item.kind === "NOTE" && typeof item.payload.text === "string"));
+        notes.push(...activities.items.filter((item) => typeof item.payload.text === "string"));
         if (page >= activities.totalPages) break;
       }
       notes.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id));
@@ -87,6 +87,16 @@ export function WorkspaceReportPage({ user }: { user: User }) {
   }, [payload, draft?.id, loading, online, incident?.status, save]);
 
   const update = <K extends keyof DraftPayload>(key: K, value: DraftPayload[K]) => setPayload((current) => ({ ...current, [key]: value }));
+  const composeReport = async () => {
+    if (payload.actionTaken?.trim() && !window.confirm("以 AI 重新整理的報告取代目前處理內容？")) return;
+    setBusy(true); setError("");
+    try {
+      const result = await api.composeWorkspaceReport(incidentId);
+      update("actionTaken", result.actionTaken);
+      setNotice("已整理工作紀錄，請核對並修改後再確認正式紀錄。");
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (!draft || !incident || !online) { setError("離線時不可確認正式維修紀錄；請保持本頁，恢復連線後再試。"); return; }
@@ -123,6 +133,7 @@ export function WorkspaceReportPage({ user }: { user: User }) {
       <div className="report-form-intro"><h2>請確認實際處理內容</h2><p>AI 建議不會自動填成已完成事實。請只保存工程師已核實的內容。</p></div>
       <label className="field-label" htmlFor="report-cause-status">原因狀態<select id="report-cause-status" disabled={readOnly} value={payload.causeStatus || "UNCONFIRMED"} onChange={(event) => updateInProgress("causeStatus", event.target.value as DraftPayload["causeStatus"])}><option value="UNCONFIRMED">尚未確認</option><option value="CONFIRMED">工程師已確認</option></select></label>
       {payload.causeStatus === "CONFIRMED" && <><label className="field-label" htmlFor="report-cause">工程師確認的原因<textarea id="report-cause" rows={3} maxLength={4000} disabled={readOnly} value={payload.confirmedCause || ""} onChange={(event) => updateInProgress("confirmedCause", event.target.value)} /></label><VoiceInput remaining={4000 - (payload.confirmedCause?.length || 0) - (payload.confirmedCause ? 1 : 0)} disabled={readOnly || busy || !online} onText={(text) => setPayload((current) => ({ ...current, confirmedCause: current.confirmedCause ? `${current.confirmedCause}\n${text}` : text }))} /></>}
+      <button type="button" className="button button-secondary" disabled={readOnly || busy || !online} onClick={() => void composeReport()}>{busy ? "處理中…" : "AI 整理工作紀錄為維修報告"}</button>
       <label className="field-label" htmlFor="report-action">實際檢查與處理內容 <span aria-hidden="true">*</span><textarea id="report-action" required minLength={2} maxLength={4000} rows={5} disabled={readOnly} value={payload.actionTaken || ""} onChange={(event) => updateInProgress("actionTaken", event.target.value)} placeholder="描述本次實際檢查或處理…" /></label><VoiceInput remaining={4000 - (payload.actionTaken?.length || 0) - (payload.actionTaken ? 1 : 0)} disabled={readOnly || busy || !online} onText={(text) => setPayload((current) => ({ ...current, actionTaken: current.actionTaken ? `${current.actionTaken}\n${text}` : text }))} />
       <label className="field-label" htmlFor="report-result">本次處理結果<select id="report-result" disabled={readOnly} value={payload.result || "UNKNOWN"} onChange={(event) => updateInProgress("result", event.target.value as DraftPayload["result"])}><option value="UNKNOWN">待確認</option><option value="PARTIAL">部分完成</option><option value="FAILED">未排除</option><option value="RESOLVED">已排除</option></select></label>
       <label className="field-label" htmlFor="report-notes">補充紀錄<textarea id="report-notes" rows={3} maxLength={4000} disabled={readOnly} value={payload.notes || ""} onChange={(event) => updateInProgress("notes", event.target.value)} /></label><VoiceInput remaining={4000 - (payload.notes?.length || 0) - (payload.notes ? 1 : 0)} disabled={readOnly || busy || !online} onText={(text) => setPayload((current) => ({ ...current, notes: current.notes ? `${current.notes}\n${text}` : text }))} />

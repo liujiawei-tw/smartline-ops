@@ -36,8 +36,9 @@ export const AUTH_EXPIRED_EVENT = "smartlineops:auth-expired";
 
 async function readResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
-  const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
-  if (!response.ok) throw new ApiError(response.status, body);
+  const text = await response.text();
+  const body = (text ? JSON.parse(text) : null) as ApiErrorBody;
+  if (!response.ok) throw new ApiError(response.status, body || {});
   return body as T;
 }
 
@@ -152,6 +153,7 @@ export const api = {
     request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=${page}&size=100`),
   createIncidentActivity: (id: string, input: { clientEventId: string; kind: "NOTE" | "CHECK_RESULT"; payload: Record<string, unknown> }) =>
     request<IncidentActivity>(`/api/incidents/${encodeURIComponent(id)}/activities`, { method: "POST", body: json(input) }),
+  composeWorkspaceReport: (id: string) => request<{ actionTaken: string }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST" }),
   workspaceDraft: (incidentId: string) =>
     request<MaintenanceDraft | null>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`),
   createWorkspaceDraft: (incidentId: string) =>

@@ -216,7 +216,7 @@ public class MaintenanceService {
             List<String> notes = jdbcTemplate.query("""
                     SELECT payload->>'text'
                       FROM maintenance_activity
-                     WHERE incident_id=? AND kind='NOTE' AND payload ? 'text'
+                     WHERE incident_id=? AND kind='NOTE' AND jsonb_exists(payload, 'text')
                      ORDER BY occurred_at,id
                     """, (rs, row) -> rs.getString(1), incidentId);
             if (!notes.isEmpty()) payload.put("notes", String.join("\n", notes));
@@ -928,6 +928,12 @@ public class MaintenanceService {
         payload.put("diagnosisMessageId", messageId.toString());
         payload.put("itemIndex", number.intValue());
         payload.put("result", result);
+        Object selected = list.get(number.intValue());
+        if (selected instanceof Map<?, ?> item) {
+            Object check = item.get("check") == null ? item.get("cause") : item.get("check");
+            payload.put("text", "檢查項目：" + String.valueOf(check) + "；結果：" +
+                    Map.of("NORMAL", "正常", "ABNORMAL", "異常", "SKIPPED", "未檢查").get(result));
+        }
         Object noteValue = input.get("note");
         if (noteValue != null) {
             String note = noteValue.toString().trim();

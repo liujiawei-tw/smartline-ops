@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "./Icon";
 import { api } from "../api";
 
 export function VoiceInput({ disabled = false, remaining = 4000, onText }: { disabled?: boolean; remaining?: number; onText: (text: string) => void }) {
@@ -51,5 +52,5 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
       timer.current = window.setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 60_000);
     } catch { release(); if (token === generation.current) { setState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字。"); } }
   };
-  return <div className="voice-input"><button type="button" className="button button-secondary" disabled={disabled || state === "starting" || state === "transcribing"} onClick={() => state === "recording" ? media.current?.stop() : void start()}>{state === "recording" ? "停止錄音並轉寫" : state === "starting" ? "啟動麥克風…" : state === "transcribing" ? "轉寫中…" : "語音輸入"}</button>{state !== "idle" && <button type="button" className="button button-secondary" onClick={cancel}>取消</button>}{message && <span className="voice-input-status" role="status">{message}</span>}</div>;
+  return <div className="voice-input"><button type="button" className={`icon-button microphone-button${state === "recording" ? " recording" : ""}`} aria-label={state === "recording" ? "停止錄音" : state === "transcribing" ? "正在轉寫" : "語音輸入"} disabled={disabled || state === "starting" || state === "transcribing"} onClick={() => state === "recording" ? media.current?.stop() : void start()}>{state === "recording" ? <Icon name="stop" size={17} /> : state === "transcribing" || state === "starting" ? "…" : <Icon name="microphone" size={17} />}</button>{state !== "idle" && <button type="button" className="button button-secondary" onClick={cancel}>取消</button>}{message && <span className="voice-input-status" role="status">{message}</span>}</div>;
 }

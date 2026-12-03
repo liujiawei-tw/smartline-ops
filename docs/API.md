@@ -119,3 +119,5 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 目前設備、已選案件、本人有效草稿、近期對話與已確認恢復證據供模型承接「這台／這張／好」。已有案件的維修進度回報可保存或修改同一份草稿；正式紀錄仍須本輪請求或確認。模型不能提供操作 token 或自行選用案件 UUID；後端驗證本輪原句、操作 enum、設備、案件、權限及領域資料，再使用原 MCP 確認流程。
 
 結案可沿用同一案件前輪 USER 的恢復描述或已排除案件最後一筆正式 RESOLVED 紀錄，不能使用 ASSISTANT 推測或其他案件紀錄；本輪仍須要求結案。報修與維修結果不會自動清除設備警報。自然語言回歸腳本 `scripts/validate/natural-maintenance-flow.py` 需要 Python bcrypt；建立獨立測試工程師、保留測試資料並在 finally 停用帳號，不需現有帳號密碼。
+
+工作台補充：無本人草稿時 `GET /api/incidents/{id}/workspace-draft` 回 204。`POST /api/incidents/{id}/workspace-report`（ENGINEER/ADMIN、CSRF）讀取同案件完整活動，透過既有 Gemini 整理，回 `{actionTaken}`；不寫入正式紀錄，需人工核對。CHECK_RESULT 的伺服器 payload.text 包含診斷項目與工程師選定結果。

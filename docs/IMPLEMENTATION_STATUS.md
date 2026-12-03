@@ -1,5 +1,16 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 2026-12-03 排查摘要、語音圖示與 LLM 報告修正
+
+- CHECK_RESULT 由伺服器從已驗證診斷項目產生「檢查項目＋工程師選擇結果」文字，時間軸不再只有正常／異常；未檢查保持明示。
+- 工作台共用語音輸入改用與 AI 助手相同 microphone-button 樣式、麥克風／停止圖示及可存取名稱；停止後轉寫，取消不帶入文字。
+- 新增同 JVM 內 WorkspaceReportService，使用既有 ChatModel 讀取完整同案件活動，由工程師點「AI 整理工作紀錄為維修報告」後回填可編輯處理內容。既有內容覆寫先確認；提示模型區分 AI 建議、未檢查及工程師事實，不更改根因確認或結果。
+- 正式確認錯誤根因：無草稿時 API 200 空回應被前端解析成 {}，造成 /drafts/undefined，UUID 轉換回「查詢參數格式不正確」。改為後端無草稿回 204、前端空成功回應解析 null，正常建立本人草稿。另重現建立草稿 HTTP 409，修正 JDBC 將 JSONB ? 運算子誤當參數，改用 jsonb_exists。
+- PASS：前端 production build（712 modules）、後端 compile、Docker backend/web build/up、impeccable detect []、diff check。實際 workspace-report-smoke：無草稿空回應、真實 Gemini 報告整理、草稿建立／PATCH／正式確認全部 PASS，紀錄 MR-20261203-575b30ff。測試帳號 finally 停用，資料保留；初次容器就緒前 502 後重跑通過。
+- PASS：後端全套 85 tests，0 failures/errors/skipped（沙箱 Mockito attach 停滯後停止，授權環境重跑通過）。
+- NOT_RUN：本輪實體麥克風及登入後瀏覽器點擊；本機 API smoke 不宣稱真機語音驗收通過。無 DB migration、無推送或 VPS 部署。
+
+
 ## 2026-12-03 工作台語音與報告調整
 
 - 修正語音錄音期間停止按鈕被 disabled、60 秒自動停止未轉寫的問題。共用 VoiceInput 使用實際 speech/transcribe API，提供啟動、停止轉寫、取消、權限錯誤與文字容量提示，離頁釋放麥克風；轉寫只帶入可編輯文字，不自動送出正式紀錄。

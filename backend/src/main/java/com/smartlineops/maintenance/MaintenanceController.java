@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class MaintenanceController {
 
     private final MaintenanceService maintenanceService;
+    private final WorkspaceReportService workspaceReportService;
     private final McpProtocolClient mcpProtocolClient;
     private final McpUserScopeRegistry mcpUserScopeRegistry;
 
@@ -65,14 +66,21 @@ public class MaintenanceController {
 
     @GetMapping("/api/incidents/{id}/workspace-draft")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
-    public ApiDtos.MaintenanceDraftResponse workspaceDraft(@PathVariable UUID id, Authentication authentication) {
-        return maintenanceService.workspaceDraft(id, authentication);
+    public ResponseEntity<ApiDtos.MaintenanceDraftResponse> workspaceDraft(@PathVariable UUID id, Authentication authentication) {
+        var draft = maintenanceService.workspaceDraft(id, authentication);
+        return draft == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(draft);
     }
 
     @PostMapping("/api/incidents/{id}/workspace-draft")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ApiDtos.MaintenanceDraftResponse createWorkspaceDraft(@PathVariable UUID id, Authentication authentication) {
         return maintenanceService.createWorkspaceDraft(id, authentication);
+    }
+
+    @PostMapping("/api/incidents/{id}/workspace-report")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public Map<String, String> composeReport(@PathVariable UUID id) {
+        return workspaceReportService.compose(id);
     }
 
     @PatchMapping("/api/incidents/{id}")

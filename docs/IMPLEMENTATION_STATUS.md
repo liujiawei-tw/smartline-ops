@@ -9,6 +9,9 @@
 - 變更前本機 PostgreSQL 備份 `data/backups/before-maintenance-ux-v7.dump`：PASS（3,251,396 bytes；Git 忽略）。`docker compose build backend web` 及修正 Dockerfile 換行後重建：PASS；`docker compose up -d --no-deps backend web`：PASS。db 健康、industrial 保持運作。Flyway 由 v5 套用 V6、V7 成功，目前 v7；匿名 CSRF endpoint HTTP 200。
 - Browser 初次檢查發現未登入時 App 建構首頁路由錯誤，`defaultRoute` 對 null user 讀取 role，已修正並在正式 Docker web bundle 驗證登入及登入後工作台載入。已使用本機 ENGINEER QA 帳號開啟既有維修事件；工作台呈現真實事件、設備指標、告警狀態、AI 排查入口及四項手機導覽。
 - 響應式瀏覽器驗收：360、390、768、1024、1440px 均實際檢視，畫面無水平溢出；360/390 為手機單欄及底部導覽、768/1024/1440 為雙欄工作台。初測 768px 因 CSS breakpoint 落在單欄，已移除 900px 單欄覆蓋，重建後確認 grid 為 285px + 347px。各尺寸工作台畫面已在本次驗收瀏覽器輸出截圖。
+- UX01 路由尺寸矩陣：首頁、維修任務、設備、AI 助手、維修紀錄、報告、產線監控，於 360/390/768/1024/1440px 瀏覽器檢查主文件無水平溢位；工作台在 360px 曾發現雙欄溢位，已補回 767px 以下單欄，重建後以 360px 確認工作區 318px、文件 350px，並於 768px 確認 285px + 347px 雙欄。鍵盤 focus、實機觸控及所有內容狀態組合未逐一人工驗收。
+- UX03 額外以正式瀏覽器呼叫真實 Gemini 排查建議成功，收到 grounded 建議與來源數量；自然語言 API E2E 已由真實 Gemini、MCP、PostgreSQL 驗證。此事件沒有三組關聯告警；S02 告警來源、多裝置重登持久檢查仍 NOT_RUN。
+- UX05 真實麥克風錄音及 UX06 瀏覽器斷線重連、刷新隔離與 409 衝突流程 NOT_RUN。UX10 已輸出首頁、任務、排查、工作紀錄、報告及桌面監控代表截圖，並比對主要視覺層級；截圖由驗收瀏覽器直接輸出，未另存為 repository 檔案，完整指定尺寸×頁面截圖矩陣未完成。無實機使用者測試。
 - 原型原始碼與 11 張參考截圖已檢視，正式畫面與 mobile/tablet/desktop 元件層級和配色作視覺比對。Codex 瀏覽器安全政策拒絕開啟 `file://` 原型，未以 localhost 或其他方式繞過。真實裝置錄音及實機瀏覽器未驗證。
 - Skills：`ui-ux-pro-max` 與 `impeccable` 指引已讀取並應用於行動優先、觸控、對比及一致性檢查；最終 `impeccable detect --json`（App、維修頁、報告頁及 styles）回傳 `[]`。
 - Docker 本機最終狀態：backend health `UP`；backend、web、db（healthy）、industrial 均運行；`/login` HTTP 200。web 在 768px 修正後重建成功。QA 瀏覽器帳號完成後已停用並新增稽核事件。

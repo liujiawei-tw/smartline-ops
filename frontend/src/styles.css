@@ -800,6 +800,7 @@ input, textarea, select { caret-color: #087f8c; }
   .pending-actions .button { flex: 1; }
   .incident-card-side { width: 100%; align-items: flex-start; justify-items: start; }
   .equipment-context-panel, .workspace-main-panel, .workspace-report-form { padding: 15px; }
+  .field-workspace-grid { grid-template-columns: 1fr; }
   .workspace-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .workspace-sticky-actions { position: fixed; inset: auto 0 calc(64px + env(safe-area-inset-bottom)); z-index: 24; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 8px 16px; border-top: 1px solid #d9e2e9; background: #f1f5f9; }
   .workspace-sticky-actions .button { width: 100%; }

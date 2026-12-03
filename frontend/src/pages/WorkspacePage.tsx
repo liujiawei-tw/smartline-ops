@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, ApiError, openMonitoringStream } from "../api";
 import { AlarmPill, StatePill } from "../components/StatePill";
 import { EmptyState, ErrorNotice, LoadingState } from "../components/LoadingState";
+import { VoiceInput } from "../components/VoiceInput";
 import { Icon } from "../components/Icon";
 import { metricLabel, metricUnit, timeLabel } from "../lib/presentation";
 import type { Alarm, ChatReply, EquipmentDetails, Incident, IncidentActivity, KnowledgeDocument, LinesResponse, MaintenanceRecord, User } from "../types";
@@ -101,9 +102,6 @@ type TabId = "checklist" | "timeline" | "documents";
 type Diagnosis = { messageId: string; reply: ChatReply };
 export function WorkspacePage({ user }: WorkspaceProps) {
   const { incidentId = "" } = useParams();
-  const recorder = useRef<MediaRecorder | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const audioChunks = useRef<BlobPart[]>([]);
   const [incident, setIncident] = useState<Incident | null>(null);
   const [lines, setLines] = useState<LinesResponse | null>(null);
   const [equipmentCode, setEquipmentCode] = useState("");
@@ -120,8 +118,6 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
   const [offline, setOffline] = useState(!navigator.onLine);
   const canWrite = user.role !== "VIEWER";
 
@@ -145,7 +141,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     const sync = () => { setOffline(!navigator.onLine); if (navigator.onLine) void replayOutbox(); };
     const focus = () => { if (document.visibilityState === "visible") void refresh(); };
     window.addEventListener("online", sync); window.addEventListener("offline", sync); document.addEventListener("visibilitychange", focus);
-    return () => { close(); window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); streamRef.current?.getTracks().forEach((track) => track.stop()); };
+    return () => { close(); window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
   }, [refresh]);
 
   useEffect(() => {
@@ -209,36 +205,6 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     finally { setBusy(false); }
   };
 
-  const startRecording = async () => {
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { setError("此瀏覽器不支援錄音，請使用文字紀錄。"); return; }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); streamRef.current = stream;
-      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find((type) => MediaRecorder.isTypeSupported(type));
-      const media = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined); recorder.current = media; audioChunks.current = [];
-      media.ondataavailable = (event) => { if (event.data.size) audioChunks.current.push(event.data); };
-      media.start(); setRecording(true); setError("");
-      window.setTimeout(() => { if (media.state === "recording") media.stop(); }, 60_000);
-    } catch { setError("未取得麥克風權限；可改用文字紀錄。"); }
-  };
-  const stopRecording = async () => {
-    const media = recorder.current; if (!media) return;
-    if (media.state === "recording") media.stop(); setRecording(false); streamRef.current?.getTracks().forEach((track) => track.stop());
-    await new Promise<void>((resolve) => { media.onstop = () => resolve(); });
-    const blob = new Blob(audioChunks.current, { type: media.mimeType || "audio/webm" });
-    if (blob.size > 10 * 1024 * 1024) { setError("錄音超過 10 MiB，請縮短後重新錄製。"); return; }
-    if (!blob.size) { setError("沒有錄到音訊，請重試或改用文字紀錄。"); return; }
-    setTranscribing(true);
-    try { const response = await api.transcribe(blob); setNote((value) => value ? `${value}\n${response.text}` : response.text); setNotice("轉寫完成；請檢查內容後再加入工作紀錄。"); }
-    catch (cause) { setError(`${errorText(cause)} 文字紀錄仍可使用。`); }
-    finally { setTranscribing(false); }
-  };
-  const cancelRecording = () => {
-    const media = recorder.current;
-    if (media?.state === "recording") { media.ondataavailable = null; media.stop(); }
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    audioChunks.current = []; setRecording(false); setNotice("錄音已取消，未送出音訊。");
-  };
-
   const beginRepair = async () => {
     if (!incident || offline || !canWrite) return;
     setBusy(true);
@@ -285,7 +251,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
       <section className="equipment-context-panel" aria-label="設備脈絡"><div className="equipment-overline">{device?.lineCode || deviceSummary?.lineCode || "產線"} · {equipmentCode}</div><h2>{device?.name || deviceSummary?.name || equipmentCode}</h2><p>{device?.modelCode ? `型號 ${device.modelCode}` : "設備狀態"}　·　{incident.incidentNo}</p><div className="incident-state-line"><span className={`status-tag status-${incident.status.toLowerCase()}`}>{statusLabel(incident.status)}</span><span>{incident.startedAt ? `維修開始 ${timeLabel(incident.startedAt)}` : `事件建立 ${timeLabel(incident.openedAt)}`}</span></div><div className="equipment-tags"><StatePill state={device?.operatingState ?? "OFFLINE"} stale={!device || device.stale} /><AlarmPill level={device?.alarmLevel ?? "NONE"} /><span className="sync-indicator small">{offline ? "待同步" : "已同步"}</span></div><div className="metric-grid workspace-metrics">{device && Object.entries(device.metrics).filter(([, value]) => typeof value === "number" || typeof value === "boolean").slice(0, 4).map(([key, value]) => <div className="metric-tile" key={key}><small>{metricLabel(key)}</small><strong>{typeof value === "boolean" ? (value ? "已連線" : "未連線") : Number(value).toLocaleString("zh-TW", { maximumFractionDigits: 2 })}<em>{typeof value === "boolean" ? "" : metricUnit(key)}</em></strong></div>)}</div><p className="context-updated">狀態更新：{device?.observedAt ? timeLabel(device.observedAt) : "目前無法取得"}{device?.stale ? " · 資料逾時" : ""}</p><div className="alarm-context"><h3>關聯告警</h3>{incident.alarmOccurrenceIds.length === 0 ? <p>此事件未關聯警報。</p> : <ul>{incident.alarmOccurrenceIds.map((id) => { const alarm = alarms.find((item) => item.occurrenceId === id); return <li key={id}><strong>{alarm?.code || "已解除告警"}</strong><span>{alarm?.title || "保留事件時的關聯"}</span>{alarm && <AlarmPill level={alarm.severity} />}</li>; })}</ul>}</div><div className="context-actions"><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(equipmentCode)}`}>設備詳情</Link>{incident.status === "OPEN" && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void beginDiagnosis()}>開始排查</button>}{incident.status === "DIAGNOSING" && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void beginRepair()}>確認開始維修</button>}{incident.status === "RESOLVED" && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void closeResolved()}>結案檢查</button>}</div></section>
       <div className="workspace-main-panel"><div className="workspace-tabs" role="tablist" aria-label="維修工作區">{([["checklist", "排查清單"], ["timeline", "工作紀錄"], ["documents", "文件案例"]] as const).map(([value, label]) => <button role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} key={value} onClick={() => setTab(value)}>{label}</button>)}</div>
         {tab === "checklist" && <section className="workspace-panel-section" aria-labelledby="checklist-title"><div className="workspace-panel-heading"><div><h2 id="checklist-title">AI 排查建議</h2><p>{checklist.length ? `${checkedCount} / ${checklist.length} 項已檢查` : "由工程師決定是否取得排查建議"}</p></div>{!diagnosis && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void requestDiagnosis()}>{busy ? "正在查詢…" : "取得 AI 排查建議"}</button>}</div>{offline && <p className="offline-explanation">離線時無法呼叫 AI；已載入的任務資料仍可查看與暫存工作紀錄。</p>}{!diagnosis ? <EmptyState title="尚未取得這次維修的排查建議" detail="按下查詢後會以本次事件、設備及關聯告警取得一次真實 AI 回覆。" /> : <><div className="diagnosis-summary"><strong>{diagnosis.reply.result.summary || diagnosis.reply.result.text || "請依現場狀況逐項檢查。"}</strong><p>AI 建議不代表已確認根因。工程師請依現場安全規範自行判斷。</p></div><div className="checklist-items">{checklist.map((item, index) => <ChecklistItem key={`${diagnosis.messageId}:${index}`} diagnosis={diagnosis} item={item} index={index} activity={activities} disabled={!canRequest || busy} onCheck={(result, noteText) => void pushActivity("CHECK_RESULT", { diagnosisMessageId: diagnosis.messageId, itemIndex: index, result, ...(noteText ? { note: noteText } : {}) })} />)}</div>{diagnosis.reply.sources.length > 0 && <details className="source-disclosure"><summary>查看本次來源（{diagnosis.reply.sources.length}）</summary><ul>{diagnosis.reply.sources.map((source) => <li key={source.id}><strong>{source.title}</strong><span>{source.locator}</span><p>{source.snippet}</p></li>)}</ul></details>}</> }</section>}
-        {tab === "timeline" && <section className="workspace-panel-section"><div className="workspace-panel-heading"><div><h2>工作紀錄</h2><p>依伺服器時間排序；每筆紀錄會保留操作者</p></div></div><form className="workspace-note-form" onSubmit={(event) => void addTextNote(event)}><label htmlFor="workspace-note">新增現場觀察或處理紀錄</label><textarea id="workspace-note" maxLength={4000} rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="輸入已實際觀察或完成的內容…" disabled={!canRequest} /><div className="note-actions"><span>{note.length} / 4000</span>{recording && <button type="button" className="button button-secondary" onClick={cancelRecording}>取消錄音</button>}<button type="button" className="button button-secondary" disabled={!canRequest || recording || transcribing} onClick={() => recording ? void stopRecording() : void startRecording()}>{recording ? "停止錄音" : transcribing ? "轉寫中…" : "語音紀錄"}</button><button className="button button-primary" disabled={!canRequest || busy || !note.trim()}>{busy ? "正在保存…" : "加入時間軸"}</button></div></form>{activities.length === 0 && pendingEvents.length === 0 ? <EmptyState title="目前尚無工作紀錄" detail="維修狀態、排查結果及工程師紀錄會出現在這裡。" /> : <ol className="activity-timeline">{activities.map((activity) => <ActivityRow activity={activity} key={activity.id} />)}{pendingEvents.map((item) => <li key={item.id}><span className="timeline-marker pending" aria-hidden="true" /><div className="timeline-entry pending-entry"><div><strong>{item.kind === "NOTE" ? "工程師紀錄" : "排查結果"}</strong><span>待同步</span></div><p>{typeof item.payload.text === "string" ? item.payload.text : `排查結果：${checkLabel(item.payload.result)}`}</p><time dateTime={item.createdAt}>{timeLabel(item.createdAt)} · 此裝置</time></div></li>)}</ol>}</section>}
+        {tab === "timeline" && <section className="workspace-panel-section"><div className="workspace-panel-heading"><div><h2>工作紀錄</h2><p>依伺服器時間排序；每筆紀錄會保留操作者</p></div></div><form className="workspace-note-form" onSubmit={(event) => void addTextNote(event)}><label htmlFor="workspace-note">新增現場觀察或處理紀錄</label><textarea id="workspace-note" maxLength={4000} rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="輸入已實際觀察或完成的內容…" disabled={!canRequest} /><div className="note-actions"><span>{note.length} / 4000</span><VoiceInput remaining={4000 - note.length - (note ? 1 : 0)} disabled={!canRequest} onText={(text) => setNote((value) => value ? `${value}\n${text}` : text)} /><button className="button button-primary" disabled={!canRequest || busy || !note.trim()}>{busy ? "正在保存…" : "加入時間軸"}</button></div></form>{activities.length === 0 && pendingEvents.length === 0 ? <EmptyState title="目前尚無工作紀錄" detail="維修狀態、排查結果及工程師紀錄會出現在這裡。" /> : <ol className="activity-timeline">{activities.map((activity) => <ActivityRow activity={activity} key={activity.id} />)}{pendingEvents.map((item) => <li key={item.id}><span className="timeline-marker pending" aria-hidden="true" /><div className="timeline-entry pending-entry"><div><strong>{item.kind === "NOTE" ? "工程師紀錄" : "排查結果"}</strong><span>待同步</span></div><p>{typeof item.payload.text === "string" ? item.payload.text : `排查結果：${checkLabel(item.payload.result)}`}</p><time dateTime={item.createdAt}>{timeLabel(item.createdAt)} · 此裝置</time></div></li>)}</ol>}</section>}
         {tab === "documents" && <section className="workspace-panel-section"><div className="workspace-panel-heading"><div><h2>文件與歷史案例</h2><p>{device?.modelCode ? `優先顯示適用型號 ${device.modelCode} 的資料` : "目前沒有設備型號資訊"}</p></div><Link className="text-link" to={`/assistant?incident=${encodeURIComponent(incidentId)}`}>詢問 AI 助手</Link></div><h3>適用文件</h3>{workspaceDocs.length ? <ul className="workspace-doc-list">{workspaceDocs.map((doc) => <li key={doc.id}><span><strong>{doc.title}</strong><small>{doc.modelCode || "通用文件"} · 第 {doc.version} 版</small></span><a href={api.knowledge.downloadUrl(doc.id)} target="_blank" rel="noreferrer">開啟文件</a></li>)}</ul> : <EmptyState title="目前沒有適用文件" detail="可前往知識文件查看其他已索引文件。" />}<h3>同設備維修紀錄</h3>{relatedRecords.length ? <ul className="workspace-record-list">{relatedRecords.map((record) => <li key={record.id}><strong>{record.recordNo} · {record.result === "RESOLVED" ? "已排除" : record.result === "PARTIAL" ? "部分完成" : record.result === "FAILED" ? "未排除" : "待確認"}</strong><p>{record.actionTaken}</p></li>)}</ul> : <p className="field-help">此維修事件尚無已確認紀錄。</p>}</section>}
       </div>
     </div>

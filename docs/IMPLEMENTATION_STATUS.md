@@ -1,5 +1,14 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 2026-12-03 工作台語音與報告調整
+
+- 修正語音錄音期間停止按鈕被 disabled、60 秒自動停止未轉寫的問題。共用 VoiceInput 使用實際 speech/transcribe API，提供啟動、停止轉寫、取消、權限錯誤與文字容量提示，離頁釋放麥克風；轉寫只帶入可編輯文字，不自動送出正式紀錄。
+- 工作紀錄、報告確認的確認原因／處理內容／補充紀錄均加入語音輸入。工作台確認維修結果操作列於手機、平板、桌面顯示，沿用既有維修狀態限制。
+- 報告表單分頁讀取同事件全部已保存 NOTE，依時間排序顯示；處理內容為空時帶入工作紀錄，保護已有草稿編輯，超過欄位容量的完整內容仍可在工作紀錄區核對。原因不由 AI 建議自動確認。
+- PASS：npm --prefix frontend run build（712 modules）；Docker web build/up；impeccable detect 回傳 []；git diff --check。沿用 ui-ux-pro-max 與 impeccable 的觸控、狀態回饋及既定視覺規格。
+- NOT_RUN：本輪登入後瀏覽器操作、實體麥克風與 Gemini 真實音訊轉寫。未變更後端 API 契約／DB schema，無後端測試重跑。僅更新本機 web，未推送或部署 VPS。
+
+
 ## 2026-12-03 現場維修工作台 UI/UX 改版
 
 - 依 `docs/ui-ux/UI_UX_SPEC.md`、原型與 tokens 實作首頁、維修工作區、AI 排查、活動時間軸、文字／語音紀錄、工作台草稿、離線 outbox、報告確認、恢復驗證及四項主要導覽。保留原監控、設備、AI 助手及紀錄功能。V7 migration 僅加欄位、草稿來源及活動表／索引。

@@ -739,7 +739,11 @@ input, textarea, select { caret-color: #087f8c; }
 .source-disclosure ul { display: grid; gap: 12px; padding: 0; list-style: none; }
 .source-disclosure li { padding: 12px; border-radius: 8px; background: #f1f5f9; }
 .source-disclosure li span, .source-disclosure li p { display: block; margin-top: 6px; color: #566b7b; font-size: 14px; }
-.workspace-sticky-actions { display: none; }
+.workspace-sticky-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; padding: 16px 0; }
+.voice-input { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.voice-input .button { min-height: 48px; }
+.voice-input-status { width: 100%; font-size: 14px; color: #566b7b; }
+.report-work-notes { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
 .offline-explanation, .recovery-notice { padding: 12px 14px; border-radius: 8px; background: #fff2de; color: #754000; font-size: 14px; }
 .report-context { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 14px 16px; border: 1px solid #d9e2e9; border-radius: 10px; background: white; }
 .report-context > strong { margin-right: auto; }

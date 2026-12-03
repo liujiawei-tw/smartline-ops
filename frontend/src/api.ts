@@ -5,6 +5,7 @@ import type {
   ChatSession,
   EquipmentDetails,
   Incident,
+  IncidentActivity,
   KnowledgeDocument,
   LinesResponse,
   MaintenanceDraft,
@@ -35,8 +36,9 @@ export const AUTH_EXPIRED_EVENT = "smartlineops:auth-expired";
 
 async function readResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
-  const body = (await response.json().catch(() => ({}))) as ApiErrorBody;
-  if (!response.ok) throw new ApiError(response.status, body);
+  const text = await response.text();
+  const body = (text ? JSON.parse(text) : null) as ApiErrorBody;
+  if (!response.ok) throw new ApiError(response.status, body || {});
   return body as T;
 }
 
@@ -77,6 +79,7 @@ export const api = {
       request<ManagedUser>("/api/admin/users", { method: "POST", body: json(input) }),
     update: (id: string, input: { version: number; role: User["role"]; enabled: boolean }) =>
       request<ManagedUser>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: json(input) }),
+    delete: (id: string, version: number, usernameConfirmation: string) => request<void>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE", body: json({ version, usernameConfirmation }) }),
     resetPassword: (id: string, version: number, newPassword: string) =>
       request<ManagedUser>(`/api/admin/users/${encodeURIComponent(id)}/password`, { method: "POST", body: json({ version, newPassword }) }),
   },
@@ -146,6 +149,17 @@ export const api = {
     if (equipmentCode) query.set("equipmentCode", equipmentCode);
     return request<Page<Incident>>("/api/incidents?" + query);
   },
+  incident: (id: string) => request<Incident>(`/api/incidents/${encodeURIComponent(id)}`),
+  incidentActivities: (id: string, page = 0) =>
+    request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=${page}&size=100`),
+  createIncidentActivity: (id: string, input: { clientEventId: string; kind: "NOTE" | "CHECK_RESULT"; payload: Record<string, unknown> }) =>
+    request<IncidentActivity>(`/api/incidents/${encodeURIComponent(id)}/activities`, { method: "POST", body: json(input) }),
+  composeWorkspaceReport: (id: string) => request<{ actionTaken: string }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST" }),
+  restoreOperation: (id: string) => request<{ accepted: boolean; tool: string; data: unknown }>(`/api/incidents/${encodeURIComponent(id)}/restore-operation`, { method: "POST" }),
+  workspaceDraft: (incidentId: string) =>
+    request<MaintenanceDraft | null>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`),
+  createWorkspaceDraft: (incidentId: string) =>
+    request<MaintenanceDraft>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`, { method: "POST", body: json({}) }),
   records: (equipmentCode?: string) => {
     const query = new URLSearchParams({ page: "0", size: "100" });
     if (equipmentCode) query.set("equipmentCode", equipmentCode);

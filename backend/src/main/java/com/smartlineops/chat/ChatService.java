@@ -459,7 +459,8 @@ public class ChatService {
                                 contextIncidentId = record.incidentId();
                                 String requestedStatus = text(command.get("status"));
                                 boolean closeAllowed = !"CLOSED".equals(requestedStatus)
-                                        || canClose(command, instruction, conversation, contextIncidentId, session.incidentId());
+                                        || canClose(command, instruction, conversation, contextIncidentId, session.incidentId(),
+                                                "RESOLVED".equals(record.result()));
                                 if (requestedStatus != null && closeAllowed) {
                                     authorizedWrite(authentication, "update_maintenance_incident_status",
                                             Map.of("incidentId",contextIncidentId.toString(),"status",requestedStatus),
@@ -488,6 +489,15 @@ public class ChatService {
                 INSERT INTO chat_messages(id,session_id,role,content,structured_result,source_refs,created_at)
                 VALUES (?,?,'ASSISTANT',?,?::jsonb,?::jsonb,?)
                 """, messageId, sessionId, displayText(result), json(stored), json(sources), Timestamp.from(now));
+        if (contextIncidentId != null && "DIAGNOSIS".equals(result.get("type"))) {
+            Map<String, Object> activity = new LinkedHashMap<>();
+            activity.put("summary", result.getOrDefault("summary", displayText(result)));
+            activity.put("sourceIds", sources.stream().map(ApiDtos.SourceRef::id).toList());
+            jdbcTemplate.update("""
+                    INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,message_id,occurred_at,payload)
+                    VALUES (?,?,?,'AI_DIAGNOSIS',?,?,?::jsonb)
+                    """, UUID.randomUUID(), contextIncidentId, user, messageId, Timestamp.from(now), json(activity));
+        }
         String title = session.title().equals("新對話") ? truncate(request.text().trim(), 68) : session.title();
         jdbcTemplate.update("UPDATE chat_sessions SET equipment_id=?,incident_id=?,title=?,updated_at=? WHERE id=? AND user_id=?",
                 equipmentCode == null ? null : equipmentId(equipmentCode), contextIncidentId, title, Timestamp.from(now), sessionId, user);
@@ -645,7 +655,14 @@ public class ChatService {
 
     private boolean canClose(Map<String,Object> command, String current, List<Map<String,Object>> conversation,
                              UUID target, UUID selectedIncident) {
+        return canClose(command, current, conversation, target, selectedIncident, false);
+    }
+
+    private boolean canClose(Map<String,Object> command, String current, List<Map<String,Object>> conversation,
+                             UUID target, UUID selectedIncident, boolean confirmedResolvedRecord) {
         if (!Boolean.TRUE.equals(command.get("closeRequested")) || !containsQuote(current, command.get("closeQuote"))) return false;
+        // 同一輪已由工程師確認 RESOLVED 正式紀錄時，可作為案件結案的恢復證據。
+        if (confirmedResolvedRecord) return true;
         if (maintenanceService.hasConfirmedRecovery(target)) return true;
         if (containsQuote(current, command.get("recoveryQuote"))) return true;
         // 只有同一個明確綁定案件，才能沿用前輪使用者的恢復描述。

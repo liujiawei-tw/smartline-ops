@@ -24,7 +24,7 @@ Java 21 LTS、Spring Boot 4.2.0、Spring AI BOM 2.1.0、Maven Wrapper、Lombok�
 - https://ai.google.dev/gemini-api/docs/audio
 - https://ai.google.dev/gemini-api/docs/embeddings
 
-Gemini Developer API：Chat `gemini-3.8-flash`、Audio `gemini-3.5-flash-lite`，embedding `gemini-embedding-001`（768 維）；模型/參數集中 application.yaml，可外部覆蓋非機密設定；不改為其他供應商、不自建模型。Chat 使用 Spring AI Google GenAI starter，embedding 若該 starter 無法正確傳遞 outputDimensionality/task type，使用官方相容 Google GenAI SDK adapter 保持同 API/model，不改維度、不混索引；音訊預設以官方 Gemini REST/SDK inline audio 呼叫，先驗證 MIME。Chat 使用 JSON schema structured output 產生答案、診斷、澄清或操作意圖；後端驗證欄位、原句依據、設備／案件、權限及領域狀態，最多一次結構化修正，不增加獨立 LLM validator；來源由後端資料重建。
+Gemini Developer API：Chat `gemini-3.8-flash`、即時聽寫 `gemini-3.5-transcribe-live`，embedding `gemini-embedding-001`（768 維）；模型/參數集中 application.yaml，可外部覆蓋非機密設定；不改為其他供應商、不自建模型。即時聽寫透過官方 Gemini Live API 雙向 WebSocket，後端持有 API key，輸入 PCM 16kHz mono，語言提示及系統指令指定台灣繁體中文（zh-TW）。Chat 使用 Spring AI Google GenAI starter，embedding 若該 starter 無法正確傳遞 outputDimensionality/task type，使用官方相容 Google GenAI SDK adapter 保持同 API/model，不改維度、不混索引。Chat 使用 JSON schema structured output 產生答案、診斷、澄清或操作意圖；後端驗證欄位、原句依據、設備／案件、權限及領域狀態，最多一次結構化修正，不增加獨立 LLM validator；來源由後端資料重建。
 
 MCP 固定為 Spring AI WebMVC Streamable HTTP，同一 JVM client/server loopback；不將普通方法直接調用稱 MCP。先依官方 starter 試驗；若 auto-config 衝突，採明確建立 SDK client/server beans，使用獨立 executor/HTTP threads，至少 8 server threads，AI 外部請求與 tool 執行不共用 bounded pool；同 JVM 無法以真實 tools/list/call 完成時，停止該整合、保留其他工作、記錄重現交 GPT，不自行增加第五容器。MCP 不對公網；使用 internal secret + server-issued 短效 user scope，寫入能力另加確認 token。業務 service 共用，不把 LLM 提供的角色/權限當真。
 
@@ -56,7 +56,7 @@ MCP 固定為 Spring AI WebMVC Streamable HTTP，同一 JVM client/server loopba
 
 FUXA 原生專案、Tag、嵌入式 Node-RED 是必做，不以 React 假裝 FUXA。優先 Nginx 同源受控 viewer HMI；若原生路徑安全不能成立，固定保底：React SVG 即時拓樸作公開監控，FUXA native viewer/editor 經 SSH tunnel 供授權工程人員展示，不能公開 editor/Node-RED。保留原生 project export、flow JSON、tag mapping、重啟可還原驗證；不建第二個 Node-RED。所有 public UI 的設備點擊從 React API/後端取 active alarms。禁止前端任意自訂工業控制 URL。桌面側欄、手機底部導覽；RWD 規格 §15；不增加另外的 dashboard 或設計系統。首頁直接展示兩條線及設備、警報清單與診斷入口。
 
-錄音60秒/10MiB，MediaRecorder 先 WebM Opus、其次 Safari MP4/AAC，server 按真實 MIME/內容判定；可直接送 Gemini 的格式直傳，否則固定採 FFmpeg 非 shell subprocess 轉 16kHz mono PCM WAV，限制60秒及10MiB輸出、15秒轉碼 timeout，暫存 finally 刪除；僅在 smoke 證明必要時把 FFmpeg 加 backend runtime。轉寫結果填輸入框，使用者確認送出，不自動寫入。拒絕錄音仍可文字。無實機如實記錄。
+即時聽寫由瀏覽器取得麥克風，重採樣為 16kHz mono PCM，經同源 WebSocket 傳後端，再由 Gemini Live API 即時串流轉寫；最長60秒。Interim 文字即時預覽，final 句子即時加入可編輯欄位，使用者確認送出，不自動寫入。拒絕錄音仍可文字。無實機如實記錄。
 
 ## 6. 發布與部署契約（固定 IP、無網域也可）
 
@@ -91,4 +91,4 @@ README、AGENTS、PROJECT_HANDOFF、EXECUTION_CONTRACT 為規格與入口；實�
 
 2026-12-03 使用者權限變更：ENGINEER 與 ADMIN 均可使用模擬控制（情境、推送啟停、觸發／解除警報、恢復、重置），助手解除警報沿用預覽與確認保護；VIEWER 不可控制，帳號與文件管理仍僅 ADMIN。此要求取代前文管理者專用模擬控制規則。
 
-2026-12-03 自然語言維修與警報操作調整：依使用者明確同意，聊天模型改用 `gemini-3.8-flash`，語音維持獨立的 `gemini-3.5-flash-lite`。新增 JSON schema structured output；模型只輸出候選意圖／資料，不持有寫入工具或操作憑證。後端驗證當輪原句、設備與案件上下文、權限及領域狀態後，透過私有 MCP 寫入工具執行新增報修、保存草稿、更新報修狀態、預覽警報解除與確認警報解除；各工具使用綁定帳號、工具及參數的一次性短效授權。草稿按本人及 incident 綁定並跨聊天延續，未關聯案件時依原聊天 session 隔離；正式維修紀錄仍使用既有人工確認 token／冪等流程。警報解除必須先預覽並在有效期限內確認，重新驗證 occurrence，維修結案不會自動清警報。
+2026-12-03 自然語言維修與警報操作調整：依使用者明確同意，聊天模型改用 `gemini-3.8-flash`；使用者後續指定語音調為即時聽寫 `gemini-3.5-transcribe-live`，輸出台灣繁體中文。新增 JSON schema structured output；模型只輸出候選意圖／資料，不持有寫入工具或操作憑證。後端驗證當輪原句、設備與案件上下文、權限及領域狀態後，透過私有 MCP 寫入工具執行新增報修、保存草稿、更新報修狀態、預覽警報解除與確認警報解除；各工具使用綁定帳號、工具及參數的一次性短效授權。草稿按本人及 incident 綁定並跨聊天延續，未關聯案件時依原聊天 session 隔離；正式維修紀錄仍使用既有人工確認 token／冪等流程。警報解除必須先預覽並在有效期限內確認，重新驗證 occurrence，維修結案不會自動清警報。

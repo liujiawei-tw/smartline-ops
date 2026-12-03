@@ -81,7 +81,7 @@
 | Parser | Apache PDFBox 3.x（PDF）、Apache POI 5.x（DOCX/XLSX）、Java UTF-8（TXT）；選實際安全 patch，限制解析資源 |
 | Gemini Chat | `gemini-3.8-flash`；溫度 0.2 初值（若端點不接受，依官方限制調整並記錄） |
 | Gemini Embedding | `gemini-embedding-001`、768 dimensions、同模型同維度；文件 RETRIEVAL_DOCUMENT、查詢 RETRIEVAL_QUERY（依官方實際 SDK 支援） |
-| Gemini Audio | 使用 Gemini Audio API 之音訊輸入→文字，預設 `gemini-3.5-flash-lite`，與 chat 分開配置；不使用 Live API/TTS。需對該模型實際測試錄音格式 |
+| Gemini 即時聽寫 | 使用 Gemini Live API WebSocket 音訊串流，模型 `gemini-3.5-transcribe-live`，語言提示 `zh-TW`；與 chat 分開配置，不使用 TTS |
 | Runtime | Ubuntu LTS x86_64、Docker Engine、Compose v2+ plugin、Nginx 靜態前端及 HTTPS 反代 |
 | CI | GitHub Actions + GHCR（或已授權的 registry）；本機/CI build，VPS pull 固定 tag/digest |
 
@@ -290,7 +290,7 @@ ID 格式在 schema 固定為 UUID 或受限字串，不接受任意值；示意
 
 後端取得用戶權限與會話 → 判斷查詢/診斷/知識問答/草稿意圖（可用 Gemini 結構化分類，避免每輪強制多次模型請求） → 必要 MCP 讀取 → 必要 RAG → 整合 Gemini → 驗證來源結構與輸出 → 保存訊息。優先預取當前設備狀態/active alarms，避免模型忘記取證；純問答不需呼叫所有工具。LLM 若要求未知工具，拒絕且回報。最多 10 次工具呼叫、歷史案例最多 5、最近會話訊息 12 則、每輪整體 timeout 90 秒（初值）；外部 API 429/5xx 有有限 retry，回傳可理解錯誤。可用 SSE streaming 文字，但不是必要 P0；設備 SSE 是 P0。AI 服務失敗不可影響產線監控。
 
-2026-12-03 使用者明確調整：Chat 模型升為 `gemini-3.8-flash`；Audio 維持 `gemini-3.5-flash-lite`。Chat structured output 直接以 JSON schema 表達 ANSWER／DIAGNOSIS／NEEDS_INFO／COMMAND，以及操作、語意行為、本輪原句依據與欄位。模型不直接取得寫入 MCP tools；後端完成證據與業務驗證後才以短效、單次、參數綁定授權呼叫私有 MCP。報修、草稿、案件狀態與警報解除均走已驗證 MCP 寫入入口；維修正式紀錄沿用確認 token。
+2026-12-03 使用者明確調整：Chat 模型升為 `gemini-3.8-flash`；即時聽寫使用 `gemini-3.5-transcribe-live`，並要求繁體中文輸出。Chat structured output 直接以 JSON schema 表達 ANSWER／DIAGNOSIS／NEEDS_INFO／COMMAND，以及操作、語意行為、本輪原句依據與欄位。模型不直接取得寫入 MCP tools；後端完成證據與業務驗證後才以短效、單次、參數綁定授權呼叫私有 MCP。報修、草稿、案件狀態與警報解除均走已驗證 MCP 寫入入口；維修正式紀錄沿用確認 token。
 
 ### 11.2 MCP 工具契約
 
@@ -328,11 +328,11 @@ ID 格式在 schema 固定為 UUID 或受限字串，不接受任意值；示意
 
 完成後新 AI 查詢透過 MCP 即可找到新歷史紀錄，無須自動重訓 LLM，也不把模型猜測寫入 RAG。事件 grouping 由工程師確認後更新；結案在後端檢查原因/結果及事件狀態，保留稽核時間與操作者。
 
-## 13. 語音輸入（已定案：Gemini Audio API）
+## 13. 語音輸入（已定案：Gemini Live 即時聽寫）
 
-瀏覽器 `navigator.mediaDevices.getUserMedia` + `MediaRecorder`；點開始/停止，最多60秒，明確錄音中狀態/取消。以 `MediaRecorder.isTypeSupported` 選擇 WebM/Opus（Chrome/Android）或 MP4/AAC（Safari/iOS）；後端確認 MIME 與實際內容，對照 Gemini 官方支援的 audio/webm、audio/m4a、audio/aac、audio/wav 等，不能直接假定 audio/mp4 一定可接受。若瀏覽器容器與 API 不相容，使用受限 FFmpeg 轉成 WAV/AAC（同 backend image 可選，僅在實測必要時加；無 shell 拼接、限制時間及大小），或提供清楚文字輸入 fallback。沒有 Web Speech API 依賴，也不在 VPS 部署 Whisper。
+瀏覽器 `navigator.mediaDevices.getUserMedia` + Web Audio PCM 串流；點開始/停止，最多60秒，明確聽寫狀態/取消。音訊重採樣為16kHz mono PCM，透過已登入 session 的同源 WebSocket 送至後端，再串接 Gemini Live API；設定 `gemini-3.5-transcribe-live`、`languageCodes: ["zh-TW"]`，並以系統指令要求台灣繁體中文。沒有 Web Speech API 依賴，也不在 VPS 部署 Whisper。
 
-`POST /api/speech/transcribe` 接收 multipart `audio`、可選 locale；後端最大 10 MiB/60秒（伺服器檢查長度/資源）、每使用者 1 個 in-flight；Gemini Developer API 用短音訊 inline input 優先，指示逐字轉寫為 zh-TW，保留英文與設備代碼、無法辨識標記，不回答內容、不自動補全設備碼、不執行工具。若用 Files API，清理遠端 temporary file；本地暫存用 finally 清除，不能保證雲端供應商保留政策，README 說明會將音訊送 Google。回 `{text, language, warnings}`，填入原本輸入框、可人工修正，按送出後才觸發 chat。取消錄音/權限拒絕/網路失敗/空錄音/不支援 MIME 皆提供可理解回饋，文字功能正常。正式 HTTPS 是必須條件；測試桌面 Chrome、Android Chrome、iPhone Safari 實際錄音與轉寫。無真機則明確標未驗證，不以瀏覽器 viewport 模擬冒充真機。
+`/api/speech/live` 為登入 session 保護的同源 WebSocket；後端代持 Gemini API key，不向瀏覽器暴露。瀏覽器 PCM 串流期間呈現 interim 轉寫，final 句子即時加入文字欄位供人工修正；按送出後才觸發 chat，不自動寫入。最長60秒；取消錄音/權限拒絕/連線失敗/空轉寫皆提供文字 fallback。正式 HTTPS 是必須條件；測試桌面 Chrome、Android Chrome、iPhone Safari 實際錄音與轉寫。無真機則明確標未驗證，不以瀏覽器 viewport 模擬冒充真機。
 
 ## 14. API 契約
 
@@ -353,7 +353,7 @@ ID 格式在 schema 固定為 UUID 或受限字串，不接受任意值；示意
 | GET `/api/chat/sessions` | 使用者自己的會話清單 |
 | GET `/api/chat/sessions/{id}/messages` | 分頁歷史 |
 | POST `/api/chat/sessions/{id}/messages` | text + optional equipment context，返回 AI answer/draft/messageId |
-| POST `/api/speech/transcribe` | multipart audio，回可編輯轉寫 |
+| WebSocket `/api/speech/live` | 同源串流 PCM，即時回傳 interim/final 轉寫 |
 | GET/POST `/api/incidents` | 查詢/工程師建立並選關聯警報 |
 | PATCH `/api/incidents/{id}` | 明確狀態轉移、確認關聯/原因，帶 version 或其他 concurrency guard |
 | GET/POST `/api/maintenance/records` | 查詢/一般表單確認建立，Idempotency-Key |
@@ -422,7 +422,7 @@ smartlineops:
   speech:
     enabled: true
     provider: gemini
-    model: gemini-3.5-flash-lite
+    model: gemini-3.5-transcribe-live
     language: zh-TW
     max-duration-seconds: 60
     max-file-size-mb: 10

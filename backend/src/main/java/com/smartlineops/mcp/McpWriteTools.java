@@ -105,6 +105,17 @@ public class McpWriteTools {
                 alarms.stream().map(alarm -> "alarm:" + alarm.get("occurrenceId")).toList());
     }
 
+    @McpTool(name = "restore_equipment_operation", description = "人工確認後恢復單一模擬設備運轉；設備必須無作用中警報，不會結案。", generateOutputSchema = true)
+    public Map<String,Object> restoreEquipmentOperation(
+            @McpToolParam(description = "設備代碼") String equipmentCode,
+            @McpToolParam(description = "後端短效使用者 scope") String userScope,
+            @McpToolParam(description = "綁設備與工具的一次性授權") String writeGrant) {
+        var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope,
+                "restore_equipment_operation", Map.of("equipmentCode", equipmentCode));
+        var result = alarmClearService.restore(equipmentCode, authentication);
+        return output(Map.of("commandId", result.commandId(), "accepted", result.accepted()), List.of("equipment:" + equipmentCode));
+    }
+
     @McpTool(name = "create_maintenance_record", description = "在人工確認草稿後建立正式維修紀錄；需短效一次性確認 token。", generateOutputSchema = true)
     public Map<String, Object> createMaintenanceRecord(
             @McpToolParam(description = "維修草稿 UUID") String draftId,

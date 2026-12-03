@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class MaintenanceController {
 
     private final MaintenanceService maintenanceService;
+    private final WorkspaceReportService workspaceReportService;
     private final McpProtocolClient mcpProtocolClient;
     private final McpUserScopeRegistry mcpUserScopeRegistry;
 
@@ -46,11 +47,48 @@ public class MaintenanceController {
         return maintenanceService.listIncidents(page, size, equipmentCode);
     }
 
+    @GetMapping("/api/incidents/{id}")
+    public ApiDtos.IncidentResponse incident(@PathVariable UUID id) { return maintenanceService.getIncident(id); }
+
+    @GetMapping("/api/incidents/{id}/activities")
+    public ApiDtos.PageResponse<ApiDtos.MaintenanceActivityResponse> activities(@PathVariable UUID id,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
+        return maintenanceService.listActivities(id, page, size);
+    }
+
+    @PostMapping("/api/incidents/{id}/activities")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ResponseEntity<ApiDtos.MaintenanceActivityResponse> createActivity(@PathVariable UUID id,
+            @RequestBody MaintenanceService.ActivityCreate request, Authentication authentication) {
+        MaintenanceService.ActivitySave result = maintenanceService.createActivity(id, request, authentication);
+        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.activity());
+    }
+
+    @GetMapping("/api/incidents/{id}/workspace-draft")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ResponseEntity<ApiDtos.MaintenanceDraftResponse> workspaceDraft(@PathVariable UUID id, Authentication authentication) {
+        var draft = maintenanceService.workspaceDraft(id, authentication);
+        return draft == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(draft);
+    }
+
+    @PostMapping("/api/incidents/{id}/workspace-draft")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.MaintenanceDraftResponse createWorkspaceDraft(@PathVariable UUID id, Authentication authentication) {
+        return maintenanceService.createWorkspaceDraft(id, authentication);
+    }
+
+    @PostMapping("/api/incidents/{id}/workspace-report")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public Map<String, String> composeReport(@PathVariable UUID id) {
+        return workspaceReportService.compose(id);
+    }
+
     @PatchMapping("/api/incidents/{id}")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ApiDtos.IncidentResponse patchIncident(@PathVariable UUID id,
-                                                  @Valid @RequestBody MaintenanceService.IncidentPatch request) {
-        return maintenanceService.patchIncident(id, request);
+                                                  @Valid @RequestBody MaintenanceService.IncidentPatch request,
+                                                  Authentication authentication) {
+        return maintenanceService.patchIncident(id, request, authentication);
     }
 
     @GetMapping("/api/maintenance/records")

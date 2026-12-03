@@ -76,6 +76,16 @@ public class AlarmClearService {
                 codes.stream().distinct().toList(), null), expectedIds);
     }
 
+    /** 恢復只接受無作用中警報的單一設備，工業端再以空 occurrence 集合防止競態。 */
+    public ApiDtos.CommandResponse restore(String equipmentCode, Authentication authentication) {
+        requireOperator(authentication);
+        if (equipmentCode == null || equipmentCode.isBlank()) throw ApiException.invalid("請指定恢復設備。");
+        Integer exists = jdbc.queryForObject("SELECT count(*) FROM equipment WHERE code=?", Integer.class, equipmentCode);
+        if (exists == null || exists != 1) throw ApiException.notFound("找不到指定設備。");
+        if (!active(equipmentCode).isEmpty()) throw ApiException.conflict("設備仍有作用中警報，請先解除並重新確認。");
+        return industrial.sendCommand(new ApiDtos.CommandRequest("RESTORE", equipmentCode, null, null), Map.of());
+    }
+
     private List<Map<String,Object>> active(String equipmentCode) {
         return jdbc.query("""
                 SELECT f.occurrence_id,fc.code FROM fault_events f

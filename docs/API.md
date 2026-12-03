@@ -45,7 +45,7 @@ POST /api/chat/sessions {equipmentCode?,incidentId?} => {id,title,equipmentCode,
 GET /api/chat/sessions 分頁；GET /api/chat/sessions/{id}/messages 分頁 {id,role,content,structuredResult,sourceRefs,createdAt}。
 POST /api/chat/sessions/{id}/messages {text,equipmentCode?,alarmOccurrenceIds?} => {messageId,sessionId,result,sources,toolTrace,draft?}。
 result type ANSWER {type,text}；DIAGNOSIS 依主規格 §11.3；NEEDS_INFO {type,text,missingFields}；DRAFT {type,text,draftId,missingFields}。toolTrace [{name,durationMs,success,sourceIds}]，不得包含 secret。明確設備切換以 request context 更新 session，不把先前型號證據直接套用。
-POST /api/speech/transcribe multipart audio,locale? => {text,language,warnings}。10MiB、60秒、同使用者同時1個，不保存音檔。
+WebSocket `/api/speech/live`（登入 session、同源）：雙向傳送 16kHz mono PCM，回傳 interim/final 繁體中文文字；最多60秒，停止後填入可編輯欄位，不保存音檔。
 
 ## Maintenance
 
@@ -55,6 +55,13 @@ GET /api/maintenance/records 分頁（equipmentCode/incidentId/result/causeStatu
 POST /api/maintenance/records {equipmentCode,incidentId,alarmOccurrenceIds,causeStatus,confirmedCause?,actionTaken,result,startedAt?,finishedAt?,downtimeMinutes?,notes?,feedback?}，header Idempotency-Key。causeStatus CONFIRMED/UNCONFIRMED；result RESOLVED/PARTIAL/FAILED/UNKNOWN。回 {id,recordNo,incidentId,result,confirmedAt}；操作者由 session 決定。
 draft {id,version,state,payload,missingFields,expiresAt}；PATCH /api/maintenance/drafts/{id} {version,payload}（後端欄位 whitelist）；POST .../{id}/confirm {version}，backend 生成並消耗 server confirmation token，回正式 record；DELETE .../{id} 204。
 POST /api/diagnosis/feedback {messageId?,recordId?,incidentId?,helpful?,comment?} => {id,confirmedAt}，至少一個合法關聯，server 驗證所有權/權限。
+
+### 現場維修工作台（Flyway V7）
+
+- `GET /api/incidents/{id}` 回事件完整 DTO，新增 `startedAt`（首次進入 IN_REPAIR 時記錄）。`GET /api/incidents/{id}/activities?page=0&size=50` 回分頁時間軸，活動含 `{id,kind,actor,occurredAt,payload}`。
+- ENGINEER／ADMIN：`POST /api/incidents/{id}/activities` `{clientEventId,kind,payload}` 新增 `NOTE` 或 `CHECK_RESULT`；相同事件及 clientEventId 重送會回原活動（200），不同內容衝突回 409，首次建立回 201。使用者、時間及事件關聯由伺服器決定。
+- ENGINEER／ADMIN：`GET /api/incidents/{id}/workspace-draft` 取回本人工作台草稿（不存在回空內容）；`POST` 建立或取回本人同事件的 PENDING 草稿。payload 預填設備、事件、警報及已有原因／文字紀錄；事件草稿不會覆蓋聊天來源草稿。正式紀錄仍須使用既有 `/api/maintenance/drafts/{id}/confirm` 確認流程。
+- V7 只新增 `maintenance_incidents.started_at`、草稿 `origin`、活動時間軸表及索引；migration 為加欄位／新表，保留既有資料。
 
 ## Knowledge
 
@@ -70,7 +77,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 
 ## 自然語言操作與私有 MCP 寫入（2026-12-03）
 
-- Chat 使用 `gemini-3.8-flash` 結構化輸出；Speech 轉寫維持 `gemini-3.5-flash-lite`。Chat response schema 將回覆限制為 `ANSWER`、`DIAGNOSIS`、`NEEDS_INFO` 或 `COMMAND`，命令再帶 operation、speechAct、當輪 evidenceQuote 及欄位。此為模型候選判斷，不是授權憑證。
+- Chat 使用 `gemini-3.8-flash` 結構化輸出；即時 Speech 使用 `gemini-3.5-transcribe-live`，`languageCodes: ["zh-TW"]` 並以繁體中文指令約束輸出。Chat response schema 將回覆限制為 `ANSWER`、`DIAGNOSIS`、`NEEDS_INFO` 或 `COMMAND`，命令再帶 operation、speechAct、當輪 evidenceQuote 及欄位。此為模型候選判斷，不是授權憑證。
 - 後端比對 evidenceQuote 與當輪原文，驗證使用者角色、設備／案件上下文、案件歧義、欄位型別與合法狀態轉移；模型提供的 UUID、使用者角色、MCP scope、確認 token 不作為授權依據。寫入工具不放入 LLM 可呼叫工具清單。
 - 私有 MCP 新增 `create_maintenance_incident`、`save_maintenance_draft`、`update_maintenance_incident_status`、`preview_alarm_clear`、`confirm_alarm_clear`。呼叫端先通過 ChatService 語意及領域檢查，再簽發綁定使用者／工具／業務參數的短效一次性 grant；MCP tool 消耗 grant 後以已驗證身分呼叫共用業務服務。
 - `save_maintenance_draft` 以本人 + incident 綁定同一筆未逾期草稿，可跨聊天 session 延續；沒有 incident 時依 session 範圍保存。每次更新合併未提及欄位、增加版本並延長草稿期限；已結案 incident 不可修改。正式維修紀錄仍需原有 server confirmation token，並維持冪等。
@@ -112,3 +119,11 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 目前設備、已選案件、本人有效草稿、近期對話與已確認恢復證據供模型承接「這台／這張／好」。已有案件的維修進度回報可保存或修改同一份草稿；正式紀錄仍須本輪請求或確認。模型不能提供操作 token 或自行選用案件 UUID；後端驗證本輪原句、操作 enum、設備、案件、權限及領域資料，再使用原 MCP 確認流程。
 
 結案可沿用同一案件前輪 USER 的恢復描述或已排除案件最後一筆正式 RESOLVED 紀錄，不能使用 ASSISTANT 推測或其他案件紀錄；本輪仍須要求結案。報修與維修結果不會自動清除設備警報。自然語言回歸腳本 `scripts/validate/natural-maintenance-flow.py` 需要 Python bcrypt；建立獨立測試工程師、保留測試資料並在 finally 停用帳號，不需現有帳號密碼。
+
+工作台補充：無本人草稿時 `GET /api/incidents/{id}/workspace-draft` 回 204。`POST /api/incidents/{id}/workspace-report`（ENGINEER/ADMIN、CSRF）讀取同案件完整活動，透過既有 Gemini 整理，回 `{actionTaken}`；不寫入正式紀錄，需人工核對。CHECK_RESULT 的伺服器 payload.text 包含診斷項目與工程師選定結果。
+
+### 恢復運轉 MCP 與永久刪除帳號（2026-12-03）
+
+- ENGINEER/ADMIN：`POST /api/incidents/{id}/restore-operation`，CSRF，設備由事件決定；人工確認後私有 MCP `restore_equipment_operation` 使用參數綁定、120 秒單次授權。設備仍有警報則拒絕，工業 RESTORE 用 expectedOccurrences={} 防止新警報競態；不自動結案。回 `{accepted,tool,data}`。
+- ADMIN：`DELETE /api/admin/users/{id}`，JSON `{version,usernameConfirmation}`，成功204。拒絕刪除自己、最後啟用管理員、版本或名稱不符。原 session/scope 即時失效。V8 保留歷史資料、刪除身分快照、原始引用與 DELETE 稽核，移除登入帳號及其密碼雜湊。
+- 查核：助手警報解除為 `preview_alarm_clear` → `confirm_alarm_clear` 真實 Streamable HTTP MCP；模擬控制頁既有 `/api/simulation/commands` 是直接受權 REST 工業控制。

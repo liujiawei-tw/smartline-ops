@@ -9,6 +9,7 @@ import type { ChatMessage, ChatSession, ChatResult, EquipmentDetails, Incident, 
 export function AssistantPage({ user }: { user: User }) {
   const [search] = useSearchParams();
   const requestedEquipment = search.get("equipment") || undefined;
+  const requestedIncident = search.get("incident") || undefined;
   const requestedAlarms = useMemo(() => {
     const all = search.get("alarms")?.split(",").filter(Boolean) ?? [];
     const single = search.get("alarm");
@@ -37,11 +38,13 @@ export function AssistantPage({ user }: { user: User }) {
   const timer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
   const canConfirm = user.role === "ENGINEER" || user.role === "ADMIN";
+  const availableSessions = requestedIncident ? sessions.filter((session) => session.incidentId === requestedIncident) : sessions;
 
   const refreshSessions = async () => {
     const page = await api.chat.sessions();
-    setSessions(page.items);
-    return page.items;
+    const visible = requestedIncident ? page.items.filter((session) => session.incidentId === requestedIncident) : page.items;
+    setSessions(visible);
+    return visible;
   };
 
   useEffect(() => {
@@ -49,15 +52,16 @@ export function AssistantPage({ user }: { user: User }) {
     void api.lines().then((value) => { if (alive) setLines(value); }).catch(() => undefined);
     void api.chat.sessions().then(async (page) => {
       if (!alive) return;
-      setSessions(page.items);
-      if (requestedEquipment) {
+      setSessions(requestedIncident ? page.items.filter((session) => session.incidentId === requestedIncident) : page.items);
+      if (requestedEquipment || requestedIncident) {
         // 監控入口交由後端依警報 occurrence 找回對話，不再依設備沿用舊故障。
         const created = await api.chat.createSession({
           equipmentCode: requestedEquipment,
+          incidentId: requestedIncident,
           alarmOccurrenceIds: requestedAlarms.length ? requestedAlarms : undefined,
         });
         if (alive) {
-          setContextEquipment(requestedEquipment);
+          setContextEquipment(requestedEquipment || "");
           setSelectedAlarms(requestedAlarms);
           setDraft(null);
           setSessions((items) => [created, ...items.filter((item) => item.id !== created.id)]);
@@ -66,7 +70,7 @@ export function AssistantPage({ user }: { user: User }) {
       } else if (page.items[0]) setSessionId(page.items[0].id);
     }).catch((cause) => { if (alive) setError(messageFor(cause)); });
     return () => { alive = false; window.clearTimeout(timer.current); recorder.current?.stream.getTracks().forEach((track) => track.stop()); };
-  }, [requestedEquipment, requestedAlarms]);
+  }, [requestedEquipment, requestedIncident, requestedAlarms]);
 
   useEffect(() => {
     if (!contextEquipment) { setEquipment(null); setSelectedAlarms([]); return; }
@@ -102,7 +106,7 @@ export function AssistantPage({ user }: { user: User }) {
   const newSession = async () => {
     setError("");
     try {
-      const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined });
+      const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined, incidentId: requestedIncident });
       setSessions((items) => [created, ...items]);
       setSessionId(created.id);
       setDraft(null);
@@ -117,7 +121,7 @@ export function AssistantPage({ user }: { user: User }) {
     let activeId = sessionId;
     try {
       if (!activeId) {
-        const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined });
+        const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined, incidentId: requestedIncident });
         activeId = created.id; setSessionId(created.id); setSessions((items) => [created, ...items]);
       }
       const optimistic: ChatMessage = { id: crypto.randomUUID(), role: "USER", content: text, createdAt: new Date().toISOString() };
@@ -228,10 +232,10 @@ export function AssistantPage({ user }: { user: User }) {
   }, [draft?.id, draft?.payload.equipmentCode]);
 
   return <main className="page assistant-page">
-    <PageHeading eyebrow="維修協助" title="AI 維修助手" detail="可直接報修、更新處理狀態、保存草稿或結案；指令明確且資料齊全時會直接執行。" action={<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button>} />
+    <PageHeading eyebrow="維修協助" title="AI 維修助手" detail="可直接報修、更新處理狀態、保存草稿或結案；指令明確且資料齊全時會直接執行。" action={<div className="assistant-heading-actions">{requestedIncident && <Link className="button button-secondary" to={`/workspace/${encodeURIComponent(requestedIncident)}`}>返回維修工作台</Link>}<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button></div>} />
     {error && <ErrorNotice message={error} />}{notice && <div className="success-notice" role="status">{notice}</div>}
     <div className="assistant-layout">
-      <aside className="session-panel"><div className="session-panel-heading"><span>對話紀錄</span><button className="icon-button" onClick={() => void newSession()} aria-label="建立新對話">＋</button></div>{sessions.length ? <div className="session-list">{sessions.map((session) => <button key={session.id} className={`session-item${session.id === sessionId ? " selected" : ""}`} onClick={() => { setSessionId(session.id); setDraft(null); }}><strong>{session.title || session.equipmentCode || "新對話"}</strong><small>{session.equipmentCode || "未指定設備"} · {timeLabel(session.updatedAt)}</small></button>)}</div> : <p className="session-empty">開始一段新對話。</p>}</aside>
+      <aside className="session-panel"><div className="session-panel-heading"><span>對話紀錄</span><button className="icon-button" onClick={() => void newSession()} aria-label="建立新對話">＋</button></div>{availableSessions.length ? <div className="session-list">{availableSessions.map((session) => <button key={session.id} className={`session-item${session.id === sessionId ? " selected" : ""}`} onClick={() => { setSessionId(session.id); setDraft(null); }}><strong>{session.title || session.equipmentCode || "新對話"}</strong><small>{session.equipmentCode || "未指定設備"} · {timeLabel(session.updatedAt)}</small></button>)}</div> : <p className="session-empty">開始一段新對話。</p>}</aside>
       <section className="chat-panel" aria-label="AI 對話">
         <div className="chat-context-bar"><label htmlFor="chat-equipment">查詢設備</label><select id="chat-equipment" value={contextEquipment} onChange={(event) => { setContextEquipment(event.target.value); setSelectedAlarms([]); }}><option value="">不指定設備</option>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select>{equipment && <span className="context-status">型號 {equipment.modelCode} · {equipment.activeAlarmCount} 組有效警報</span>}</div>
         {equipment && equipment.activeAlarms.length > 0 && <div className="alarm-selection"><span>帶入故障代碼</span>{equipment.activeAlarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" checked={selectedAlarms.includes(alarm.occurrenceId)} disabled={selectedAlarms.length === 1 && selectedAlarms.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarms((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} />{alarm.code}<small>{alarm.title}</small></label>)}</div>}

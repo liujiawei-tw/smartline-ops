@@ -204,6 +204,7 @@ function ensureInitialNodeRedFlow() {
         console.log('[FUXA 安全啟動] 已安裝首次內嵌 Node-RED flow。');
     }
     require('./upgrade-alarm-clear.cjs')(destination);
+    require('./upgrade-restore-guard.cjs')(destination);
 }
 
 function projectHasUserContent(project) {

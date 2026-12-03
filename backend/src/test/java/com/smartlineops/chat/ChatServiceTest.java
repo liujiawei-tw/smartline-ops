@@ -100,10 +100,10 @@ class ChatServiceTest {
                         "id", recordId.toString(), "record_no", "MR-0001", "equipment_code", "CV-001", "action_taken", "清除異物")));
                 case "list_maintenance_incidents" -> Map.of("incidents", List.of());
                 case "get_equipment_telemetry" -> Map.of("items", List.of());
-                case "create_maintenance_incident" -> new ApiDtos.IncidentResponse(incidentId,"INC-NEW","CV-001","OPEN",0,List.of(),"UNCONFIRMED",null,java.time.Instant.now(),null,null);
+                case "create_maintenance_incident" -> new ApiDtos.IncidentResponse(incidentId,"INC-NEW","CV-001","OPEN",0,List.of(),"UNCONFIRMED",null,java.time.Instant.now(),null,null,null);
                 case "update_maintenance_incident_status" -> new ApiDtos.IncidentResponse(incidentId,"INC-0001","CV-001",
                         arguments.get("status").toString(),4,List.of(),"UNCONFIRMED",null,java.time.Instant.now(),java.time.Instant.now(),
-                        "CLOSED".equals(arguments.get("status")) ? java.time.Instant.now() : null);
+                        "CLOSED".equals(arguments.get("status")) ? java.time.Instant.now() : null, null);
                 case "save_maintenance_draft" -> {
                     Map<String,Object> payload = new ObjectMapper().convertValue(arguments.get("payload"), new tools.jackson.core.type.TypeReference<>() {});
                     UUID currentSession = UUID.fromString(arguments.get("sessionId").toString());

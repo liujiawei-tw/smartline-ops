@@ -1,5 +1,71 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 2026-12-03 現場維修分支整合與清理
+
+- 依使用者明確要求，將 `feature/field-maintenance-ux` 的既有提交及本機即時聽寫修正、原型文件搬移一併提交，透過 PR 合併至 main，再清除其他本機與遠端分支。
+- 合併前遠端 main 為 `9b86b5c`，功能分支已提交基準 `74985a3`；工作目錄修改先保存為提交，不丟棄資料。推送前機密值比對及 `git diff --check` PASS。
+- 本輪不操作容器、資料庫或正式主機；既有測試範圍與 NOT_RUN 維持下方紀錄，CI 實際結果以新提交的 GitHub Actions 為準。
+
+## 2026-12-03 即時聽寫中斷修正與實際串流驗證
+
+- 重現一：相同 Java SDK／模型／設定的 Live setup 回 `Expected HTTP 101 response but was 404`；明確指定 `HttpOptions.apiVersion("v1beta")` 後 `SETUP PASS`。原處理器未指定 Live 端點版本，錯誤只關閉瀏覽器 socket。
+- 重現二：獨立驗證帳號登入後經 `localhost:18080` 進同源 WebSocket 回 HTTP 403。Nginx 的 Host 及 X-Forwarded-Host 均須保留 `$http_host`（含連接埠），讓 Spring 重建的來源與瀏覽器 Origin 一致；修正後 `LIVE_EVENT ready`。
+- PASS：重建 backend/web 並 `up -d --no-deps`、後端 health UP。以 Windows System.Speech 產生合成英文語音（非真人資料），16kHz mono PCM 經登入 session→Nginx→Spring WebSocket→真實 Gemini，收到多筆非空 interim（3、12、18、30、37、43字）及 final（43字）。兩輪獨立驗證帳號在 finally 停用；不更改現有帳號或警報。
+- 這次驗證證明 Live 實際音訊與 interim/final 回傳；使用者麥克風、中文辨識品質與 Android/iPhone 真機仍 NOT_RUN。臨時 Java／Python 重現程式、SDK jar 複本及合成音檔完成後清除。未 push 或正式部署。
+
+## 2026-12-03 即時聽寫預覽未生效追查
+
+- 實測容器 web assets 仍包含「停止後轉成文字」，沒有「即時聽寫中」；Nginx 沒有 Upgrade header。根因為前次只重啟 Docker Desktop，沒有重建載入語音修改。
+- 備份本機 DB 至 `data/backups/before-live-preview.dump` 後重建 backend/web；保留工作目錄其他未提交變更，本機載入目前工作目錄版本（包括既有 V8 migration），未更新 industrial、未 push 或正式部署。
+- 初次新版啟動 FAIL：Live handler 使用 Jackson 2 ObjectMapper，Spring Boot 4 無對應 bean；改用專案一致的 `tools.jackson.databind.ObjectMapper` 後實際啟動 PASS。修正停止聽寫重複加入整段文字及逐句容量比較。
+- PASS：Docker backend/web build、up、Nginx reload；容器 assets 包含即時聽寫字串、Nginx Upgrade header 存在、後端 Started 日誌。打包略過單元測試。真實麥克風與 Gemini interim 端到端仍 NOT_RUN；不可視為已確認模型即時事件正常。
+
+## 2026-12-03 即時繁體中文語音聽寫
+
+- 語音模型改為 `gemini-3.5-transcribe-live`。瀏覽器用麥克風 + Web Audio 轉出 16kHz mono PCM，經登入 session 的同源 WebSocket 到後端；後端官方 Google GenAI SDK Live client 接 Gemini，API key 不傳前端。
+- Live 設定 `languageCodes: ["zh-TW"]` 並加入台灣繁體中文逐字轉寫指令。Interim 內容即時預覽，final 句子即時加入可編輯欄位；使用者仍須自行確認送出。
+- Nginx 開發／正式 `/api/` upstream 已加 WebSocket upgrade headers。最長音訊 60 秒；同源限制沿用 WebSocket 預設 Origin 檢查。
+- PASS：`npm run build`（TypeScript/Vite 8.4.1，712 modules；沿用 EquipmentPage 533 kB chunk 警告）。PASS：`backend/mvnw.cmd -f backend/pom.xml -B -ntp -DskipTests compile`（Java 21、Spring Boot 4.2.0）。PASS：`git diff --check`。
+- NOT_RUN：持有效 Gemini API key 的即時 Live 聽寫 smoke、登入瀏覽器麥克風操作、Android/iPhone 真機及正式 TLS。未部署、未 push。
+
+## 2026-12-03 排查摘要、語音圖示與 LLM 報告修正
+
+- CHECK_RESULT 由伺服器從已驗證診斷項目產生「檢查項目＋工程師選擇結果」文字，時間軸不再只有正常／異常；未檢查保持明示。
+- 工作台共用語音輸入改用與 AI 助手相同 microphone-button 樣式、麥克風／停止圖示及可存取名稱；停止後轉寫，取消不帶入文字。
+- 新增同 JVM 內 WorkspaceReportService，使用既有 ChatModel 讀取完整同案件活動，由工程師點「AI 整理工作紀錄為維修報告」後回填可編輯處理內容。既有內容覆寫先確認；提示模型區分 AI 建議、未檢查及工程師事實，不更改根因確認或結果。
+- 正式確認錯誤根因：無草稿時 API 200 空回應被前端解析成 {}，造成 /drafts/undefined，UUID 轉換回「查詢參數格式不正確」。改為後端無草稿回 204、前端空成功回應解析 null，正常建立本人草稿。另重現建立草稿 HTTP 409，修正 JDBC 將 JSONB ? 運算子誤當參數，改用 jsonb_exists。
+- PASS：前端 production build（712 modules）、後端 compile、Docker backend/web build/up、impeccable detect []、diff check。實際 workspace-report-smoke：無草稿空回應、真實 Gemini 報告整理、草稿建立／PATCH／正式確認全部 PASS，紀錄 MR-20261203-575b30ff。測試帳號 finally 停用，資料保留；初次容器就緒前 502 後重跑通過。
+- PASS：後端全套 85 tests，0 failures/errors/skipped（沙箱 Mockito attach 停滯後停止，授權環境重跑通過）。
+- NOT_RUN：本輪實體麥克風及登入後瀏覽器點擊；本機 API smoke 不宣稱真機語音驗收通過。無 DB migration、無推送或 VPS 部署。
+
+
+## 2026-12-03 工作台語音與報告調整
+
+- 修正語音錄音期間停止按鈕被 disabled、60 秒自動停止未轉寫的問題。共用 VoiceInput 使用實際 speech/transcribe API，提供啟動、停止轉寫、取消、權限錯誤與文字容量提示，離頁釋放麥克風；轉寫只帶入可編輯文字，不自動送出正式紀錄。
+- 工作紀錄、報告確認的確認原因／處理內容／補充紀錄均加入語音輸入。工作台確認維修結果操作列於手機、平板、桌面顯示，沿用既有維修狀態限制。
+- 報告表單分頁讀取同事件全部已保存 NOTE，依時間排序顯示；處理內容為空時帶入工作紀錄，保護已有草稿編輯，超過欄位容量的完整內容仍可在工作紀錄區核對。原因不由 AI 建議自動確認。
+- PASS：npm --prefix frontend run build（712 modules）；Docker web build/up；impeccable detect 回傳 []；git diff --check。沿用 ui-ux-pro-max 與 impeccable 的觸控、狀態回饋及既定視覺規格。
+- NOT_RUN：本輪登入後瀏覽器操作、實體麥克風與 Gemini 真實音訊轉寫。未變更後端 API 契約／DB schema，無後端測試重跑。僅更新本機 web，未推送或部署 VPS。
+
+
+## 2026-12-03 現場維修工作台 UI/UX 改版
+
+- 依 `docs/ui-ux/UI_UX_SPEC.md`、原型與 tokens 實作首頁、維修工作區、AI 排查、活動時間軸、文字／語音紀錄、工作台草稿、離線 outbox、報告確認、恢復驗證及四項主要導覽。保留原監控、設備、AI 助手及紀錄功能。V7 migration 僅加欄位、草稿來源及活動表／索引。
+- `frontend: npm run build`：PASS，TypeScript 與 Vite production build 完成，711 modules；既有 EquipmentPage chunk 約 533 kB 警告仍在。
+- `backend/mvnw.cmd -f backend/pom.xml -B -ntp test`：PASS，85 tests，0 failures/errors/skipped；結案守門修正後再跑全套 85 tests 同樣 PASS。
+- `python -u scripts/validate/natural-maintenance-flow.py`：首輪在正式紀錄建立後未沿用同輪已確認 RESOLVED 結果結案（FAIL）；調整結案證據後重跑全數 PASS，真實 Gemini、MCP、HTTP 與 PostgreSQL 驗證新報修、草稿、冪等正式紀錄及結案。驗證事件 `INC-20261203-872df11a`、紀錄 `MR-20261203-5957373c`；腳本建立的 QA 帳號已停用，事件與紀錄保留。
+- 變更前本機 PostgreSQL 備份 `data/backups/before-maintenance-ux-v7.dump`：PASS（3,251,396 bytes；Git 忽略）。`docker compose build backend web` 及修正 Dockerfile 換行後重建：PASS；`docker compose up -d --no-deps backend web`：PASS。db 健康、industrial 保持運作。Flyway 由 v5 套用 V6、V7 成功，目前 v7；匿名 CSRF endpoint HTTP 200。
+- Browser 初次檢查發現未登入時 App 建構首頁路由錯誤，`defaultRoute` 對 null user 讀取 role，已修正並在正式 Docker web bundle 驗證登入及登入後工作台載入。已使用本機 ENGINEER QA 帳號開啟既有維修事件；工作台呈現真實事件、設備指標、告警狀態、AI 排查入口及四項手機導覽。
+- 響應式瀏覽器驗收：360、390、768、1024、1440px 均實際檢視，畫面無水平溢出；360/390 為手機單欄及底部導覽、768/1024/1440 為雙欄工作台。初測 768px 因 CSS breakpoint 落在單欄，已移除 900px 單欄覆蓋，重建後確認 grid 為 285px + 347px。各尺寸工作台畫面已在本次驗收瀏覽器輸出截圖。
+- UX01 路由尺寸矩陣：首頁、維修任務、設備、AI 助手、維修紀錄、報告、產線監控，於 360/390/768/1024/1440px 瀏覽器檢查主文件無水平溢位；工作台在 360px 曾發現雙欄溢位，已補回 767px 以下單欄，重建後以 360px 確認工作區 318px、文件 350px，並於 768px 確認 285px + 347px 雙欄。鍵盤 focus、實機觸控及所有內容狀態組合未逐一人工驗收。
+- UX03 額外以正式瀏覽器呼叫真實 Gemini 排查建議成功，收到 grounded 建議與來源數量；自然語言 API E2E 已由真實 Gemini、MCP、PostgreSQL 驗證。此事件沒有三組關聯告警；S02 告警來源、多裝置重登持久檢查仍 NOT_RUN。
+- UX05 真實麥克風錄音及 UX06 瀏覽器斷線重連、刷新隔離與 409 衝突流程 NOT_RUN。UX10 已輸出首頁、任務、排查、工作紀錄、報告及桌面監控代表截圖，並比對主要視覺層級；截圖由驗收瀏覽器直接輸出，未另存為 repository 檔案，完整指定尺寸×頁面截圖矩陣未完成。無實機使用者測試。
+- 原型原始碼與 11 張參考截圖已檢視，正式畫面與 mobile/tablet/desktop 元件層級和配色作視覺比對。Codex 瀏覽器安全政策拒絕開啟 `file://` 原型，未以 localhost 或其他方式繞過。真實裝置錄音及實機瀏覽器未驗證。
+- Skills：`ui-ux-pro-max` 與 `impeccable` 指引已讀取並應用於行動優先、觸控、對比及一致性檢查；最終 `impeccable detect --json`（App、維修頁、報告頁及 styles）回傳 `[]`。
+- Docker 本機最終狀態：backend health `UP`；backend、web、db（healthy）、industrial 均運行；`/login` HTTP 200。web 在 768px 修正後重建成功。QA 瀏覽器帳號完成後已停用並新增稽核事件。
+- Prototype 原始碼、tokens 與 11 張參考截圖已檢視；Codex 瀏覽器安全政策拒絕開啟 `file://` 原型，依政策未以 localhost 或其他方式繞過。
+- `git fetch origin` 因網路／DNS與 `.git/FETCH_HEAD` 寫入權限失敗；開始改造時本機分支與快取 `origin/main` 同為 `9b86b5c`。未推送、合併或部署。Git 工作樹另有使用者原先移動原型至 `docs/ui-ux/` 的未提交搬移，保留未提交狀態。
+
 ## 2026-12-03 本機程式碼提交與推送
 
 - 依使用者明確授權，將基準 `7b04ce4` 後累積的本機程式、測試、文件與合成資料整理提交至 `feature/smartline-ops-mvp`，不合併 main、不操作正式主機。
@@ -51,7 +117,7 @@
 
 - 工作根目錄與 GitHub remote 已確認；目前工作分支為 `feature/smartline-ops-mvp`。`.env` 由 Git 忽略，且不會輸出其內容。
 - 預設 Docker Compose 僅將 web 綁定本機 `127.0.0.1:18080`；PostgreSQL、backend、industrial 均不發布 host port。若使用 `industrial/compose.hmi-local.yaml`，FUXA 另綁 `127.0.0.1:1881` 作本機展示，詳見 `DEMO_RUNBOOK.md`；不得在正式部署套用。PostgreSQL 使用 `data/postgres` 持久目錄，禁止清除或重建該資料目錄。
-- 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換；目前 chat 預設 `gemini-3.8-flash`，語音轉寫獨立預設 `gemini-3.5-flash-lite`；API key 只由 `.env` 注入。
+- 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換；目前 chat 預設 `gemini-3.8-flash`，即時語音聽寫預設 `gemini-3.5-transcribe-live`；API key 只由 `.env` 注入。
 - 正式主機 SSH/既有服務、GHCR 發布憑證、IP TLS 簽發/續期尚未查驗。未連線或變更正式 VPS。
 
 ## 2026-12-02 使用者回報修正（本機）
@@ -226,3 +292,13 @@
 - 依使用者明確要求，提交目前累積程式碼、V6 migration、測試及 UI/UX 原型文件至 `feature/smartline-ops-mvp`。基準 `e8ce7b8`，遠端 main 相同，遠端功能分支 `5f79abb` 為本機祖先，可正常推進。
 - PASS：`git fetch origin main feature/smartline-ops-mvp`、`git diff --check`；216 個可提交檔案的常見金鑰格式及本機長機密值比對未發現命中，`.env` 與持久資料維持忽略。
 - 本輪僅提交及推送；應用測試未重跑（NOT_RUN），前節 85 tests 等結果為先前實測紀錄。未合併 main、未操作容器或正式主機；既有 CI 由功能分支推送觸發，結果以該提交的 Actions 紀錄為準。
+
+## 2026-12-03 恢復運轉 MCP 與永久刪除帳號
+
+- 工作台恢復運轉：人工確認後私有 MCP restore_equipment_operation（ENGINEER/ADMIN、參數綁定、120秒單次grant）；限定單一無警報設備、不結案。工業 expectedOccurrences={} 防止新警報被RESTORE清除。啟動器先備份持久flow再升級。
+- 查核：助手解除警報走 preview_alarm_clear/confirm_alarm_clear 真實 MCP；既有模擬控制頁是直接 REST 工業指令。
+- 管理者編輯區可永久刪除帳號，輸入名稱＋再次確認；自己、最後啟用管理者、過期版本及錯誤名稱受保護。V8保存刪除身分／原引用快照與DELETE稽核，歷史維修、對話及草稿保留，作者姓名使用快照。移除登入資料後舊session及MCP scope失效。
+- PASS：使用者管理10 tests；警報/恢復及scope共9 tests；Node restore-guard-flow及alarm-clear-flow；前端build；Docker backend/web/industrial build/up；impeccable detect []、diff check。
+- V8前備份 data/backups/before-user-deletion-v8.dump（3,566,068 bytes）；V8實際成功。真實restore-account-smoke.py PASS：正常VS-002經HTTP/MCP恢復；新增獨立QA後DELETE刪除；歷史事件、身分稽核、原關聯快照保留。管理QA帳號finally停用，沒有刪既有使用者。
+- 容器更新短暫名稱衝突後已排除；既有語音開發Jackson注入錯誤由工作樹最新版修正後重建健康UP，Nginx重載。語音與原型搬移既有未提交變更保留。
+- NOT_RUN：本輪瀏覽器點擊與實機；未推送、合併或部署VPS。

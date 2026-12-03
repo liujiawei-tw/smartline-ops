@@ -62,7 +62,7 @@ public class SmartLineOpsProperties {
     public static class Speech {
         private boolean enabled = true;
         private String provider = "gemini";
-        private String model = "gemini-3.5-flash-lite";
+        private String model = "gemini-3.5-transcribe-live";
         private String language = "zh-TW";
         private int maxDurationSeconds = 60;
         private int maxFileSizeMb = 10;

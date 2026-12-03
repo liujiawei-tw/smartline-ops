@@ -160,8 +160,18 @@ export interface Incident {
   causeStatus: "CONFIRMED" | "UNCONFIRMED";
   confirmedCause?: string | null;
   openedAt: string;
+  startedAt?: string | null;
   resolvedAt?: string | null;
   closedAt?: string | null;
+}
+
+export interface IncidentActivity {
+  id: string;
+  kind: "NOTE" | "CHECK_RESULT" | "AI_DIAGNOSIS" | "STATE_CHANGE" | "ALARM_LINK" | "RECORD_CONFIRMED";
+  actor?: string | null;
+  occurredAt: string;
+  payload: Record<string, unknown>;
+  clientEventId?: string | null;
 }
 
 export interface MaintenanceRecord {

@@ -13,6 +13,9 @@ const MaintenancePage = lazy(() => import("./pages/MaintenancePage").then((page)
 const MonitoringPage = lazy(() => import("./pages/MonitoringPage").then((page) => ({ default: page.MonitoringPage })));
 const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((page) => ({ default: page.SimulatorPage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((page) => ({ default: page.UsersPage })));
+const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then((page) => ({ default: page.WorkspacePage })));
+const WorkspaceHomePage = lazy(() => import("./pages/WorkspacePage").then((page) => ({ default: page.WorkspaceHomePage })));
+const ReportPage = lazy(() => import("./pages/WorkspaceReportPage").then((page) => ({ default: page.WorkspaceReportPage })));
 
 export function useCurrentUser() {
   const [user, setUser] = useState<User | null>(null);
@@ -39,17 +42,21 @@ export function useCurrentUser() {
 }
 
 export default function App() {
+  const location = useLocation();
   const auth = useCurrentUser();
   if (auth.loading) return <main className="startup-state"><div className="spinner" /><span>正在確認登入狀態…</span></main>;
 
   return (
     <Suspense fallback={<main className="page"><LoadingState /></main>}>
     <Routes>
-      <Route path="/login" element={auth.user ? <Navigate to="/monitoring" replace /> : <LoginPage onLogin={auth.setUser} error={auth.error} />} />
-      <Route element={auth.user ? <Shell user={auth.user} onLogout={async () => { await api.auth.logout().catch(() => undefined); auth.setUser(null); }} /> : <Navigate to="/login" replace />}>
-        <Route index element={<Navigate to="/monitoring" replace />} />
+      <Route path="/login" element={auth.user ? <Navigate to={defaultRoute(auth.user)} replace /> : <LoginPage onLogin={auth.setUser} error={auth.error} />} />
+      <Route element={auth.user ? <Shell user={auth.user} onLogout={async () => { await api.auth.logout().catch(() => undefined); auth.setUser(null); }} /> : <Navigate to="/login" replace state={{ from: location }} />}>
+        <Route index element={<Navigate to={defaultRoute(auth.user)} replace />} />
+        <Route path="/workspace" element={<WorkspaceHomePage user={auth.user!} />} />
+        <Route path="/workspace/:incidentId" element={<WorkspacePage user={auth.user!} />} />
+        <Route path="/workspace/:incidentId/report" element={<ReportPage user={auth.user!} />} />
         <Route path="/monitoring" element={<MonitoringPage />} />
-        <Route path="/equipment/:code" element={<EquipmentPage />} />
+        <Route path="/equipment/:code" element={<EquipmentPage user={auth.user!} />} />
         <Route path="/assistant" element={<AssistantPage user={auth.user!} />} />
         <Route path="/maintenance" element={<MaintenancePage user={auth.user!} />} />
         <Route path="/knowledge" element={<KnowledgePage user={auth.user!} />} />
@@ -60,6 +67,11 @@ export default function App() {
     </Routes>
     </Suspense>
   );
+}
+
+function defaultRoute(user: User | null) {
+  if (!user) return "/login";
+  return user.role !== "VIEWER" && window.matchMedia("(max-width: 1023px)").matches ? "/workspace" : "/monitoring";
 }
 
 function ForbiddenPage() {

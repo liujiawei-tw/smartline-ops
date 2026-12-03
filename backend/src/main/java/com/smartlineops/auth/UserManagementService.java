@@ -105,6 +105,37 @@ public class UserManagementService {
         });
     }
 
+    public void delete(UUID id, UserDelete request, Authentication authentication) {
+        requireAdmin(authentication);
+        if (request == null || request.version() == null) throw ApiException.invalid("帳號版本與確認名稱為必填。");
+        transactionTemplate.execute(status -> {
+            lockManagement();
+            UUID actor = actorId(authentication);
+            ManagedUser current = get(id, true);
+            checkVersion(current, request.version());
+            if (actor.equals(id)) throw ApiException.conflict("不能永久刪除目前登入的管理員帳號。");
+            if (!current.username().equals(request.usernameConfirmation())) throw ApiException.invalid("確認帳號名稱不一致。");
+            if (current.enabled() && "ADMIN".equals(current.role())) {
+                Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users WHERE enabled=true AND role='ADMIN'", Integer.class);
+                if (count == null || count <= 1) throw ApiException.conflict("至少必須保留一個啟用中的管理員帳號。");
+            }
+            jdbcTemplate.update("INSERT INTO deleted_user_accounts(id,username,role,deleted_by) VALUES (?,?,?,?)", id, current.username(), current.role(), actor);
+            // 刪除登入身分前保存每筆歷史資料的原始關聯，資料本體及稽核不刪除。
+            for (String[] reference : List.of(new String[]{"maintenance_incidents", "assigned_user_id"},
+                    new String[]{"maintenance_records", "created_by"}, new String[]{"chat_sessions", "user_id"},
+                    new String[]{"maintenance_drafts", "user_id"}, new String[]{"diagnosis_feedback", "submitted_by"},
+                    new String[]{"knowledge_documents", "uploaded_by"}, new String[]{"maintenance_activity", "actor_user_id"})) {
+                jdbcTemplate.update("INSERT INTO deleted_user_references(deleted_user_id,table_name,column_name,row_id) SELECT ?,?,?,id FROM "
+                        + reference[0] + " WHERE " + reference[1] + "=?", id, reference[0], reference[1], id);
+            }
+            jdbcTemplate.update("UPDATE maintenance_activity SET actor_username_snapshot=? WHERE actor_user_id=?", current.username(), id);
+            audit(actor, id, "DELETE", current.role(), null, current.enabled(), false);
+            int changed = jdbcTemplate.update("DELETE FROM app_users WHERE id=? AND auth_version=?", id, current.version());
+            if (changed != 1) throw ApiException.conflict("帳號資料已更新，請重新載入。");
+            return null;
+        });
+    }
+
     private ManagedUser get(UUID id, boolean lock) {
         List<ManagedUser> users = jdbcTemplate.query("SELECT " + COLUMNS + " FROM app_users WHERE id=?" + (lock ? " FOR UPDATE" : ""), this::row, id);
         if (users.isEmpty()) throw ApiException.notFound("找不到指定使用者。");

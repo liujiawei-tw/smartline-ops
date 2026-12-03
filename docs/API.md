@@ -127,3 +127,13 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 - ENGINEER/ADMIN：`POST /api/incidents/{id}/restore-operation`，CSRF，設備由事件決定；人工確認後私有 MCP `restore_equipment_operation` 使用參數綁定、120 秒單次授權。設備仍有警報則拒絕，工業 RESTORE 用 expectedOccurrences={} 防止新警報競態；不自動結案。回 `{accepted,tool,data}`。
 - ADMIN：`DELETE /api/admin/users/{id}`，JSON `{version,usernameConfirmation}`，成功204。拒絕刪除自己、最後啟用管理員、版本或名稱不符。原 session/scope 即時失效。V8 保留歷史資料、刪除身分快照、原始引用與 DELETE 稽核，移除登入帳號及其密碼雜湊。
 - 查核：助手警報解除為 `preview_alarm_clear` → `confirm_alarm_clear` 真實 Streamable HTTP MCP；模擬控制頁既有 `/api/simulation/commands` 是直接受權 REST 工業控制。
+
+## 維修流程精修（2026-12-03）
+
+- `GET /api/incidents` 擴充 `statusGroup`、`q` 與排序查詢，回傳精確分頁；`GET /api/incidents/summary-counts` 以資料庫計算 `{active,pendingClose,closed}`。`GET /api/maintenance/resolve?incident=...` 或 `?record=...` 將使用者輸入的事件／紀錄編號解析為 UUID，兩者只能擇一。
+- 事件詳情包含更新時間、設備與指派人；活動時間軸可用 `order=desc` 載入最新頁，`GET /api/incidents/{id}/alarms` 回真實關聯警報；紀錄列表支援 `q`，詳情包含確認人與關聯警報。
+- 本人同事件的 workspace draft 依 canonical 草稿取得；`GET /api/maintenance/drafts/{id}`、`GET .../{id}/confirmation` 可恢復正式紀錄提交狀態。草稿 PATCH 支援 `acknowledgements`，人員必須明確選擇結果及原因狀態。`POST .../{id}/confirm` 增加可選 `confirmStart`，與聊天共用可恢復、冪等確認流程；事件不會自動結案。
+- `POST /api/maintenance/drafts/{id}/bind-incident` 接受 `{version,incidentId}`；只允許本人、待確認且未過期草稿，核對設備、事件未結案及 canonical 衝突後，回傳綁定草稿。
+- `GET /api/maintenance/drafts/{id}/alternates` 回本人可比較舊草稿；`POST .../{id}/reconcile` 接受 `{version,alternateDraftId,alternateVersion,payload,acknowledgements}`，以雙版本核對避免覆蓋；已有正式紀錄的舊草稿不得合併。
+- `POST /api/incidents/{id}/workspace-report` 只整理最新一次確認後的 NOTE／CHECK_RESULT，回 `{actionTaken,suggestedCause,activityCount,checkResultCount,noteCount}` 候選，不寫入正式紀錄；目前 `suggestedCause` 為 null，原因文字仍由工程師核對輸入。
+- `V9__canonical_maintenance_drafts.sql` 新增 canonical 與欄位明確確認旗標及索引，保留既有草稿 payload／歷史；部分已建立正式紀錄的草稿保留為恢復目標。

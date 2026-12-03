@@ -5,8 +5,6 @@ import java.util.UUID;
 
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
-import com.smartlineops.mcp.McpProtocolClient;
-import com.smartlineops.mcp.McpUserScopeRegistry;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -30,8 +28,7 @@ public class MaintenanceController {
 
     private final MaintenanceService maintenanceService;
     private final WorkspaceReportService workspaceReportService;
-    private final McpProtocolClient mcpProtocolClient;
-    private final McpUserScopeRegistry mcpUserScopeRegistry;
+    private final MaintenanceConfirmationService confirmationService;
 
     @PostMapping("/api/incidents")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
@@ -41,10 +38,21 @@ public class MaintenanceController {
     }
 
     @GetMapping("/api/incidents")
-    public ApiDtos.PageResponse<ApiDtos.IncidentResponse> incidents(
+    public ApiDtos.PageResponse<?> incidents(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
-            @RequestParam(required = false) String equipmentCode) {
+            @RequestParam(required = false) String equipmentCode, @RequestParam(required = false) String statusGroup,
+            @RequestParam(required = false) String q, @RequestParam(required = false) String sort) {
+        if (statusGroup != null || q != null || sort != null) return maintenanceService.searchIncidents(page, size, equipmentCode, statusGroup, q);
         return maintenanceService.listIncidents(page, size, equipmentCode);
+    }
+
+    @GetMapping("/api/incidents/summary-counts")
+    public ApiDtos.IncidentSummaryCounts incidentSummaryCounts() { return maintenanceService.incidentSummaryCounts(); }
+
+    @GetMapping("/api/maintenance/resolve")
+    public ApiDtos.MaintenanceResolveResponse resolveMaintenance(@RequestParam(required = false) String incident,
+                                                                  @RequestParam(required = false) String record) {
+        return maintenanceService.resolveMaintenance(incident, record);
     }
 
     @GetMapping("/api/incidents/{id}")
@@ -52,9 +60,13 @@ public class MaintenanceController {
 
     @GetMapping("/api/incidents/{id}/activities")
     public ApiDtos.PageResponse<ApiDtos.MaintenanceActivityResponse> activities(@PathVariable UUID id,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size) {
-        return maintenanceService.listActivities(id, page, size);
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
+            @RequestParam(defaultValue = "asc") String order) {
+        return maintenanceService.listActivities(id, page, size, order);
     }
+
+    @GetMapping("/api/incidents/{id}/alarms")
+    public java.util.List<ApiDtos.AlarmResponse> incidentAlarms(@PathVariable UUID id) { return maintenanceService.incidentAlarms(id); }
 
     @PostMapping("/api/incidents/{id}/activities")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
@@ -79,7 +91,7 @@ public class MaintenanceController {
 
     @PostMapping("/api/incidents/{id}/workspace-report")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
-    public Map<String, String> composeReport(@PathVariable UUID id) {
+    public WorkspaceReportService.ComposeResponse composeReport(@PathVariable UUID id) {
         return workspaceReportService.compose(id);
     }
 
@@ -95,12 +107,46 @@ public class MaintenanceController {
     public ApiDtos.PageResponse<ApiDtos.MaintenanceRecordResponse> records(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String equipmentCode, @RequestParam(required = false) UUID incidentId,
-            @RequestParam(required = false) String result, @RequestParam(required = false) String causeStatus) {
-        return maintenanceService.listRecords(page, size, equipmentCode, incidentId, result, causeStatus);
+            @RequestParam(required = false) String result, @RequestParam(required = false) String causeStatus,
+            @RequestParam(required = false) String q) {
+        return maintenanceService.listRecords(page, size, equipmentCode, incidentId, result, causeStatus, q);
     }
 
     @GetMapping("/api/maintenance/records/{id}")
     public ApiDtos.MaintenanceRecordResponse record(@PathVariable UUID id) { return maintenanceService.getRecord(id); }
+
+    @GetMapping("/api/maintenance/drafts/{id}")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.MaintenanceDraftResponse draft(@PathVariable UUID id, Authentication authentication) {
+        return maintenanceService.getDraft(id, authentication);
+    }
+
+    @GetMapping("/api/maintenance/drafts/{id}/confirmation")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.MaintenanceConfirmationResponse confirmation(@PathVariable UUID id, Authentication authentication) {
+        return maintenanceService.confirmationStatus(id, authentication);
+    }
+
+    @GetMapping("/api/maintenance/drafts/{id}/alternates")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public java.util.List<ApiDtos.MaintenanceDraftAlternateResponse> draftAlternates(@PathVariable UUID id, Authentication authentication) {
+        return maintenanceService.draftAlternates(id, authentication);
+    }
+
+    @PostMapping("/api/maintenance/drafts/{id}/reconcile")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.MaintenanceDraftResponse reconcileDraft(@PathVariable UUID id, @Valid @RequestBody ReconcileRequest request,
+            Authentication authentication) {
+        return maintenanceService.reconcileDraft(id, request.version(), request.alternateDraftId(), request.alternateVersion(),
+                request.payload(), request.acknowledgements(), authentication);
+    }
+
+    @PostMapping("/api/maintenance/drafts/{id}/bind-incident")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.MaintenanceDraftResponse bindDraftIncident(@PathVariable UUID id,
+            @Valid @RequestBody BindIncidentRequest request, Authentication authentication) {
+        return maintenanceService.bindDraftIncident(id, request.version(), request.incidentId(), authentication);
+    }
 
     @PostMapping("/api/maintenance/records")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
@@ -123,7 +169,7 @@ public class MaintenanceController {
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ApiDtos.MaintenanceDraftResponse patchDraft(@PathVariable UUID id, @Valid @RequestBody DraftPatch request,
                                                        Authentication authentication) {
-        return maintenanceService.patchDraft(id, request.version(), request.payload(), authentication);
+        return maintenanceService.patchDraft(id, request.version(), request.payload(), request.acknowledgements(), authentication);
     }
 
     @DeleteMapping("/api/maintenance/drafts/{id}")
@@ -137,17 +183,12 @@ public class MaintenanceController {
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ApiDtos.MaintenanceRecordResponse confirmDraft(@PathVariable UUID id,
             @Valid @RequestBody ConfirmDraftRequest request, Authentication authentication) {
-        String token = maintenanceService.prepareDraftConfirmation(id, request.version(), authentication);
-        if (token == null) return maintenanceService.confirmedDraftRecord(id, authentication);
-        String scope = mcpUserScopeRegistry.issue(authentication);
-        Map<String, Object> arguments = Map.of("draftId", id.toString(), "version", request.version(), "confirmationToken", token);
-        McpProtocolClient.ToolCallResult record = mcpProtocolClient.call(scope, "create_maintenance_record", arguments);
-        if (record.isError()) throw ApiException.unavailable("MCP 維修紀錄確認失敗，請重新確認草稿狀態。");
-        McpProtocolClient.ToolCallResult feedback = mcpProtocolClient.call(scope, "create_diagnosis_feedback", arguments);
-        if (feedback.isError()) throw ApiException.unavailable("維修紀錄已建立；回饋確認尚未完成，請重試同一草稿確認。");
-        return maintenanceService.confirmedDraftRecord(id, authentication);
+        return confirmationService.confirm(id, request.version(), Boolean.TRUE.equals(request.confirmStart()), authentication);
     }
 
-    public record DraftPatch(Integer version, Map<String, Object> payload) { }
-    public record ConfirmDraftRequest(Integer version) { }
+    public record DraftPatch(Integer version, Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }
+    public record ConfirmDraftRequest(Integer version, Boolean confirmStart) { }
+    public record BindIncidentRequest(Integer version, UUID incidentId) { }
+    public record ReconcileRequest(Integer version, UUID alternateDraftId, Integer alternateVersion,
+                                   Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }
 }

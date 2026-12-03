@@ -6,9 +6,15 @@ import type {
   EquipmentDetails,
   Incident,
   IncidentActivity,
+  IncidentAlarm,
+  IncidentSummary,
+  IncidentSummaryCounts,
+  IncidentStatusGroup,
   KnowledgeDocument,
   LinesResponse,
   MaintenanceDraft,
+  MaintenanceConfirmation,
+  MaintenanceDraftAlternate,
   MaintenanceRecord,
   ManagedUser,
   Page,
@@ -124,15 +130,15 @@ export const api = {
     messages: (id: string) => request<Page<ChatMessage>>(`/api/chat/sessions/${encodeURIComponent(id)}/messages?page=0&size=100`),
     send: (id: string, input: { text: string; equipmentCode?: string; alarmOccurrenceIds?: string[] }) =>
       request<ChatReply>(`/api/chat/sessions/${encodeURIComponent(id)}/messages`, { method: "POST", body: json(input) }),
-    updateDraft: (id: string, version: number, payload: MaintenanceDraft["payload"]) =>
+    updateDraft: (id: string, version: number, payload: MaintenanceDraft["payload"], acknowledgements?: { resultAcknowledged?: boolean; causeAcknowledged?: boolean }) =>
       request<MaintenanceDraft>(`/api/maintenance/drafts/${encodeURIComponent(id)}`, {
         method: "PATCH",
-        body: json({ version, payload }),
+        body: json({ version, payload, acknowledgements }),
       }),
-    confirmDraft: (id: string, version: number) =>
-      request<MaintenanceRecord>(`/api/maintenance/drafts/${encodeURIComponent(id)}/confirm`, {
+    confirmDraft: (id: string, version: number, confirmStart = false) =>
+      request<MaintenanceRecord & { confirmation?: MaintenanceConfirmation }>(`/api/maintenance/drafts/${encodeURIComponent(id)}/confirm`, {
         method: "POST",
-        body: json({ version }),
+        body: json({ version, confirmStart }),
       }),
   },
   transcribe: async (blob: Blob) => {
@@ -150,11 +156,11 @@ export const api = {
     return request<Page<Incident>>("/api/incidents?" + query);
   },
   incident: (id: string) => request<Incident>(`/api/incidents/${encodeURIComponent(id)}`),
-  incidentActivities: (id: string, page = 0) =>
-    request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=${page}&size=100`),
+  incidentActivities: (id: string, page = 0, size = 50, order: "asc" | "desc" = "asc") =>
+    request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=${page}&size=${size}&order=${order}`),
   createIncidentActivity: (id: string, input: { clientEventId: string; kind: "NOTE" | "CHECK_RESULT"; payload: Record<string, unknown> }) =>
     request<IncidentActivity>(`/api/incidents/${encodeURIComponent(id)}/activities`, { method: "POST", body: json(input) }),
-  composeWorkspaceReport: (id: string) => request<{ actionTaken: string }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST" }),
+  composeWorkspaceReport: (id: string) => request<{ actionTaken: string; suggestedCause?: string | null; activityCount?: number; checkResultCount?: number }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST" }),
   restoreOperation: (id: string) => request<{ accepted: boolean; tool: string; data: unknown }>(`/api/incidents/${encodeURIComponent(id)}/restore-operation`, { method: "POST" }),
   workspaceDraft: (incidentId: string) =>
     request<MaintenanceDraft | null>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`),
@@ -165,6 +171,29 @@ export const api = {
     if (equipmentCode) query.set("equipmentCode", equipmentCode);
     return request<Page<MaintenanceRecord>>(`/api/maintenance/records?${query}`);
   },
+  searchIncidents: (filters: { page: number; size: number; equipmentCode?: string; statusGroup: IncidentStatusGroup; q?: string; sort?: "updatedDesc" }) => {
+    const query = new URLSearchParams({ page: String(filters.page), size: String(filters.size), statusGroup: filters.statusGroup, sort: filters.sort || "updatedDesc" });
+    if (filters.equipmentCode) query.set("equipmentCode", filters.equipmentCode);
+    if (filters.q?.trim()) query.set("q", filters.q.trim());
+    return request<Page<IncidentSummary>>(`/api/incidents?${query}`);
+  },
+  incidentSummaryCounts: () => request<IncidentSummaryCounts>("/api/incidents/summary-counts"),
+  resolveMaintenance: (input: { incident?: string; record?: string }) => {
+    const query = new URLSearchParams();
+    if (input.incident) query.set("incident", input.incident);
+    if (input.record) query.set("record", input.record);
+    return request<{ incidentId: string; recordId?: string }>(`/api/maintenance/resolve?${query}`);
+  },
+  incidentAlarms: (id: string) => request<IncidentAlarm[]>(`/api/incidents/${encodeURIComponent(id)}/alarms`),
+  maintenanceRecordsByIncident: (id: string, page = 0, size = 20) =>
+    request<Page<MaintenanceRecord>>(`/api/maintenance/records?incidentId=${encodeURIComponent(id)}&page=${page}&size=${size}`),
+  draft: (id: string) => request<MaintenanceDraft>(`/api/maintenance/drafts/${encodeURIComponent(id)}`),
+  confirmation: (id: string) => request<MaintenanceConfirmation>(`/api/maintenance/drafts/${encodeURIComponent(id)}/confirmation`),
+  draftAlternates: (id: string) => request<MaintenanceDraftAlternate[]>(`/api/maintenance/drafts/${encodeURIComponent(id)}/alternates`),
+  bindDraftIncident: (id: string, version: number, incidentId: string) =>
+    request<MaintenanceDraft>(`/api/maintenance/drafts/${encodeURIComponent(id)}/bind-incident`, { method: "POST", body: json({ version, incidentId }) }),
+  reconcileDraft: (id: string, input: { version: number; alternateDraftId: string; alternateVersion: number; payload: MaintenanceDraft["payload"]; acknowledgements: { resultAcknowledged: boolean; causeAcknowledged: boolean } }) =>
+    request<MaintenanceDraft>(`/api/maintenance/drafts/${encodeURIComponent(id)}/reconcile`, { method: "POST", body: json(input) }),
   createIncident: (input: { equipmentCode: string; alarmOccurrenceIds: string[] }) =>
     request<Incident>("/api/incidents", { method: "POST", body: json(input) }),
   updateIncident: (id: string, input: { version: number; status?: Incident["status"]; causeStatus?: Incident["causeStatus"]; confirmedCause?: string }) =>

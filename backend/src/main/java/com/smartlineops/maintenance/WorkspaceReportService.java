@@ -1,8 +1,10 @@
 package com.smartlineops.maintenance;
 
 import java.util.ArrayList;
-import java.util.Map;
+import java.util.List;
 import java.util.UUID;
+import java.time.Instant;
+import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -19,7 +21,7 @@ public class WorkspaceReportService {
     private final ObjectProvider<ChatModel> modelProvider;
 
     /** 只整理伺服器上的同案件工作紀錄，不建立正式紀錄或自動確認根因。 */
-    public Map<String, String> compose(UUID id) {
+    public ComposeResponse compose(UUID id) {
         var incident = maintenanceService.getIncident(id);
         var activity = new ArrayList<Object>();
         int page = 0;
@@ -28,7 +30,15 @@ public class WorkspaceReportService {
             activity.addAll(batch.items());
             if (page >= batch.totalPages()) break;
         }
-        if (activity.isEmpty()) throw ApiException.invalid("尚無工作紀錄，請先記錄現場檢查內容。");
+        Instant lastConfirmation = maintenanceService.latestRecordConfirmation(id);
+        List<Object> reportActivities = activity.stream().filter(item -> {
+            if (!(item instanceof ApiDtos.MaintenanceActivityResponse value)) return false;
+            return (lastConfirmation == null || value.occurredAt().isAfter(lastConfirmation))
+                    && ("NOTE".equals(value.kind()) || "CHECK_RESULT".equals(value.kind()));
+        }).toList();
+        long checkResultCount = reportActivities.stream().filter(item -> "CHECK_RESULT".equals(((ApiDtos.MaintenanceActivityResponse) item).kind())).count();
+        long noteCount = reportActivities.size() - checkResultCount;
+        if (reportActivities.isEmpty()) throw ApiException.invalid("尚無本次維修的工作紀錄，請先記錄現場檢查內容。");
         ChatModel model = modelProvider.getIfAvailable();
         if (model == null) throw ApiException.unavailable("Gemini 報告整理服務尚未設定。");
         String report = model.call(new Prompt(java.util.List.of(
@@ -39,9 +49,11 @@ public class WorkspaceReportService {
                 依時間整理多次嘗試與最新結果，不虛構原因、動作、恢復或數值。
                 僅輸出正文，不要 JSON、Markdown code fence 或要求寫入資料。
                 """),
-            new UserMessage("事件：" + incident + "\n工作紀錄：" + activity)))).getResult().getOutput().getText();
+            new UserMessage("事件：" + incident + "\n工作紀錄：" + reportActivities)))).getResult().getOutput().getText();
         if (report == null || report.isBlank() || report.length() > 4000)
             throw ApiException.unavailable("報告整理結果無效，請重試或手動填寫。");
-        return Map.of("actionTaken", report.trim());
+        return new ComposeResponse(report.trim(), null, (long) reportActivities.size(), checkResultCount, noteCount);
     }
+
+    public record ComposeResponse(String actionTaken, String suggestedCause, long activityCount, long checkResultCount, long noteCount) { }
 }

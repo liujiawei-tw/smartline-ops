@@ -108,15 +108,37 @@ export interface DraftPayload {
   result?: "RESOLVED" | "PARTIAL" | "FAILED" | "UNKNOWN";
   notes?: string;
   downtimeMinutes?: number | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  feedback?: { helpful?: boolean; comment?: string } | null;
 }
 
 export interface MaintenanceDraft {
   id: string;
   version: number;
-  state: "PENDING" | "CONFIRMED" | "EXPIRED";
+  state: "PENDING" | "CONFIRMED" | "EXPIRED" | "CANCELLED";
+  origin?: "CHAT" | "WORKSPACE";
   payload: DraftPayload;
   missingFields: string[];
   expiresAt: string;
+  updatedAt?: string;
+  isCurrent?: boolean;
+  resultAcknowledged?: boolean;
+  causeAcknowledged?: boolean;
+  recordId?: string | null;
+  legacyConflictCount?: number;
+}
+
+export interface MaintenanceDraftAlternate {
+  id: string;
+  version: number;
+  state: MaintenanceDraft["state"];
+  origin: MaintenanceDraft["origin"];
+  payload: DraftPayload;
+  updatedAt: string;
+  resultAcknowledged: boolean;
+  causeAcknowledged: boolean;
+  recordId: string | null;
 }
 
 export interface ChatResult {
@@ -163,6 +185,37 @@ export interface Incident {
   startedAt?: string | null;
   resolvedAt?: string | null;
   closedAt?: string | null;
+  equipmentName?: string;
+  modelCode?: string;
+  assignedUserName?: string | null;
+  updatedAt?: string;
+}
+
+export type IncidentStatusGroup = "ALL" | "ACTIVE" | "PENDING_CLOSE" | "CLOSED";
+
+export interface IncidentSummary {
+  id: string;
+  incidentNo: string;
+  equipmentCode: string;
+  equipmentName: string;
+  modelCode: string;
+  status: Incident["status"];
+  openedAt: string;
+  startedAt?: string | null;
+  closedAt?: string | null;
+  updatedAt: string;
+  version: number;
+  alarmCount: number;
+  alarmPreview: Array<{ code: string; title: string; severity: "WARNING" | "FAULT" }>;
+  activityCount: number;
+  recordCount: number;
+  latestActivity?: { id: string; kind: IncidentActivity["kind"]; summary: string; occurredAt: string; actor?: string | null } | null;
+}
+
+export interface IncidentSummaryCounts {
+  active: number;
+  pendingClose: number;
+  closed: number;
 }
 
 export interface IncidentActivity {
@@ -172,6 +225,19 @@ export interface IncidentActivity {
   occurredAt: string;
   payload: Record<string, unknown>;
   clientEventId?: string | null;
+}
+
+export interface IncidentAlarm {
+  id: string;
+  occurrenceId: string;
+  equipmentCode: string;
+  modelCode: string;
+  code: string;
+  title: string;
+  severity: "WARNING" | "FAULT";
+  status: "ACTIVE" | "CLEARED";
+  raisedAt: string;
+  clearedAt?: string | null;
 }
 
 export interface MaintenanceRecord {
@@ -184,6 +250,24 @@ export interface MaintenanceRecord {
   causeStatus: "CONFIRMED" | "UNCONFIRMED";
   actionTaken: string;
   confirmedAt: string;
+  notes?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
+  downtimeMinutes?: number | null;
+  alarmOccurrenceIds?: string[];
+  confirmedBy?: string | null;
+}
+
+export interface MaintenanceConfirmation {
+  draftId: string;
+  phase: "NOT_SUBMITTED" | "INCOMPLETE" | "COMPLETE" | "REVIEW_REQUIRED";
+  record: MaintenanceRecord | null;
+  incidentId: string | null;
+  incidentStatus: Incident["status"] | null;
+  feedbackComplete: boolean;
+  statusComplete: boolean;
+  message: string;
+  retryable: boolean;
 }
 
 export interface KnowledgeDocument {

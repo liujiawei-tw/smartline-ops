@@ -18,9 +18,11 @@ import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
 import com.smartlineops.knowledge.KnowledgeService;
 import com.smartlineops.maintenance.MaintenanceService;
+import com.smartlineops.maintenance.MaintenanceConfirmationService;
 import com.smartlineops.mcp.McpProtocolClient;
 import com.smartlineops.mcp.McpUserScopeRegistry;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
@@ -33,8 +35,17 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 @Service
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @Autowired)
 public class ChatService {
+
+    /** 相容只測試查詢/解析分支的既有單元測試建構方式。 */
+    public ChatService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper,
+            ObjectProvider<ChatModel> chatModelProvider, McpProtocolClient mcpClient,
+            McpUserScopeRegistry mcpScopeRegistry, KnowledgeService knowledgeService,
+            MaintenanceService maintenanceService, AlarmClearService alarmClearService) {
+        this(jdbcTemplate, objectMapper, chatModelProvider, mcpClient, mcpScopeRegistry,
+                knowledgeService, maintenanceService, null, alarmClearService);
+    }
 
     private static final String RESPONSE_SCHEMA = """
             {
@@ -84,6 +95,7 @@ public class ChatService {
     private final McpUserScopeRegistry mcpScopeRegistry;
     private final KnowledgeService knowledgeService;
     private final MaintenanceService maintenanceService;
+    private final MaintenanceConfirmationService maintenanceConfirmationService;
     private final AlarmClearService alarmClearService;
 
     @org.springframework.transaction.annotation.Transactional
@@ -447,15 +459,7 @@ public class ChatService {
                                         ApiDtos.MaintenanceDraftResponse.class, traces);
                             }
                             if ("CONFIRM_RECORD".equals(operation) && draft.missingFields().isEmpty()) {
-                                String token = maintenanceService.prepareDraftConfirmation(draft.id(), draft.version(), authentication);
-                                if (token != null) {
-                                    Map<String,Object> args = Map.of("draftId",draft.id().toString(),"version",draft.version(),"confirmationToken",token);
-                                    var write = callMcp(scope,"create_maintenance_record",args,traces);
-                                    if (write.isError()) throw ApiException.unavailable("維修紀錄確認失敗，請重新調出草稿確認。");
-                                    var feedback = callMcp(scope,"create_diagnosis_feedback",args,traces);
-                                    if (feedback.isError()) throw ApiException.unavailable("紀錄已建立，請重試同一草稿確認以完成回饋。");
-                                }
-                                var record = maintenanceService.confirmedDraftRecord(draft.id(),authentication);
+                                var record = maintenanceConfirmationService.confirm(draft.id(), draft.version(), true, authentication);
                                 contextIncidentId = record.incidentId();
                                 String requestedStatus = text(command.get("status"));
                                 boolean closeAllowed = !"CLOSED".equals(requestedStatus)
@@ -468,7 +472,7 @@ public class ChatService {
                                 }
                                 result.put("text","已建立正式維修紀錄 " + record.recordNo() + "，設備 " + record.equipmentCode() + "。實際處理：" + record.actionTaken() + (requestedStatus == null ? "。事件狀態可繼續以自然語言更新。" : "。事件狀態：" + statusLabel(maintenanceService.listIncidents(0,100,record.equipmentCode()).items().stream().filter(i -> i.id().equals(record.incidentId())).findFirst().orElseThrow().status())));
                                 if (!closeAllowed) result.put("text", result.get("text") + "。紀錄已建立，請補充設備是否恢復正常，再辦理結案。");
-                                draft = null;
+                                draft = maintenanceService.getDraft(draft.id(), authentication);
                             } else {
                                 String clarification = text(command.get("clarification"));
                                 result.put("text", "維修內容已整理成草稿，請核對下方資料。" +

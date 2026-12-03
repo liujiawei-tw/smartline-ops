@@ -1,111 +1,180 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router";
-import { api } from "../api";
-import { EmptyState, ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { api, ApiError } from "../api";
+import { EmptyState, ErrorNotice, LoadingState } from "../components/LoadingState";
+import { Icon } from "../components/Icon";
 import { timeLabel } from "../lib/presentation";
-import type { Alarm, Incident, LinesResponse, MaintenanceRecord, User } from "../types";
+import type { Incident, IncidentStatusGroup, IncidentSummary, IncidentSummaryCounts, Page, User } from "../types";
+import "./maintenance-records/maintenance-records.css";
 
-export function MaintenancePage({ user }: { user: User }) {
-  const [search] = useSearchParams();
-  const [recordQuery, setRecordQuery] = useState(search.get("record") || "");
-  const canWrite = user.role === "ENGINEER" || user.role === "ADMIN";
-  const [lines, setLines] = useState<LinesResponse | null>(null);
-  const [alarms, setAlarms] = useState<Alarm[]>([]);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [records, setRecords] = useState<MaintenanceRecord[]>([]);
-  const [equipmentCode, setEquipmentCode] = useState("");
-  const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
-  const [selectedIncidentId, setSelectedIncidentId] = useState(search.get("incident") || "");
-  const [causeStatus, setCauseStatus] = useState<"CONFIRMED" | "UNCONFIRMED">("UNCONFIRMED");
-  const [confirmedCause, setConfirmedCause] = useState("");
-  const [actionTaken, setActionTaken] = useState("");
-  const [result, setResult] = useState<MaintenanceRecord["result"]>("UNKNOWN");
-  const [notes, setNotes] = useState("");
-  const [busy, setBusy] = useState(false);
+type StatusGroup = IncidentStatusGroup;
+
+const PAGE_SIZE = 20;
+const STATUS_OPTIONS: Array<{ value: StatusGroup; label: string }> = [
+  { value: "ALL", label: "全部" }, { value: "ACTIVE", label: "進行中" },
+  { value: "PENDING_CLOSE", label: "待結案" }, { value: "CLOSED", label: "已結案" },
+];
+
+export function MaintenancePage({ user: _user }: { user: User }) {
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const [query, setQuery] = useState(searchParams.get("q") || "");
+  const [debouncedQuery, setDebouncedQuery] = useState(searchParams.get("q") || "");
+  const [status, setStatus] = useState<StatusGroup>(() => validStatus(searchParams.get("status")));
+  const [equipmentCode, setEquipmentCode] = useState(searchParams.get("equipmentCode") || "");
+  const [page, setPage] = useState(() => validPage(searchParams.get("page")));
+  const [items, setItems] = useState<IncidentSummary[]>([]);
+  const [counts, setCounts] = useState<IncidentSummaryCounts>({ active: 0, pendingClose: 0, closed: 0 });
+  const [equipment, setEquipment] = useState<Array<{ code: string; name: string }>>([]);
+  const [totalElements, setTotalElements] = useState(0);
+  const [totalPages, setTotalPages] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const load = useCallback(async () => {
-    const outcomes = await Promise.allSettled([api.lines(), api.alarms(), api.incidents(), api.records()]);
-    if (outcomes[0].status === "fulfilled") { setLines(outcomes[0].value); if (!equipmentCode) setEquipmentCode(outcomes[0].value.lines[0]?.equipment[0]?.code || ""); }
-    if (outcomes[1].status === "fulfilled") setAlarms(outcomes[1].value.items);
-    if (outcomes[2].status === "fulfilled") setIncidents(outcomes[2].value.items);
-    if (outcomes[3].status === "fulfilled") setRecords(outcomes[3].value.items);
-    const failed = outcomes.find((outcome) => outcome.status === "rejected");
-    if (failed?.status === "rejected") setError(failed.reason instanceof Error ? failed.reason.message : "無法載入維修資料。");
-    else setError("");
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { void load(); }, [load]);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const resolvingRef = useRef(false);
+  const loadSequence = useRef(0);
+  const [resolveAttempt, setResolveAttempt] = useState(0);
+  const maxPage = Math.max(0, totalPages - 1);
+  const returnToList = useMemo(() => {
+    const params = new URLSearchParams({ page: String(page), status, sort: "updatedDesc" });
+    if (equipmentCode) params.set("equipmentCode", equipmentCode);
+    if (debouncedQuery) params.set("q", debouncedQuery);
+    return `/maintenance?${params.toString()}`;
+  }, [page, status, equipmentCode, debouncedQuery]);
 
   useEffect(() => {
-    if (loading) return;
-    const requested = search.get("incident");
-    if (requested && incidents.some((incident) => incident.id === requested)) {
-      setSelectedIncidentId(requested);
-      document.getElementById("incident-" + requested)?.scrollIntoView({ block: "center" });
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(query.trim().slice(0, 120));
+      if (query !== debouncedQuery) setPage(0);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [query, debouncedQuery]);
+
+  const load = useCallback(async (background = false) => {
+    const sequence = ++loadSequence.current;
+    if (background) setRefreshing(true); else setLoading(true);
+    try {
+      const [pageResult, countResult] = await Promise.all([
+        api.searchIncidents({ page, size: PAGE_SIZE, equipmentCode: equipmentCode || undefined, statusGroup: status, q: debouncedQuery || undefined, sort: "updatedDesc" }),
+        api.incidentSummaryCounts(),
+      ]);
+      const result = pageResult as Page<IncidentSummary>;
+      if (sequence !== loadSequence.current) return;
+      setItems(result.items);
+      setTotalElements(result.totalElements);
+      setTotalPages(result.totalPages);
+      setCounts(countResult);
+      setUpdatedAt(new Date().toISOString());
+      setError("");
+      if (result.totalPages > 0 && page >= result.totalPages) setPage(result.totalPages - 1);
+    } catch (cause) {
+      if (sequence === loadSequence.current) setError(cause instanceof Error ? cause.message : "無法載入維修事件。");
+    } finally {
+      if (sequence === loadSequence.current) { setLoading(false); setRefreshing(false); }
     }
-  }, [loading, search, incidents]);
+  }, [page, equipmentCode, status, debouncedQuery]);
 
-  const visibleRecords = records.filter((record) => (record.recordNo + " " + record.equipmentCode + " " + record.actionTaken + " " + (record.confirmedCause || "")).toLowerCase().includes(recordQuery.trim().toLowerCase()));
-  const activeAlarms = alarms.filter((alarm) => alarm.equipmentCode === equipmentCode);
-  const selectedIncident = incidents.find((item) => item.id === selectedIncidentId);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    let active = true;
+    api.lines().then((lines) => {
+      if (active) setEquipment(lines.lines.flatMap((line) => line.equipment.map((item) => ({ code: item.code, name: item.name }))));
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(true); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [load]);
 
-  const createIncident = async () => {
-    if (!canWrite || !equipmentCode || selectedAlarmIds.length === 0) return;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const created = await api.createIncident({ equipmentCode, alarmOccurrenceIds: selectedAlarmIds });
-      setSelectedIncidentId(created.id);
-      setNotice(`已建立維修事件 ${created.incidentNo}。`);
-      await load();
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
+  useEffect(() => {
+    const incident = searchParams.get("incident");
+    const record = searchParams.get("record");
+    if ((!incident && !record) || resolvingRef.current) return;
+    let active = true;
+    resolvingRef.current = true;
+    setResolving(true);
+    api.resolveMaintenance(record ? { record } : { incident: incident || undefined })
+      .then((target) => {
+        if (!active) return;
+        const queryString = target.recordId ? `?tab=reports&record=${encodeURIComponent(target.recordId)}` : "";
+        navigate(`/maintenance/${encodeURIComponent(target.incidentId)}${queryString}`, { replace: true, state: { from: "/maintenance" } });
+      })
+      .catch((cause) => { if (active) setError(cause instanceof ApiError && cause.status === 404 ? "找不到指定的事件或正式紀錄。" : errorText(cause)); })
+      .finally(() => { resolvingRef.current = false; if (active) setResolving(false); });
+    return () => { active = false; resolvingRef.current = false; };
+  }, [searchParams, navigate, resolveAttempt]);
 
-  const submitRecord = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!canWrite || !selectedIncident) return;
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const record = await api.createRecord({
-        equipmentCode: selectedIncident.equipmentCode,
-        incidentId: selectedIncident.id,
-        alarmOccurrenceIds: selectedIncident.alarmOccurrenceIds,
-        causeStatus,
-        confirmedCause: causeStatus === "CONFIRMED" ? confirmedCause.trim() : undefined,
-        actionTaken: actionTaken.trim(),
-        result,
-        notes: notes.trim() || undefined,
-      });
-      setNotice(`已建立維修紀錄 ${record.recordNo}。`);
-      setActionTaken(""); setConfirmedCause(""); setNotes(""); setCauseStatus("UNCONFIRMED"); setResult("UNKNOWN");
-      await load();
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
+  const activeFilterLabel = useMemo(() => STATUS_OPTIONS.find((option) => option.value === status)?.label || "全部", [status]);
+  const chooseStatus = (value: StatusGroup) => { setStatus(value); setPage(0); };
 
-  const transition = async (incident: Incident, status: Incident["status"]) => {
-    setBusy(true); setError(""); setNotice("");
-    try { await api.updateIncident(incident.id, { version: incident.version, status }); setNotice(`${incident.incidentNo} 已更新為「${statusLabel(status)}」。`); await load(); }
-    catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
+  if (loading && items.length === 0) return <main className="page maintenance-records-page"><LoadingState label="正在載入維修事件…" /></main>;
+  return <main className="page maintenance-records-page">
+    <header className="records-heading">
+      <div><h1>維修紀錄</h1><p>查閱事件歷程與已確認的維修報告</p></div>
+      <button type="button" className="button button-secondary records-refresh" onClick={() => void load(true)} disabled={refreshing} aria-label="更新維修事件">
+        <Icon name="refresh" size={17} className={refreshing ? "records-refresh-icon is-refreshing" : "records-refresh-icon"} />{refreshing ? "更新中…" : "更新"}
+      </button>
+    </header>
 
-  if (loading) return <main className="page"><LoadingState label="正在載入維修事件與紀錄…" /></main>;
-  return <main className="page">
-    <PageHeading eyebrow="維修流程" title="維修紀錄" detail="新增紀錄：先選設備與警報建立事件，或從下方選既有事件，再填寫實際處理並確認。" action={<button className="button button-secondary" onClick={() => void load()}>更新資料</button>} />
-    {error && <ErrorNotice message={error} onRetry={() => void load()} />}{notice && <div className="success-notice" role="status">{notice}</div>}
-    <p className="workflow-hint">維修事件彙整一次故障的警報；維修紀錄保存每次處理嘗試。同一事件可有多筆紀錄。</p><div className="maintenance-grid"><section className="section-block card-section"><div className="section-heading"><div><h2>建立維修事件</h2><p>從同一設備選取一組或多組作用中警報</p></div></div>{!canWrite && <p className="role-notice">目前帳號可查看紀錄；建立與更新需工程師權限。</p>}<div className="form-stack"><label className="field-label">設備<select value={equipmentCode} disabled={!canWrite} onChange={(event) => { setEquipmentCode(event.target.value); setSelectedAlarmIds([]); }}><option value="">請選擇設備</option>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select></label><div className="alarm-pick-list"><span className="field-label">作用中警報</span>{activeAlarms.length === 0 ? <p className="field-help">此設備目前沒有作用中警報。</p> : activeAlarms.map((alarm) => <label className="check-row" key={alarm.occurrenceId}><input type="checkbox" disabled={!canWrite} checked={selectedAlarmIds.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarmIds((items) => event.target.checked ? [...items, alarm.occurrenceId] : items.filter((id) => id !== alarm.occurrenceId))} /><span><strong>故障代碼 {alarm.code} · {alarm.title}</strong><small>設備型號 {alarm.modelCode} · {timeLabel(alarm.raisedAt)}</small></span></label>)}</div><button className="button button-primary" disabled={!canWrite || busy || !equipmentCode || selectedAlarmIds.length === 0} onClick={() => void createIncident()}>{busy ? "處理中…" : "建立維修事件"}</button></div></section>
-      <section id="record-form" className="section-block card-section"><div className="section-heading"><div><h2>新增維修紀錄</h2><p>需先選取或建立維修事件</p></div></div>{!selectedIncident ? <EmptyState title="尚未選擇維修事件" detail="建立新事件，或從下方事件清單選擇。" /> : <form className="form-stack" onSubmit={(event) => void submitRecord(event)}><div className="selected-incident"><span className="status-indicator" />{selectedIncident.incidentNo} · {selectedIncident.equipmentCode}</div><label className="field-label">原因狀態<select value={causeStatus} disabled={!canWrite} onChange={(event) => setCauseStatus(event.target.value as "CONFIRMED" | "UNCONFIRMED")}><option value="UNCONFIRMED">尚未確認</option><option value="CONFIRMED">工程師已確認</option></select></label>{causeStatus === "CONFIRMED" && <label className="field-label">確認原因<input required value={confirmedCause} onChange={(event) => setConfirmedCause(event.target.value)} placeholder="描述已確認的原因" /></label>}<label className="field-label">維修處理<textarea required minLength={2} value={actionTaken} onChange={(event) => setActionTaken(event.target.value)} rows={3} placeholder="描述實際完成的檢查或處理" /></label><label className="field-label">處理結果<select value={result} onChange={(event) => setResult(event.target.value as MaintenanceRecord["result"])}><option value="UNKNOWN">待確認</option><option value="RESOLVED">已排除</option><option value="PARTIAL">部分完成</option><option value="FAILED">未排除</option></select></label><label className="field-label">備註<textarea value={notes} onChange={(event) => setNotes(event.target.value)} rows={2} /></label><button className="button button-primary" disabled={!canWrite || busy || !actionTaken.trim()}>{busy ? "正在儲存…" : "確認並建立正式紀錄"}</button></form>}</section></div>
-    <section className="section-block card-section"><div className="section-heading"><div><h2>維修事件</h2><p>事件狀態不會因警報解除而自動結案</p></div><span className="counter-chip">{incidents.length}</span></div>{incidents.length === 0 ? <EmptyState title="尚無維修事件" /> : <div className="table-wrap"><table><thead><tr><th>維修事件編號（點選填寫紀錄）</th><th>設備</th><th>狀態</th><th>關聯警報</th><th>建立時間</th><th>更新</th></tr></thead><tbody>{incidents.map((incident) => <tr id={"incident-" + incident.id} key={incident.id} className={selectedIncidentId === incident.id ? "selected-row" : ""}><td><button className="table-link" onClick={() => { setSelectedIncidentId(incident.id); document.getElementById("record-form")?.scrollIntoView({ behavior: "smooth", block: "start" }); }}>{incident.incidentNo}</button></td><td>{incident.equipmentCode}</td><td><span className={`status-tag status-${incident.status.toLowerCase()}`}>{statusLabel(incident.status)}</span></td><td>{incident.alarmOccurrenceIds.length} 組</td><td>{timeLabel(incident.openedAt)}</td><td><select aria-label={`${incident.incidentNo} 更新狀態`} disabled={!canWrite || busy || incident.status === "CLOSED"} value={incident.status} onChange={(event) => void transition(incident, event.target.value as Incident["status"])}>{validNext(incident.status).map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select></td></tr>)}</tbody></table></div>}</section>
-    <section className="section-block card-section"><div className="section-heading"><div><h2>已確認維修紀錄</h2><p>可供後續診斷查詢的處理經驗</p></div><span className="counter-chip">{visibleRecords.length} / {records.length}</span></div><label className="field-label record-search">搜尋維修紀錄<input type="search" value={recordQuery} onChange={(event) => setRecordQuery(event.target.value)} placeholder="輸入紀錄編號、設備代碼或處理內容" /></label>{visibleRecords.length === 0 ? <EmptyState title={recordQuery ? "找不到符合的維修紀錄" : "尚無維修紀錄"} detail={recordQuery ? "請確認編號，或清除搜尋條件查看全部紀錄。" : "先選擇維修事件，再填寫並確認處理結果。"} /> : <div className="table-wrap"><table><thead><tr><th>紀錄編號</th><th>設備</th><th>原因狀態</th><th>實際處理</th><th>處理結果</th><th>確認時間</th></tr></thead><tbody>{visibleRecords.map((record) => <tr key={record.id}><td>{record.recordNo}</td><td>設備 {record.equipmentCode}</td><td>{record.causeStatus === "CONFIRMED" ? record.confirmedCause : "尚未確認"}</td><td>{record.actionTaken}</td><td>{resultLabel(record.result)}</td><td>{timeLabel(record.confirmedAt)}</td></tr>)}</tbody></table></div>}</section>
+    <section className="records-counts" aria-label="事件狀態統計">
+      <button type="button" className={`records-count${status === "ACTIVE" ? " is-active" : ""}`} aria-pressed={status === "ACTIVE"} onClick={() => chooseStatus("ACTIVE")}><span>進行中</span><strong>{counts.active}</strong></button>
+      <button type="button" className={`records-count${status === "PENDING_CLOSE" ? " is-active" : ""}`} aria-pressed={status === "PENDING_CLOSE"} onClick={() => chooseStatus("PENDING_CLOSE")}><span>待結案</span><strong>{counts.pendingClose}</strong></button>
+      <button type="button" className={`records-count${status === "CLOSED" ? " is-active" : ""}`} aria-pressed={status === "CLOSED"} onClick={() => chooseStatus("CLOSED")}><span>已結案</span><strong>{counts.closed}</strong></button>
+    </section>
+
+    <section className="records-filters" aria-label="搜尋與篩選">
+      <label className="records-search"><span className="records-search-icon" aria-hidden="true" /><span className="visually-hidden">搜尋事件、設備、紀錄編號或處理內容</span>
+        <input type="search" maxLength={120} value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜尋設備、INC、MR、處理內容" />
+        {query && <button type="button" className="records-clear-search" onClick={() => setQuery("")} aria-label="清除搜尋">清除</button>}
+      </label>
+      <div className="records-filter-row">
+        <div className="records-tabs" role="group" aria-label="事件狀態">
+          {STATUS_OPTIONS.map((option) => <button type="button" key={option.value} aria-pressed={status === option.value} className={status === option.value ? "is-selected" : ""} onClick={() => chooseStatus(option.value)}>{option.label}</button>)}
+        </div>
+        <label className="records-equipment-filter"><span>設備</span><select value={equipmentCode} onChange={(event) => { setEquipmentCode(event.target.value); setPage(0); }}><option value="">全部設備</option>{equipment.map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select></label>
+        <span className="records-sort-label">最近更新優先</span>
+      </div>
+    </section>
+
+    {error && <ErrorNotice message={error} onRetry={() => searchParams.has("incident") || searchParams.has("record") ? setResolveAttempt((value) => value + 1) : void load()} />}
+    {resolving && <div className="records-resolving" role="status"><LoadingState label="正在開啟指定維修紀錄…" /></div>}
+    {!error && !resolving && items.length === 0 && <div className="records-no-results"><EmptyState title={debouncedQuery || equipmentCode || status !== "ALL" ? "找不到符合的維修事件" : "目前尚無維修事件"} detail={debouncedQuery || equipmentCode || status !== "ALL" ? "調整搜尋條件，或清除篩選查看全部事件。" : "工作台建立的維修事件會顯示在這裡。"} />{(debouncedQuery || equipmentCode || status !== "ALL") && <button type="button" className="button button-secondary records-clear-all" onClick={() => { setQuery(""); setDebouncedQuery(""); setEquipmentCode(""); setStatus("ALL"); setPage(0); }}>清除篩選</button>}</div>}
+
+    {items.length > 0 && <>
+      <div className="records-list-meta"><span>{activeFilterLabel} · 共 {totalElements.toLocaleString("zh-TW")} 筆</span>{updatedAt && <span>{refreshing ? "正在更新" : `更新於 ${timeLabel(updatedAt)}`}</span>}</div>
+      <section className="records-list" aria-label="維修事件清單" aria-busy={refreshing}>
+        {items.map((incident) => <Link className="record-incident-card" key={incident.id} to={`/maintenance/${encodeURIComponent(incident.id)}`} state={{ from: returnToList }}>
+          <div className="record-card-top"><span className="record-incident-number">{incident.incidentNo}</span><span className={`record-status status-${incident.status.toLowerCase()}`}><span aria-hidden="true" className="record-status-dot" />{incidentStatusLabel(incident.status)}</span></div>
+          <h2>{incident.equipmentName || incident.equipmentCode}</h2>
+          <p className="record-equipment-line">{incident.equipmentCode} <span aria-hidden="true">·</span> {incident.modelCode || "型號未提供"}</p>
+          <div className="record-alarm-preview" aria-label={incident.alarmCount ? `關聯警報 ${incident.alarmCount} 組` : "未關聯警報"}>
+            {incident.alarmPreview.slice(0, 2).map((alarm) => <span className={`record-alarm-chip severity-${alarm.severity.toLowerCase()}`} key={`${alarm.code}:${alarm.title}`}>{alarm.code}</span>)}
+            {incident.alarmCount > incident.alarmPreview.length && <span className="record-alarm-more">另有 {incident.alarmCount - incident.alarmPreview.length} 組</span>}
+            {incident.alarmCount === 0 && <span className="record-alarm-none">未關聯警報</span>}
+          </div>
+          <p className="record-latest-activity">{incident.latestActivity ? <><span>{activityKindLabel(incident.latestActivity.kind)}</span>：{incident.latestActivity.summary}</> : "尚無工作紀錄"}</p>
+          <div className="record-card-footer"><span>{incident.activityCount} 筆歷程 <i aria-hidden="true">·</i> {incident.recordCount} 份正式報告</span><time dateTime={incident.updatedAt}>{timeLabel(incident.updatedAt)}</time></div>
+        </Link>)}
+      </section>
+      {totalPages > 1 && <nav className="records-pagination" aria-label="維修事件分頁">
+        <button type="button" className="button button-secondary" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0}>上一頁</button>
+        <span>第 {page + 1} / {totalPages} 頁</span>
+        <button type="button" className="button button-secondary" onClick={() => setPage((value) => Math.min(maxPage, value + 1))} disabled={page >= maxPage}>下一頁</button>
+      </nav>}
+    </>}
   </main>;
 }
 
-function statusLabel(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "已排除", CLOSED: "已結案" })[status]; }
-function resultLabel(result: MaintenanceRecord["result"]) { return ({ RESOLVED: "已排除", PARTIAL: "部分完成", FAILED: "未排除", UNKNOWN: "待確認" })[result]; }
-function validNext(status: Incident["status"]): Incident["status"][] { return status === "OPEN" ? ["OPEN", "DIAGNOSING"] : status === "DIAGNOSING" ? ["DIAGNOSING", "IN_REPAIR"] : status === "IN_REPAIR" ? ["IN_REPAIR", "RESOLVED"] : status === "RESOLVED" ? ["RESOLVED", "IN_REPAIR", "CLOSED"] : ["CLOSED"]; }
-function errorText(cause: unknown) { return cause instanceof Error ? cause.message : "無法完成操作，請稍後再試。"; }
+function validStatus(value: string | null): StatusGroup { return value && STATUS_OPTIONS.some((item) => item.value === value) ? value as StatusGroup : "ALL"; }
+function validPage(value: string | null): number { const page = Number(value); return Number.isSafeInteger(page) && page >= 0 ? page : 0; }
+
+export function incidentStatusLabel(status: Incident["status"]): string {
+  return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "待結案", CLOSED: "已結案" })[status];
+}
+export function activityKindLabel(kind: string): string {
+  return ({ NOTE: "工作紀錄", CHECK_RESULT: "排查結果", AI_DIAGNOSIS: "AI 建議", STATE_CHANGE: "狀態更新", ALARM_LINK: "關聯警報", RECORD_CONFIRMED: "正式報告" })[kind as "NOTE"] || "事件更新";
+}
+function errorText(cause: unknown) { return cause instanceof Error ? cause.message : "無法載入指定的維修資料，請重試。"; }

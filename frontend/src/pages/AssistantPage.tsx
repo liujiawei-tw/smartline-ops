@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, ApiError } from "../api";
 import { Icon } from "../components/Icon";
+import { ChatMaintenanceDraftCard } from "../components/maintenance/ChatMaintenanceDraftCard";
 import { ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
 import { timeLabel } from "../lib/presentation";
 import type { ChatMessage, ChatSession, ChatResult, EquipmentDetails, Incident, LinesResponse, MaintenanceDraft, SourceRef, User } from "../types";
@@ -26,6 +27,8 @@ export function AssistantPage({ user }: { user: User }) {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [incidentError, setIncidentError] = useState("");
   const [draftBusy, setDraftBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<import("../types").MaintenanceConfirmation | null>(null);
+  const [draftAlternates, setDraftAlternates] = useState<import("../types").MaintenanceDraftAlternate[]>([]);
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,6 +37,7 @@ export function AssistantPage({ user }: { user: User }) {
   const [transcribing, setTranscribing] = useState(false);
   const [notice, setNotice] = useState("");
   const recorder = useRef<MediaRecorder | null>(null);
+  const activeSession = useRef("");
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<number | undefined>(undefined);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -46,6 +50,13 @@ export function AssistantPage({ user }: { user: User }) {
     setSessions(visible);
     return visible;
   };
+
+  useEffect(() => {
+    if (!draft || !draft.legacyConflictCount) { setDraftAlternates([]); return; }
+    let alive = true;
+    void api.draftAlternates(draft.id).then((items) => { if (alive) setDraftAlternates(items); }).catch(() => { if (alive) setDraftAlternates([]); });
+    return () => { alive = false; };
+  }, [draft?.id, draft?.legacyConflictCount]);
 
   useEffect(() => {
     let alive = true;
@@ -88,12 +99,17 @@ export function AssistantPage({ user }: { user: User }) {
   }, [contextEquipment, requestedAlarms]);
 
   useEffect(() => {
+    activeSession.current = sessionId;
     if (!sessionId) { setMessages([]); return; }
     let alive = true;
     setLoadingMessages(true);
     void api.chat.messages(sessionId).then((page) => {
       if (alive) setMessages(page.items);
-      return api.chat.draft(sessionId).then(value => { if (alive) setDraft(value); });
+      return api.chat.draft(sessionId).then(async value => {
+        if (!alive) return;
+        setDraft(value);
+        setConfirmation(value?.recordId ? await api.confirmation(value.id).catch(() => null) : null);
+      });
     }).catch((cause) => { if (alive) setError(messageFor(cause)); })
       .finally(() => { if (alive) setLoadingMessages(false); });
     return () => { alive = false; };
@@ -109,7 +125,9 @@ export function AssistantPage({ user }: { user: User }) {
       const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined, incidentId: requestedIncident });
       setSessions((items) => [created, ...items]);
       setSessionId(created.id);
+      activeSession.current = created.id;
       setDraft(null);
+      setConfirmation(null);
     } catch (cause) { setError(messageFor(cause)); }
   };
 
@@ -117,12 +135,12 @@ export function AssistantPage({ user }: { user: User }) {
     event.preventDefault();
     const text = input.trim();
     if (!text || busy) return;
-    setBusy(true); setError(""); setNotice(""); setInput(""); setDraft(null);
+    setBusy(true); setError(""); setNotice(""); setInput("");
     let activeId = sessionId;
     try {
       if (!activeId) {
         const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined, incidentId: requestedIncident });
-        activeId = created.id; setSessionId(created.id); setSessions((items) => [created, ...items]);
+        activeId = created.id; activeSession.current = created.id; setSessionId(created.id); setSessions((items) => [created, ...items]);
       }
       const optimistic: ChatMessage = { id: crypto.randomUUID(), role: "USER", content: text, createdAt: new Date().toISOString() };
       setMessages((items) => [...items, optimistic]);
@@ -140,7 +158,11 @@ export function AssistantPage({ user }: { user: User }) {
         toolTrace: reply.toolTrace,
         createdAt: new Date().toISOString(),
       }]);
-      setDraft(reply.draft ? { ...reply.draft, payload: { ...reply.draft.payload, causeStatus: reply.draft.payload.causeStatus ?? "UNCONFIRMED", result: reply.draft.payload.result ?? "UNKNOWN" } } : null);
+      if (activeSession.current === activeId && reply.draft) {
+        const nextDraft = { ...reply.draft, payload: { ...reply.draft.payload, causeStatus: reply.draft.payload.causeStatus ?? "UNCONFIRMED", result: reply.draft.payload.result ?? "UNKNOWN" } };
+        setDraft(nextDraft);
+        setConfirmation(nextDraft.recordId ? await api.confirmation(nextDraft.id).catch(() => null) : null);
+      }
       void refreshSessions().catch(() => undefined);
     } catch (cause) {
       setInput(text);
@@ -201,8 +223,72 @@ export function AssistantPage({ user }: { user: User }) {
       const saved = await api.chat.updateDraft(draft.id, draft.version, draft.payload);
       setDraft(saved);
       if (saved.missingFields.length) { setError("請先補齊草稿中的待補欄位，再確認建立。"); return; }
-      const record = await api.chat.confirmDraft(saved.id, saved.version);
+      const record = await api.chat.confirmDraft(saved.id, saved.version, true);
       setDraft(null); setNotice(`已建立維修紀錄 ${record.recordNo}。`);
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setDraftBusy(false); }
+  };
+
+  const acknowledgeDraftField = async (field: "result" | "causeStatus", value: string) => {
+    if (!draft || !canConfirm) return;
+    const payload = { ...draft.payload, [field]: value };
+    const acknowledgements = {
+      resultAcknowledged: field === "result" || draft.resultAcknowledged,
+      causeAcknowledged: field === "causeStatus" || draft.causeAcknowledged,
+    };
+    setDraftBusy(true); setError("");
+    try {
+      const saved = await api.chat.updateDraft(draft.id, draft.version, payload, acknowledgements);
+      setDraft(saved); setConfirmation(null);
+      setNotice("已記錄你的欄位確認；請再核對維修內容。");
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setDraftBusy(false); }
+  };
+
+  const confirmBoundDraft = async () => {
+    if (!draft || !canConfirm) return;
+    setDraftBusy(true); setError("");
+    try {
+      const saved = await api.chat.updateDraft(draft.id, draft.version, draft.payload, {
+        resultAcknowledged: draft.resultAcknowledged, causeAcknowledged: draft.causeAcknowledged,
+      });
+      setDraft(saved);
+      const record = await api.chat.confirmDraft(saved.id, saved.version);
+      const status = await api.confirmation(saved.id).catch(() => null);
+      setConfirmation(status); setDraft({ ...saved, recordId: record.id, state: "CONFIRMED" });
+      setNotice(`已建立維修紀錄 ${record.recordNo}。`);
+    } catch (cause) {
+      if (draft) void api.confirmation(draft.id).then(setConfirmation).catch(() => undefined);
+      setError(messageFor(cause));
+    } finally { setDraftBusy(false); }
+  };
+
+  const recoverBoundDraft = async () => {
+    if (!draft) return;
+    setDraftBusy(true); setError("");
+    try {
+      const status = await api.confirmation(draft.id);
+      if (status.record) { setConfirmation(status); setDraft({ ...draft, recordId: status.record.id, state: status.phase === "COMPLETE" ? "CONFIRMED" : draft.state }); }
+      else await confirmBoundDraft();
+    } catch (cause) { setError(messageFor(cause)); }
+    finally { setDraftBusy(false); }
+  };
+
+  const reconcileBoundDraft = async (alternate: import("../types").MaintenanceDraftAlternate, payload: MaintenanceDraft["payload"]) => {
+    if (!draft || !canConfirm) return;
+    setDraftBusy(true); setError("");
+    try {
+      const saved = await api.reconcileDraft(draft.id, {
+        version: draft.version,
+        alternateDraftId: alternate.id,
+        alternateVersion: alternate.version,
+        payload,
+        acknowledgements: {
+          resultAcknowledged: draft.resultAcknowledged === true && draft.payload.result === payload.result,
+          causeAcknowledged: draft.causeAcknowledged === true && draft.payload.causeStatus === payload.causeStatus && draft.payload.confirmedCause === payload.confirmedCause,
+        },
+      });
+      setDraft(saved); setDraftAlternates([]); setNotice("已將核對內容保存至目前草稿，舊版已保留並標記為已處理。");
     } catch (cause) { setError(messageFor(cause)); }
     finally { setDraftBusy(false); }
   };
@@ -239,7 +325,7 @@ export function AssistantPage({ user }: { user: User }) {
       <section className="chat-panel" aria-label="AI 對話">
         <div className="chat-context-bar"><label htmlFor="chat-equipment">查詢設備</label><select id="chat-equipment" value={contextEquipment} onChange={(event) => { setContextEquipment(event.target.value); setSelectedAlarms([]); }}><option value="">不指定設備</option>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select>{equipment && <span className="context-status">型號 {equipment.modelCode} · {equipment.activeAlarmCount} 組有效警報</span>}</div>
         {equipment && equipment.activeAlarms.length > 0 && <div className="alarm-selection"><span>帶入故障代碼</span>{equipment.activeAlarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" checked={selectedAlarms.includes(alarm.occurrenceId)} disabled={selectedAlarms.length === 1 && selectedAlarms.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarms((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} />{alarm.code}<small>{alarm.title}</small></label>)}</div>}
-        <div className="chat-messages" ref={scrollRef} aria-live="polite">{loadingMessages ? <LoadingState label="正在載入對話…" /> : messages.length === 0 ? <div className="chat-welcome"><span className="assistant-orbit" aria-hidden="true"><Icon name="assistant" size={23} /></span><h2>從證據開始排查</h2><p>選擇下方範例填入問題，再按「送出」。維修完成後，描述設備、實際處理與結果，即可整理待確認草稿。</p><div className="suggestion-list"><button onClick={() => setInput(contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？")}>{contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？"}</button><button onClick={() => setInput(contextEquipment ? "請查詢 " + contextEquipment + " 的維修紀錄與事件。" : "請查詢維修紀錄 MR-0042。")}>查詢維修紀錄</button><button onClick={() => setInput((contextEquipment || "CV-001") + " 已完成維修，請建立草稿。實際處理：；處理結果：；原因是否已確認：。")}>填寫維修草稿</button></div></div> : messages.map((message) => <MessageCard key={message.id} message={message} />)}{busy && <div className="message-row assistant"><span className="message-avatar"><Icon name="assistant" size={15} /></span><div className="message-bubble assistant-bubble typing"><span /><span /><span />正在整理資料…</div></div>}{draft && <DraftEditor onCreateIncident={() => void createDraftIncident()} incidents={incidents} incidentError={incidentError} draft={draft} disabled={!canConfirm} busy={draftBusy} onChange={setDraft} onSave={() => void saveDraft()} onConfirm={() => void confirmDraft()} />}</div>
+        <div className="chat-messages" ref={scrollRef} aria-live="polite">{loadingMessages ? <LoadingState label="正在載入對話…" /> : messages.length === 0 ? <div className="chat-welcome"><span className="assistant-orbit" aria-hidden="true"><Icon name="assistant" size={23} /></span><h2>從證據開始排查</h2><p>選擇下方範例填入問題，再按「送出」。維修完成後，描述設備、實際處理與結果，即可整理待確認草稿。</p><div className="suggestion-list"><button onClick={() => setInput(contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？")}>{contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？"}</button><button onClick={() => setInput(contextEquipment ? "請查詢 " + contextEquipment + " 的維修紀錄與事件。" : "請查詢維修紀錄 MR-0042。")}>查詢維修紀錄</button><button onClick={() => setInput((contextEquipment || "CV-001") + " 已完成維修，請建立草稿。實際處理：；處理結果：；原因是否已確認：。")}>填寫維修草稿</button></div></div> : messages.map((message) => <MessageCard key={message.id} message={message} />)}{busy && <div className="message-row assistant"><span className="message-avatar"><Icon name="assistant" size={15} /></span><div className="message-bubble assistant-bubble typing"><span /><span /><span />正在整理資料…</div></div>}{draft && (draft.payload.incidentId ? <ChatMaintenanceDraftCard draft={draft} equipmentCode={draft.payload.equipmentCode} incident={incidents.find((item) => item.id === draft.payload.incidentId) || null} confirmation={confirmation} alternates={draftAlternates} canWrite={canConfirm} busy={draftBusy} editHref={`/workspace/${encodeURIComponent(draft.payload.incidentId)}/report?from=assistant&session=${encodeURIComponent(sessionId)}`} onConfirm={() => void confirmBoundDraft()} onResult={(value) => void acknowledgeDraftField("result", value)} onCauseStatus={(value) => void acknowledgeDraftField("causeStatus", value)} onRecover={() => void recoverBoundDraft()} onReconcile={(alternate, payload) => void reconcileBoundDraft(alternate, payload)} /> : <DraftEditor onCreateIncident={() => void createDraftIncident()} incidents={incidents} incidentError={incidentError} draft={draft} disabled={!canConfirm} busy={draftBusy} onChange={setDraft} onSave={() => void saveDraft()} onConfirm={() => void confirmDraft()} />)}</div>
         <form className="chat-composer" onSubmit={(event) => void sendMessage(event)}><div className="composer-actions"><button type="button" className={`icon-button microphone-button${recording ? " recording" : ""}`} disabled={transcribing} onClick={() => recording ? stopRecording() : void startRecording()} aria-label={recording ? "停止錄音" : transcribing ? "正在轉寫" : "語音輸入"}>{recording ? <Icon name="stop" size={17} /> : transcribing ? "…" : <Icon name="microphone" size={17} />}</button><span>{recording ? "錄音中，最長 60 秒" : transcribing ? "正在轉成文字…" : "可用文字或語音描述問題"}</span></div><div className="composer-input-row"><textarea aria-label="輸入問題" value={input} onChange={(event) => setInput(event.target.value)} placeholder="例如：查詢 MR-0042，或描述設備異常與實際維修結果…" maxLength={4000} rows={2} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button className="button button-primary send-button" disabled={busy || transcribing || !input.trim()} aria-label="送出訊息">送出 <span aria-hidden="true">↑</span></button></div><small className="composer-footnote">AI 提供排查方向，不取代工程師確認；管理員可說「請解除 CV-001 的 CV-E003 警報」，核對預覽後回覆「確認解除警報」。</small></form>
       </section>
     </div>

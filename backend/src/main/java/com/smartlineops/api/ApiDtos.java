@@ -108,22 +108,64 @@ public final class ApiDtos {
 
     public record IncidentResponse(UUID id, String incidentNo, String equipmentCode, String status, int version,
                                    List<UUID> alarmOccurrenceIds, String causeStatus, String confirmedCause,
-                                   Instant openedAt, Instant resolvedAt, Instant closedAt, Instant startedAt) {
+                                   Instant openedAt, Instant resolvedAt, Instant closedAt, Instant startedAt,
+                                   String equipmentName, String modelCode, String assignedUserName, Instant updatedAt) {
+        public IncidentResponse(UUID id, String incidentNo, String equipmentCode, String status, int version,
+                                List<UUID> alarmOccurrenceIds, String causeStatus, String confirmedCause,
+                                Instant openedAt, Instant resolvedAt, Instant closedAt, Instant startedAt) {
+            this(id, incidentNo, equipmentCode, status, version, alarmOccurrenceIds, causeStatus, confirmedCause,
+                    openedAt, resolvedAt, closedAt, startedAt, null, null, null, openedAt);
+        }
     }
 
+    public record IncidentSummaryResponse(UUID id, String incidentNo, String equipmentCode, String equipmentName,
+                                          String modelCode, String status, Instant openedAt, Instant startedAt,
+                                          Instant closedAt, Instant updatedAt, int version, int alarmCount,
+                                          List<Map<String, Object>> alarmPreview, int activityCount, int recordCount,
+                                          Map<String, Object> latestActivity) { }
+
+    public record IncidentSummaryCounts(long active, long pendingClose, long closed) { }
+
+    public record MaintenanceResolveResponse(UUID incidentId, UUID recordId) { }
+
     public record MaintenanceActivityResponse(UUID id, String kind, String actor, Instant occurredAt,
-                                              Map<String, Object> payload) {
+                                              Map<String, Object> payload, UUID clientEventId) {
+        public MaintenanceActivityResponse(UUID id, String kind, String actor, Instant occurredAt, Map<String, Object> payload) {
+            this(id, kind, actor, occurredAt, payload, null);
+        }
     }
 
     public record MaintenanceRecordResponse(UUID id, String recordNo, UUID incidentId, String equipmentCode,
                                              String causeStatus, String confirmedCause, String actionTaken,
                                              String result, Instant startedAt, Instant finishedAt, Integer downtimeMinutes,
-                                             Instant confirmedAt, List<UUID> alarmOccurrenceIds, String notes) {
+                                             Instant confirmedAt, List<UUID> alarmOccurrenceIds, String notes, String confirmedBy) {
+        public MaintenanceRecordResponse(UUID id, String recordNo, UUID incidentId, String equipmentCode,
+                                         String causeStatus, String confirmedCause, String actionTaken, String result,
+                                         Instant startedAt, Instant finishedAt, Integer downtimeMinutes, Instant confirmedAt,
+                                         List<UUID> alarmOccurrenceIds, String notes) {
+            this(id, recordNo, incidentId, equipmentCode, causeStatus, confirmedCause, actionTaken, result, startedAt,
+                    finishedAt, downtimeMinutes, confirmedAt, alarmOccurrenceIds, notes, null);
+        }
     }
 
     public record MaintenanceDraftResponse(UUID id, int version, String state, Map<String, Object> payload,
-                                           List<String> missingFields, Instant expiresAt) {
+                                           List<String> missingFields, Instant expiresAt, String origin, Instant updatedAt,
+                                           boolean isCurrent, boolean resultAcknowledged, boolean causeAcknowledged,
+                                           UUID recordId, int legacyConflictCount) {
+        public MaintenanceDraftResponse(UUID id, int version, String state, Map<String, Object> payload,
+                                        List<String> missingFields, Instant expiresAt) {
+            this(id, version, state, payload, missingFields, expiresAt, "CHAT", expiresAt, true,
+                    false, false, null, 0);
+        }
     }
+
+    public record MaintenanceConfirmationResponse(UUID draftId, String phase, MaintenanceRecordResponse record,
+                                                  UUID incidentId, String incidentStatus, boolean feedbackComplete,
+                                                  boolean statusComplete, String message, boolean retryable) { }
+
+    public record MaintenanceDraftAlternateResponse(UUID id, int version, String state, String origin,
+            Map<String, Object> payload, Instant updatedAt, boolean resultAcknowledged, boolean causeAcknowledged,
+            UUID recordId) { }
 
     public record FeedbackResponse(UUID id, Instant confirmedAt) {
     }

@@ -1,5 +1,17 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 2026-12-03 維修流程精修（maintenance-workflow-refinement）
+
+- 依完整工作單 `docs/ui-ux/SmartLine-Ops_Maintenance_Workflow_Refinement_LUNA.md` 實作；基準 main/HEAD `1a5caeeb62b56c43a64a51dfb1c0c1e949b876a3`，分支 `feature/maintenance-workflow-refinement`。未使用 Git Worktree；工作單由使用者提供，保留為未追蹤檔案。
+- 前端：完成維修事件中心、摘要計數與篩選、事件詳情／活動時間軸、STEP01 整理與 STEP02 確認、聊天草稿卡及明確欄位 ack、草稿版本同步與 IndexedDB outbox、legacy 草稿差異確認／恢復，以及各頁面路由與真實 API 接線。介面沿用既有 SmartLine 樣式與繁體中文。
+- 後端：完成事件搜尋／摘要／解析、事件關聯告警與活動分頁、正式紀錄搜尋、canonical 草稿／版本 ack／綁定／舊稿 reconcile、workspace 報告候選及共享可恢復確認 service。確認沿既有 MCP 與 Idempotency 路徑；不自動結案或清除告警。新增 V9 migration。
+- PASS：`npm run build`（Vite 8.4.1，721 modules；保留既有 EquipmentPage >500 kB chunk 提醒）；`impeccable detect` 對本次 UI 目標無問題輸出；`git diff --check`。Docker backend package/build PASS（Java 21 / Spring Boot 4.2.0，50 main + 22 test source 編譯，Docker build 明確 `Tests are skipped`）；Docker web build PASS。
+- PASS：更新本機 backend 與 web 容器；Flyway V9 成功套用（schema 8 → 9），後續重啟確認 schema 9 up to date。資料庫容器維持 healthy，industrial 容器及其資料未變。更新前已建立及驗證備份 `data/backups/before-maintenance-workflow-v9-20261203T1220.dump`（3,694,968 bytes，pg_restore archive list 可讀）。
+- NOT_RUN：Maven Surefire runner 於 Mockito self-attach 警告後停滯，既無 Java 測試程序，也無本輪完整新報告；停止卡住的本機 runner。不可把較早時間戳的既有 Surefire 報告算成本輪結果。Docker build 通過的是 compile/package，不是測試通過。
+- NOT_RUN：登入後瀏覽器操作與必要截圖。服務重建後現有 Chrome session 回到 `/login`；已查 README／API 文件，沒有共用或預設帳密，未讀取或修改既有帳號／密碼。等使用者在瀏覽器完成登入後即可續做只讀 UI 流程驗收。
+- NOT_RUN：本輪工作單的 30 題整體評估、真實 Gemini 報告整理之模型輸出驗證、VPS／外部部署。未 push、建立 PR 或部署。
+- Impeccable CLI 告知目前安裝版本可更新至 v4.7.0；本輪未更新工具。
+
 ## 2026-12-03 現場維修分支整合與清理
 
 - 依使用者明確要求，將 `feature/field-maintenance-ux` 的既有提交及本機即時聽寫修正、原型文件搬移一併提交，透過 PR 合併至 main，再清除其他本機與遠端分支。
@@ -302,3 +314,16 @@
 - V8前備份 data/backups/before-user-deletion-v8.dump（3,566,068 bytes）；V8實際成功。真實restore-account-smoke.py PASS：正常VS-002經HTTP/MCP恢復；新增獨立QA後DELETE刪除；歷史事件、身分稽核、原關聯快照保留。管理QA帳號finally停用，沒有刪既有使用者。
 - 容器更新短暫名稱衝突後已排除；既有語音開發Jackson注入錯誤由工作樹最新版修正後重建健康UP，Nginx重載。語音與原型搬移既有未提交變更保留。
 - NOT_RUN：本輪瀏覽器點擊與實機；未推送、合併或部署VPS。
+
+## 2026-12-03 維修閉環遺漏項補測（admin）
+
+- 僅補測既有 S04/S09 事件後續流程，不重跑既有診斷及一般紀錄測試；未修改應用程式或部署。
+- PASS：390×844 瀏覽器 viewport 的 S04 恢復運轉入口可捲動找到並觸發命令；後續正式報告 MR-20261203-697611ff 使 INC-20261203-3dc00f4d 進入待結案，手機結案成功。
+- PASS：S09 重新觸發作為遺漏測試前置；有警報時恢復按鈕禁用。手機 AI「請解除 VS-001 的 VS-E001 警報」→預覽→「好，解除」命令成功。回工作臺確認無警報但仍停止，證實解除警報不會自動復機。
+- PASS：S09 正式報告 MR-20261203-3ed88287 使 INC-20261203-86810580 進入待結案；停止時結案被阻擋，手機恢復命令後相機已連線、設備運轉；最終結案成功。報告明示模擬 E2E 驗收，未假稱實體維修。
+- PASS：1024×768 暫停推送後結案被阻擋；恢復推送後於 1440×900 完成 S09 結案。最後工作臺進行中0／待處理0，監控6/6連線、6運轉、0作用中警報、0逾時。臨時 viewport 已還原，推送已恢復。
+- UX FAIL：390px 初始畫面只有固定「確認維修結果」主操作，恢復與結案要捲到設備卡底部；待結案時固定主操作禁用，沒有改成下一步結案。不能將此記為手機完全無按鈕，但可發現性不足。
+- UX FAIL：有警報時恢復按鈕禁用，工作臺未提供具體禁用原因與解除入口；需自行進 AI 助手輸入指令。
+- UX FAIL：推送中斷後工作臺仍顯示運轉中／正常／已同步、恢復按鈕可用；直到結案才被最新資料檢查阻擋，訊息合併三種原因且只提供重試，無具體下一步。
+- UX FAIL：報告成功頁上方設備摘要仍顯示維修中，下方顯示待結案；舊 AI 排查文字在復機甚至結案後仍使用「目前停止／警報」措辭。復發警報未關聯原事件時，設備故障與「已解除告警」可同頁出現，未說明新舊 occurrence 差異。
+- 限制：以上為瀏覽器精確尺寸的遺漏項補測，非每種裝置重新完整跑一遍，也不代表真機觸控、音效或全部原計畫項目通過。

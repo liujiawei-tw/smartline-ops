@@ -10,6 +10,7 @@ const EquipmentPage = lazy(() => import("./pages/EquipmentPage").then((page) => 
 const KnowledgePage = lazy(() => import("./pages/KnowledgePage").then((page) => ({ default: page.KnowledgePage })));
 const LoginPage = lazy(() => import("./pages/LoginPage").then((page) => ({ default: page.LoginPage })));
 const MaintenancePage = lazy(() => import("./pages/MaintenancePage").then((page) => ({ default: page.MaintenancePage })));
+const MaintenanceDetailPage = lazy(() => import("./pages/MaintenanceDetailPage").then((page) => ({ default: page.MaintenanceDetailPage })));
 const MonitoringPage = lazy(() => import("./pages/MonitoringPage").then((page) => ({ default: page.MonitoringPage })));
 const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((page) => ({ default: page.SimulatorPage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((page) => ({ default: page.UsersPage })));
@@ -59,6 +60,7 @@ export default function App() {
         <Route path="/equipment/:code" element={<EquipmentPage user={auth.user!} />} />
         <Route path="/assistant" element={<AssistantPage user={auth.user!} />} />
         <Route path="/maintenance" element={<MaintenancePage user={auth.user!} />} />
+        <Route path="/maintenance/:incidentId" element={<MaintenanceDetailPage user={auth.user!} />} />
         <Route path="/knowledge" element={<KnowledgePage user={auth.user!} />} />
         <Route path="/simulator" element={auth.user?.role === "ADMIN" || auth.user?.role === "ENGINEER" ? <SimulatorPage /> : <ForbiddenPage />} />
         <Route path="/users" element={auth.user?.role === "ADMIN" ? <UsersPage user={auth.user} /> : <ForbiddenPage />} />

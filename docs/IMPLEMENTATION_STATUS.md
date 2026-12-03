@@ -354,3 +354,14 @@
 - NOT_RUN：fresh DB migration bootstrap；完整 R04、R07、R09–R11、R15、R17；S04/S09 各自在 390×844、1024×768、1440×900 的獨立完整任務矩陣；360/500/768 的全部核心頁面；鍵盤焦點／實體手機觸控；獨立新手 UX 研究；30 題模型語義評分與 Gemini/RAG/MCP A/B 對照。既有 V2 的 S09 成績不當成本版 V3 PASS。
 - NOT_RUN：VPS 正式部署、commit 後 CI、外部 push/PR；使用者要求的範圍是本機實作與驗收，沒有遠端部署授權。本節記錄為續作狀態，不覆寫此前歷史紀錄。
 - 本機程式提交 PASS：`2c0af6c feat: implement V3 industrial maintenance workflow`，父提交為 `4ed5a30`；尚未 push。
+
+## 2026-12-03 V3 完成面板 UX 修補與本機整合續驗
+
+- PASS：完成面板開啟後自動將焦點移至標題並捲動到面板；關閉時焦點回到「工作紀錄」並捲回可操作內容。設備／警報控制入口移至完成面板；串流離線、瀏覽器離線、過期快照均提供具體狀態說明；控制命令等待設備回覆時隱藏解除／復機及「無須復機」提示，避免重複或矛盾訊息。
+- PASS：修正工作台主操作區 desktop/mobile CSS selector 與 JSX 不一致，窄版按鈕改為單欄全寬；補上過期快照數量文字、完成面板控制區及狀態提示樣式。
+- PASS：`frontend/npm run build`，TypeScript + Vite 8.4.1，726 modules。沿用 EquipmentPage 538.87 kB chunk 警告；未新增依賴。
+- PASS：`docker compose build web`、`docker compose up -d --no-deps --force-recreate web`；僅重建 web，沒有操作 DB 或 industrial。新版 container 首頁、工作台 JS/CSS chunk 及 `/api/auth/csrf` 均 HTTP 200；JS bundle 含焦點捲動邏輯。
+- PASS（後端既有權限相關限定套件）：33 tests、0 failures/errors/skipped，涵蓋 session/MCP scope 版本失效、OPERATOR 寫入邊界、管理 API／CSRF、警報預覽與恢復拒絕；僅 mock/MockMvc，非 DB/UI E2E。V10 migration runtime 及實際維修路由的完整 OPERATOR 403/CSRF 矩陣仍 NOT_RUN。
+- R01 PARTIAL：V10 SQL source 將全部 VIEWER 更新為 OPERATOR，保留 user id、username、密碼 hash、enabled，遞增 auth_version 並寫系統稽核；既有 DB 遷移與前一節保留的 identity/history 比對已通過，但 fresh V1→V10 及 disabled VIEWER 專項未驗證。R02 PARTIAL：上述限定 33 tests 不等於實際路由／DB 授權閉環。
+- S09/R09 BLOCKED／NOT_RUN：獨立 QA API 控制流程尚未執行。`.env` 沒有應用程式管理員密碼，現存 `qa_v3_*` 帳號均停用；在沒有授權登入途徑下未建立／重設帳號、未修改 DB、未送控制命令。驗收前後唯讀檢查 VS-001 均為 RUNNING、0 active alarms、0 未結案事件；使用者事件 `INC-20261203-29ae10be` 與其本人 TEST 紀錄未觸碰。
+- NOT_RUN：本次 UI 修正後未操作使用者瀏覽器，亦未另跑 Playwright viewport／鍵盤測試；使用者先前的真實事件完成與 TEST 紀錄仍是使用者操作，不作為本次修改的重新驗收證據。新版 web 的完整登入後瀏覽器閉環仍待獨立 QA 帳號與視窗驗收。

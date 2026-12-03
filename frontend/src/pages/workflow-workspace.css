@@ -14,6 +14,7 @@
 .workflow-equipment-state span, .workflow-observed { color: #475569; font-size: 14px; }
 .workflow-equipment-state strong { color: #172e3c; font-size: 16px; }
 .workflow-equipment-state strong.is-stale { color: #8a4b00; }
+.workflow-equipment-state small { color: #684b20; font-size: 13px; line-height: 1.4; }
 .workflow-observed { margin: 0; }
 .workflow-blockers { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .workflow-blockers li { display: grid; gap: 3px; padding: 12px 14px; border-radius: 8px; background: #fff4e5; color: #593700; line-height: 1.45; }
@@ -30,8 +31,8 @@
 .workflow-alarm-group.is-new { padding: 12px 14px; border-radius: 8px; background: #fff8ed; }
 .workflow-alarm-status { color: #475569; font-size: 14px; white-space: nowrap; }
 .workflow-alarm-status.is-active { color: #9d261d; font-weight: 700; }
-.workspace-main-action { display: flex; flex-wrap: wrap; gap: 10px; }
-.workspace-main-action .button { min-width: min(100%, 240px); }
+.workflow-main-action { display: flex; flex-wrap: wrap; gap: 10px; }
+.workflow-main-action .button { min-width: min(100%, 240px); }
 .workflow-closed-summary { display: flex; min-height: 48px; align-items: center; color: #145c31; font-size: 17px; font-weight: 700; }
 .workflow-tools { display: grid; gap: 14px; padding: 16px 20px; }
 .workflow-tool-links, .workflow-control-actions { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -41,6 +42,11 @@
 .workflow-control-panel > div:first-child h2, .workflow-control-panel h3 { margin: 0 0 4px; color: #172e3c; font-size: 17px; }
 .workflow-control-panel > div:first-child p, .workflow-clear-preview > p { margin: 0; color: #475569; font-size: 14px; line-height: 1.5; }
 .workflow-control-panel > .button { justify-self: start; min-height: 48px; }
+.workflow-control-panel h4 { margin: 0 0 4px; color: #172e3c; font-size: 16px; }
+.workflow-completion-controls { display: grid; gap: 14px; min-width: 0; }
+.workflow-completion-controls > div:first-child h3 { margin: 0 0 4px; color: #172e3c; font-size: 18px; }
+.workflow-completion-controls > div:first-child p { margin: 0; color: #475569; font-size: 14px; line-height: 1.5; }
+.workflow-control-ready { margin: 0; padding: 12px 14px; border-radius: 8px; background: #edf7ef; color: #145c31; font-size: 14px; line-height: 1.5; }
 .workflow-alarm-selection { display: grid; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .workflow-alarm-selection legend { margin-bottom: 5px; color: #172e3c; font-size: 14px; font-weight: 700; }
 .workflow-alarm-selection label { display: flex; min-height: 54px; align-items: center; gap: 12px; border-top: 1px solid #e3e9ee; cursor: pointer; }
@@ -54,6 +60,7 @@
 .workflow-activity-section { display: grid; gap: 12px; }
 .workflow-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .workflow-section-heading h2, .workflow-latest-record h2 { margin: 0; color: #172e3c; font-size: 20px; }
+.workflow-section-heading h2:focus { outline: 3px solid #087f8c; outline-offset: 4px; }
 .workflow-section-heading p, .workflow-latest-record p { margin: 4px 0 0; color: #475569; font-size: 14px; line-height: 1.5; }
 .workflow-section-heading > span { color: #475569; font-variant-numeric: tabular-nums; }
 .workflow-pending-events { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; padding: 12px; border-radius: 8px; background: #fff4e5; color: #593700; }
@@ -92,8 +99,8 @@
   .workflow-equipment-state > div:last-child { grid-column: 1 / -1; }
   .workflow-overview-heading { align-items: flex-start; }
   .workflow-status { max-width: 52%; white-space: normal; }
-  .workspace-main-action { display: grid; grid-template-columns: 1fr; }
-  .workspace-main-action .button { width: 100%; }
+  .workflow-main-action { display: grid; grid-template-columns: 1fr; }
+  .workflow-main-action .button { width: 100%; }
   .workflow-tool-links { display: grid; grid-template-columns: 1fr 1fr; }
   .workflow-tool-links .button { width: 100%; }
   .workflow-control-panel > .button { width: 100%; }

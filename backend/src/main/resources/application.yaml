@@ -87,7 +87,7 @@ smartlineops:
   speech:
     enabled: true
     provider: gemini
-    model: gemini-3.5-flash-lite
+    model: gemini-3.5-transcribe-live
     language: zh-TW
     max-duration-seconds: 60
     max-file-size-mb: 10

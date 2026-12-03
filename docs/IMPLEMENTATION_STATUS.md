@@ -1,5 +1,33 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 2026-12-03 現場維修分支整合與清理
+
+- 依使用者明確要求，將 `feature/field-maintenance-ux` 的既有提交及本機即時聽寫修正、原型文件搬移一併提交，透過 PR 合併至 main，再清除其他本機與遠端分支。
+- 合併前遠端 main 為 `9b86b5c`，功能分支已提交基準 `74985a3`；工作目錄修改先保存為提交，不丟棄資料。推送前機密值比對及 `git diff --check` PASS。
+- 本輪不操作容器、資料庫或正式主機；既有測試範圍與 NOT_RUN 維持下方紀錄，CI 實際結果以新提交的 GitHub Actions 為準。
+
+## 2026-12-03 即時聽寫中斷修正與實際串流驗證
+
+- 重現一：相同 Java SDK／模型／設定的 Live setup 回 `Expected HTTP 101 response but was 404`；明確指定 `HttpOptions.apiVersion("v1beta")` 後 `SETUP PASS`。原處理器未指定 Live 端點版本，錯誤只關閉瀏覽器 socket。
+- 重現二：獨立驗證帳號登入後經 `localhost:18080` 進同源 WebSocket 回 HTTP 403。Nginx 的 Host 及 X-Forwarded-Host 均須保留 `$http_host`（含連接埠），讓 Spring 重建的來源與瀏覽器 Origin 一致；修正後 `LIVE_EVENT ready`。
+- PASS：重建 backend/web 並 `up -d --no-deps`、後端 health UP。以 Windows System.Speech 產生合成英文語音（非真人資料），16kHz mono PCM 經登入 session→Nginx→Spring WebSocket→真實 Gemini，收到多筆非空 interim（3、12、18、30、37、43字）及 final（43字）。兩輪獨立驗證帳號在 finally 停用；不更改現有帳號或警報。
+- 這次驗證證明 Live 實際音訊與 interim/final 回傳；使用者麥克風、中文辨識品質與 Android/iPhone 真機仍 NOT_RUN。臨時 Java／Python 重現程式、SDK jar 複本及合成音檔完成後清除。未 push 或正式部署。
+
+## 2026-12-03 即時聽寫預覽未生效追查
+
+- 實測容器 web assets 仍包含「停止後轉成文字」，沒有「即時聽寫中」；Nginx 沒有 Upgrade header。根因為前次只重啟 Docker Desktop，沒有重建載入語音修改。
+- 備份本機 DB 至 `data/backups/before-live-preview.dump` 後重建 backend/web；保留工作目錄其他未提交變更，本機載入目前工作目錄版本（包括既有 V8 migration），未更新 industrial、未 push 或正式部署。
+- 初次新版啟動 FAIL：Live handler 使用 Jackson 2 ObjectMapper，Spring Boot 4 無對應 bean；改用專案一致的 `tools.jackson.databind.ObjectMapper` 後實際啟動 PASS。修正停止聽寫重複加入整段文字及逐句容量比較。
+- PASS：Docker backend/web build、up、Nginx reload；容器 assets 包含即時聽寫字串、Nginx Upgrade header 存在、後端 Started 日誌。打包略過單元測試。真實麥克風與 Gemini interim 端到端仍 NOT_RUN；不可視為已確認模型即時事件正常。
+
+## 2026-12-03 即時繁體中文語音聽寫
+
+- 語音模型改為 `gemini-3.5-transcribe-live`。瀏覽器用麥克風 + Web Audio 轉出 16kHz mono PCM，經登入 session 的同源 WebSocket 到後端；後端官方 Google GenAI SDK Live client 接 Gemini，API key 不傳前端。
+- Live 設定 `languageCodes: ["zh-TW"]` 並加入台灣繁體中文逐字轉寫指令。Interim 內容即時預覽，final 句子即時加入可編輯欄位；使用者仍須自行確認送出。
+- Nginx 開發／正式 `/api/` upstream 已加 WebSocket upgrade headers。最長音訊 60 秒；同源限制沿用 WebSocket 預設 Origin 檢查。
+- PASS：`npm run build`（TypeScript/Vite 8.4.1，712 modules；沿用 EquipmentPage 533 kB chunk 警告）。PASS：`backend/mvnw.cmd -f backend/pom.xml -B -ntp -DskipTests compile`（Java 21、Spring Boot 4.2.0）。PASS：`git diff --check`。
+- NOT_RUN：持有效 Gemini API key 的即時 Live 聽寫 smoke、登入瀏覽器麥克風操作、Android/iPhone 真機及正式 TLS。未部署、未 push。
+
 ## 2026-12-03 排查摘要、語音圖示與 LLM 報告修正
 
 - CHECK_RESULT 由伺服器從已驗證診斷項目產生「檢查項目＋工程師選擇結果」文字，時間軸不再只有正常／異常；未檢查保持明示。
@@ -89,7 +117,7 @@
 
 - 工作根目錄與 GitHub remote 已確認；目前工作分支為 `feature/smartline-ops-mvp`。`.env` 由 Git 忽略，且不會輸出其內容。
 - 預設 Docker Compose 僅將 web 綁定本機 `127.0.0.1:18080`；PostgreSQL、backend、industrial 均不發布 host port。若使用 `industrial/compose.hmi-local.yaml`，FUXA 另綁 `127.0.0.1:1881` 作本機展示，詳見 `DEMO_RUNBOOK.md`；不得在正式部署套用。PostgreSQL 使用 `data/postgres` 持久目錄，禁止清除或重建該資料目錄。
-- 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換；目前 chat 預設 `gemini-3.8-flash`，語音轉寫獨立預設 `gemini-3.5-flash-lite`；API key 只由 `.env` 注入。
+- 模型可由 `backend/src/main/resources/application.yaml` 的 `smartlineops.llm.model` 更換；目前 chat 預設 `gemini-3.8-flash`，即時語音聽寫預設 `gemini-3.5-transcribe-live`；API key 只由 `.env` 注入。
 - 正式主機 SSH/既有服務、GHCR 發布憑證、IP TLS 簽發/續期尚未查驗。未連線或變更正式 VPS。
 
 ## 2026-12-02 使用者回報修正（本機）

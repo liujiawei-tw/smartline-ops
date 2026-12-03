@@ -1,56 +1,95 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { api } from "../api";
 
 export function VoiceInput({ disabled = false, remaining = 4000, onText }: { disabled?: boolean; remaining?: number; onText: (text: string) => void }) {
-  const [state, setState] = useState<"idle" | "starting" | "recording" | "transcribing">("idle");
+  const [state, setState] = useState<"idle" | "starting" | "recording" | "finishing">("idle");
+  const phase = useRef(state);
   const [message, setMessage] = useState("");
-  const media = useRef<MediaRecorder | null>(null);
+  const [partial, setPartial] = useState("");
   const stream = useRef<MediaStream | null>(null);
+  const socket = useRef<WebSocket | null>(null);
+  const context = useRef<AudioContext | null>(null);
+  const processor = useRef<ScriptProcessorNode | null>(null);
+  const source = useRef<MediaStreamAudioSourceNode | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const generation = useRef(0);
-  const callback = useRef(onText);
-  callback.current = onText;
+  const recording = useRef(false);
+  const callback = useRef(onText); callback.current = onText;
   const capacity = useRef(remaining); capacity.current = remaining;
-  const release = () => { window.clearTimeout(timer.current); stream.current?.getTracks().forEach((track) => track.stop()); stream.current = null; };
+  const transcript = useRef("");
+  const updateState = (next: typeof state) => { phase.current = next; setState(next); };
+
+  const cleanup = () => {
+    window.clearTimeout(timer.current);
+    processor.current?.disconnect(); source.current?.disconnect();
+    processor.current = null; source.current = null;
+    stream.current?.getTracks().forEach((track) => track.stop()); stream.current = null;
+    void context.current?.close(); context.current = null;
+  };
   const cancel = () => {
-    generation.current++;
-    if (media.current?.state === "recording") { media.current.onstop = null; media.current.stop(); }
-    release(); setState("idle"); setMessage("錄音已取消，未加入文字。");
+    generation.current++; recording.current = false; cleanup();
+    if (socket.current?.readyState === WebSocket.OPEN) socket.current.close(1000, "cancelled");
+    socket.current = null; updateState("idle"); setPartial(""); setMessage("即時聽寫已停止。");
   };
-  useEffect(() => () => { generation.current++; if (media.current?.state === "recording") { media.current.onstop = null; media.current.stop(); } release(); }, []);
+  useEffect(() => () => { generation.current++; cleanup(); socket.current?.close(); }, []);
   useEffect(() => { if (disabled) cancel(); }, [disabled]);
-  const start = async () => {
-    if (!navigator.onLine) { setMessage("離線時無法轉寫，請先使用文字輸入。"); return; }
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) { setMessage("此瀏覽器不支援錄音，請使用 HTTPS 或本機瀏覽器，並允許麥克風權限。"); return; }
-    const token = ++generation.current;
-    setState("starting"); setMessage("");
-    try {
-      const tracks = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (token !== generation.current) { tracks.getTracks().forEach((track) => track.stop()); return; }
-      stream.current = tracks;
-      const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type));
-      const recorder = new MediaRecorder(tracks, mime ? { mimeType: mime } : undefined);
-      media.current = recorder;
-      const chunks: BlobPart[] = [];
-      recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-      // 手動停止與滿一分鐘共用轉寫流程，取消及離頁不送出音訊。
-      recorder.onstop = async () => {
-        release(); if (token !== generation.current) return;
-        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-        if (!blob.size || blob.size > 10 * 1024 * 1024) { setState("idle"); setMessage("錄音為空或超過 10 MiB，請重新錄製。"); return; }
-        setState("transcribing"); setMessage("正在轉寫…");
-        try {
-          const result = await api.transcribe(blob);
-          if (token !== generation.current) return;
-          if (result.text.length > capacity.current) { setMessage("轉寫文字超過欄位剩餘容量，請縮短錄音後重試。"); return; }
-          callback.current(result.text); setMessage(`轉寫完成，請檢查文字後再確認。${result.warnings.join("；")}`);
-        } catch (error) { if (token === generation.current) setMessage(error instanceof Error ? error.message : "轉寫失敗，請重試或使用文字。"); }
-        finally { if (token === generation.current) setState("idle"); }
-      };
-      recorder.start(); setState("recording"); setMessage("錄音中，最長 60 秒；停止後轉成文字。");
-      timer.current = window.setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, 60_000);
-    } catch { release(); if (token === generation.current) { setState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字。"); } }
+
+  const stop = () => {
+    if (!recording.current) return;
+    recording.current = false;
+    cleanup(); updateState("finishing"); setMessage("正在完成最後一句…");
+    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send("stop");
+    timer.current = window.setTimeout(() => {
+      if (transcript.current) { setMessage("聽寫完成，請檢查文字後再確認。"); }
+      else setMessage("沒有收到可用文字，請重試或使用文字輸入。");
+      socket.current?.close(); socket.current = null; setPartial(""); updateState("idle");
+    }, 1200);
   };
-  return <div className="voice-input"><button type="button" className={`icon-button microphone-button${state === "recording" ? " recording" : ""}`} aria-label={state === "recording" ? "停止錄音" : state === "transcribing" ? "正在轉寫" : "語音輸入"} disabled={disabled || state === "starting" || state === "transcribing"} onClick={() => state === "recording" ? media.current?.stop() : void start()}>{state === "recording" ? <Icon name="stop" size={17} /> : state === "transcribing" || state === "starting" ? "…" : <Icon name="microphone" size={17} />}</button>{state !== "idle" && <button type="button" className="button button-secondary" onClick={cancel}>取消</button>}{message && <span className="voice-input-status" role="status">{message}</span>}</div>;
+
+  const start = async () => {
+    if (!navigator.onLine) { setMessage("離線時無法即時聽寫，請使用文字輸入。"); return; }
+    if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) { setMessage("此瀏覽器不支援麥克風串流，請使用 HTTPS 或文字輸入。"); return; }
+    const token = ++generation.current; transcript.current = ""; setPartial(""); updateState("starting"); setMessage("正在連線即時聽寫…");
+    try {
+      const mic = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      if (token !== generation.current) { mic.getTracks().forEach((track) => track.stop()); return; }
+      stream.current = mic;
+      const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      const ws = new WebSocket(`${protocol}//${location.host}/api/speech/live`); socket.current = ws;
+      ws.onmessage = (event) => {
+        const data = JSON.parse(String(event.data)) as { type: string; text: string };
+        if (data.type === "ready" && token === generation.current) {
+          const audio = new AudioContext(); context.current = audio;
+          const input = audio.createMediaStreamSource(mic); source.current = input;
+          const node = audio.createScriptProcessor(4096, 1, 1); processor.current = node;
+          node.onaudioprocess = (process) => {
+            if (ws.readyState !== WebSocket.OPEN) return;
+            const samples = process.inputBuffer.getChannelData(0);
+            const ratio = audio.sampleRate / 16000;
+            const output = new Int16Array(Math.ceil(samples.length / ratio));
+            for (let i = 0; i < output.length; i++) {
+              const sample = samples[Math.min(Math.floor(i * ratio), samples.length - 1)];
+              output[i] = Math.max(-1, Math.min(1, sample)) * (sample < 0 ? 0x8000 : 0x7fff);
+            }
+            ws.send(output.buffer);
+          };
+          input.connect(node); node.connect(audio.destination);
+          recording.current = true;
+          updateState("recording"); setMessage("即時聽寫中，內容會逐句顯示；最長 60 秒。");
+          timer.current = window.setTimeout(stop, 60_000);
+        } else if (data.type === "interim") setPartial(`${transcript.current}${data.text}`);
+        else if (data.type === "final" && data.text) {
+          transcript.current += data.text;
+          if (data.text.length <= capacity.current) callback.current(data.text);
+          else setMessage("聽寫文字超過欄位剩餘容量，請停止聽寫並檢查內容。");
+          setPartial(transcript.current);
+        }
+        else if (data.type === "error") { setMessage(data.text); recording.current = false; cleanup(); updateState("idle"); }
+      };
+      ws.onerror = () => { if (token === generation.current) { recording.current = false; cleanup(); updateState("idle"); setMessage("即時聽寫連線失敗，請改用文字輸入或重試。"); } };
+      ws.onclose = (event) => { if (token === generation.current && phase.current !== "finishing") { recording.current = false; cleanup(); updateState("idle"); if (event.code !== 1000) setMessage("即時聽寫服務已中斷，請重試或使用文字。"); } };
+    } catch { recording.current = false; cleanup(); updateState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字輸入。"); }
+  };
+
+  return <div className="voice-input"><button type="button" className={`icon-button microphone-button${state === "recording" ? " recording" : ""}`} aria-label={state === "recording" ? "停止聽寫" : "即時語音聽寫"} disabled={disabled || state === "starting" || state === "finishing"} onClick={() => state === "recording" ? stop() : void start()}>{state === "recording" ? <Icon name="stop" size={17} /> : state !== "idle" ? "…" : <Icon name="microphone" size={17} />}</button>{state !== "idle" && <button type="button" className="button button-secondary" onClick={cancel}>取消</button>}{(message || partial) && <span className="voice-input-status" role="status">{message}{partial ? ` ${partial}` : ""}</span>}</div>;
 }

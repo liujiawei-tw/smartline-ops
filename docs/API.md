@@ -45,7 +45,7 @@ POST /api/chat/sessions {equipmentCode?,incidentId?} => {id,title,equipmentCode,
 GET /api/chat/sessions 分頁；GET /api/chat/sessions/{id}/messages 分頁 {id,role,content,structuredResult,sourceRefs,createdAt}。
 POST /api/chat/sessions/{id}/messages {text,equipmentCode?,alarmOccurrenceIds?} => {messageId,sessionId,result,sources,toolTrace,draft?}。
 result type ANSWER {type,text}；DIAGNOSIS 依主規格 §11.3；NEEDS_INFO {type,text,missingFields}；DRAFT {type,text,draftId,missingFields}。toolTrace [{name,durationMs,success,sourceIds}]，不得包含 secret。明確設備切換以 request context 更新 session，不把先前型號證據直接套用。
-POST /api/speech/transcribe multipart audio,locale? => {text,language,warnings}。10MiB、60秒、同使用者同時1個，不保存音檔。
+WebSocket `/api/speech/live`（登入 session、同源）：雙向傳送 16kHz mono PCM，回傳 interim/final 繁體中文文字；最多60秒，停止後填入可編輯欄位，不保存音檔。
 
 ## Maintenance
 
@@ -77,7 +77,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 
 ## 自然語言操作與私有 MCP 寫入（2026-12-03）
 
-- Chat 使用 `gemini-3.8-flash` 結構化輸出；Speech 轉寫維持 `gemini-3.5-flash-lite`。Chat response schema 將回覆限制為 `ANSWER`、`DIAGNOSIS`、`NEEDS_INFO` 或 `COMMAND`，命令再帶 operation、speechAct、當輪 evidenceQuote 及欄位。此為模型候選判斷，不是授權憑證。
+- Chat 使用 `gemini-3.8-flash` 結構化輸出；即時 Speech 使用 `gemini-3.5-transcribe-live`，`languageCodes: ["zh-TW"]` 並以繁體中文指令約束輸出。Chat response schema 將回覆限制為 `ANSWER`、`DIAGNOSIS`、`NEEDS_INFO` 或 `COMMAND`，命令再帶 operation、speechAct、當輪 evidenceQuote 及欄位。此為模型候選判斷，不是授權憑證。
 - 後端比對 evidenceQuote 與當輪原文，驗證使用者角色、設備／案件上下文、案件歧義、欄位型別與合法狀態轉移；模型提供的 UUID、使用者角色、MCP scope、確認 token 不作為授權依據。寫入工具不放入 LLM 可呼叫工具清單。
 - 私有 MCP 新增 `create_maintenance_incident`、`save_maintenance_draft`、`update_maintenance_incident_status`、`preview_alarm_clear`、`confirm_alarm_clear`。呼叫端先通過 ChatService 語意及領域檢查，再簽發綁定使用者／工具／業務參數的短效一次性 grant；MCP tool 消耗 grant 後以已驗證身分呼叫共用業務服務。
 - `save_maintenance_draft` 以本人 + incident 綁定同一筆未逾期草稿，可跨聊天 session 延續；沒有 incident 時依 session 範圍保存。每次更新合併未提及欄位、增加版本並延長草稿期限；已結案 incident 不可修改。正式維修紀錄仍需原有 server confirmation token，並維持冪等。

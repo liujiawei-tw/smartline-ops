@@ -15,5 +15,6 @@ public final class UserManagementDtos {
                              @NotNull @Size(min = 1, max = 8) String password,
                              @NotBlank String role) { }
     public record UserUpdate(@NotNull Long version, @NotBlank String role, @NotNull Boolean enabled) { }
+    public record UserDelete(@NotNull Long version, @NotBlank String usernameConfirmation) { }
     public record PasswordReset(@NotNull Long version, @NotNull @Size(min = 1, max = 8) String newPassword) { }
 }

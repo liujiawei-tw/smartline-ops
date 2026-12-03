@@ -79,6 +79,7 @@ export const api = {
       request<ManagedUser>("/api/admin/users", { method: "POST", body: json(input) }),
     update: (id: string, input: { version: number; role: User["role"]; enabled: boolean }) =>
       request<ManagedUser>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "PATCH", body: json(input) }),
+    delete: (id: string, version: number, usernameConfirmation: string) => request<void>(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE", body: json({ version, usernameConfirmation }) }),
     resetPassword: (id: string, version: number, newPassword: string) =>
       request<ManagedUser>(`/api/admin/users/${encodeURIComponent(id)}/password`, { method: "POST", body: json({ version, newPassword }) }),
   },
@@ -154,6 +155,7 @@ export const api = {
   createIncidentActivity: (id: string, input: { clientEventId: string; kind: "NOTE" | "CHECK_RESULT"; payload: Record<string, unknown> }) =>
     request<IncidentActivity>(`/api/incidents/${encodeURIComponent(id)}/activities`, { method: "POST", body: json(input) }),
   composeWorkspaceReport: (id: string) => request<{ actionTaken: string }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST" }),
+  restoreOperation: (id: string) => request<{ accepted: boolean; tool: string; data: unknown }>(`/api/incidents/${encodeURIComponent(id)}/restore-operation`, { method: "POST" }),
   workspaceDraft: (incidentId: string) =>
     request<MaintenanceDraft | null>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`),
   createWorkspaceDraft: (incidentId: string) =>

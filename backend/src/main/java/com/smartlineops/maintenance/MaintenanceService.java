@@ -139,7 +139,7 @@ public class MaintenanceService {
         ensureIncidentExists(incidentId);
         Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_activity WHERE incident_id=?", Long.class, incidentId);
         List<ApiDtos.MaintenanceActivityResponse> items = jdbcTemplate.query("""
-                SELECT a.id,a.kind,u.username AS actor,a.occurred_at,a.payload
+                SELECT a.id,a.kind,COALESCE(u.username,a.actor_username_snapshot,'已刪除帳號') AS actor,a.occurred_at,a.payload
                   FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id
                  WHERE a.incident_id=? ORDER BY a.occurred_at,a.id LIMIT ? OFFSET ?
                 """, activityMapper(), incidentId, size, page * size);
@@ -955,7 +955,7 @@ public class MaintenanceService {
 
     private ApiDtos.MaintenanceActivityResponse activity(UUID id) {
         List<ApiDtos.MaintenanceActivityResponse> rows = jdbcTemplate.query("""
-                SELECT a.id,a.kind,u.username AS actor,a.occurred_at,a.payload
+                SELECT a.id,a.kind,COALESCE(u.username,a.actor_username_snapshot,'已刪除帳號') AS actor,a.occurred_at,a.payload
                   FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id WHERE a.id=?
                 """, activityMapper(), id);
         if (rows.isEmpty()) throw ApiException.notFound("找不到維修工作紀錄。");
@@ -964,7 +964,7 @@ public class MaintenanceService {
 
     private ApiDtos.MaintenanceActivityResponse activityByClientId(UUID incidentId, UUID clientEventId) {
         List<ApiDtos.MaintenanceActivityResponse> rows = jdbcTemplate.query("""
-                SELECT a.id,a.kind,u.username AS actor,a.occurred_at,a.payload
+                SELECT a.id,a.kind,COALESCE(u.username,a.actor_username_snapshot,'已刪除帳號') AS actor,a.occurred_at,a.payload
                   FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id
                  WHERE a.incident_id=? AND a.client_event_id=?
                 """, activityMapper(), incidentId, clientEventId);

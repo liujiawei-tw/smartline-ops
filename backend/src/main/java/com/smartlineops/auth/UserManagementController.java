@@ -35,4 +35,10 @@ public class UserManagementController {
     public ManagedUser resetPassword(@PathVariable UUID id, @Valid @RequestBody PasswordReset request, Authentication authentication) {
         return service.resetPassword(id, request, authentication);
     }
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> delete(@PathVariable UUID id, @Valid @RequestBody UserDelete request, Authentication authentication) {
+        service.delete(id, request, authentication);
+        return ResponseEntity.noContent().build();
+    }
+
 }

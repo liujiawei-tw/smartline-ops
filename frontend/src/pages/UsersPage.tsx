@@ -6,7 +6,7 @@ import { EmptyState, ErrorNotice, LoadingState, PageHeading } from "../component
 import { timeLabel } from "../lib/presentation";
 import type { ManagedUser, Page, User, UserRole } from "../types";
 
-type EditorMode = "create" | "edit" | "password";
+type EditorMode = "create" | "edit" | "password" | "delete";
 const roles: UserRole[] = ["VIEWER", "ENGINEER", "ADMIN"];
 const roleNames: Record<UserRole, string> = { VIEWER: "產線人員", ENGINEER: "維修工程師", ADMIN: "管理者" };
 
@@ -79,13 +79,22 @@ export function UsersPage({ user }: { user: User }) {
     if (mode === "create" && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(username.trim())) {
       setFormError("帳號需以英文字母或數字開頭，可使用英數字、句點、底線及連字號，最多 80 字元。"); return;
     }
-    if (mode !== "edit") {
+    if (mode === "delete") {
+      if (!selected || confirmation !== selected.username) { setFormError("請完整輸入欲刪除的帳號名稱。"); return; }
+      if (!window.confirm(`永久刪除帳號 ${selected.username}？此操作無法復原；歷史維修及稽核資料會保留。`)) return;
+    }
+    if (mode === "create" || mode === "password") {
       if (Array.from(password).length < 1 || Array.from(password).length > 4) { setFormError("密碼請輸入 1–4 個字元，不限字母、數字或符號。"); return; }
       if (password !== confirmation) { setFormError("兩次密碼不一致，請重新確認。"); return; }
     }
     setBusy(true);
     try {
       let saved: ManagedUser;
+      if (mode === "delete" && selected) {
+        await api.users.delete(selected.id, selected.version, confirmation);
+        setNotice(`已永久刪除帳號 ${selected.username}，歷史維修與稽核資料已保留。`);
+        closeEditor(); setRefresh((value) => value + 1); return;
+      }
       if (mode === "create") {
         saved = await api.users.create({ username: username.trim(), password, role });
         setNotice(`已建立帳號 ${saved.username}，現在可以登入。請透過適當管道將密碼提供給本人。`);
@@ -104,7 +113,7 @@ export function UsersPage({ user }: { user: User }) {
   };
 
   return <main className="page users-page">
-    <PageHeading title="使用者管理" detail="新增帳號、調整使用權限或重設密碼。帳號停用後，原有維修資料仍會保留。" action={<button className="button button-primary" disabled={busy} onClick={() => openEditor("create")}><Icon name="plus" />新增使用者</button>} />
+    <PageHeading title="使用者管理" detail="新增帳號、調整權限、重設密碼或永久刪除帳號。歷史維修及稽核資料會保留。" action={<button className="button button-primary" disabled={busy} onClick={() => openEditor("create")}><Icon name="plus" />新增使用者</button>} />
     {notice && <div className="success-notice" role="status">{notice}</div>}
     <div className="users-toolbar">
       <form className="users-search" role="search" onSubmit={(event) => { event.preventDefault(); setPage(0); setQuery(search.trim()); setRefresh((value) => value + 1); }}>
@@ -125,24 +134,25 @@ export function UsersPage({ user }: { user: User }) {
         <div className="users-pagination"><span aria-live="polite">第 {data?.totalPages ? page + 1 : 0} / {data?.totalPages ?? 0} 頁</span><div><button className="button button-secondary" disabled={loading || busy || page === 0} onClick={() => setPage((value) => value - 1)}>上一頁</button><button className="button button-secondary" disabled={loading || busy || !data || page + 1 >= data.totalPages} onClick={() => setPage((value) => value + 1)}>下一頁</button></div></div>
       </section>
       {mode && <section className="user-editor" ref={editorRef} aria-labelledby="user-editor-heading">
-        <div className="user-editor-heading"><h2 id="user-editor-heading" ref={headingRef} tabIndex={-1}>{mode === "create" ? "新增使用者" : mode === "password" ? "重設使用者密碼" : "編輯使用權限"}</h2><button className="text-button" disabled={busy} onClick={closeEditor}>關閉</button></div>
+        <div className="user-editor-heading"><h2 id="user-editor-heading" ref={headingRef} tabIndex={-1}>{mode === "create" ? "新增使用者" : mode === "password" ? "重設使用者密碼" : mode === "delete" ? "永久刪除帳號" : "編輯使用權限"}</h2><button className="text-button" disabled={busy} onClick={closeEditor}>關閉</button></div>
         {selected && <p className="user-editor-target">帳號 <strong>{selected.username}</strong></p>}
         {formError && <ErrorNotice message={formError} />}
         {conflict && <button className="button button-secondary" disabled={busy} onClick={() => void reloadSelected()}>載入此使用者最新設定</button>}
         <form onSubmit={(event) => void submit(event)}><fieldset disabled={busy || conflict}>
           {mode === "create" && <label className="field-label" htmlFor="new-user-username">帳號<input id="new-user-username" name="new-user-username" autoComplete="off" required maxLength={80} value={username} onChange={(event) => setUsername(event.target.value)} aria-describedby="username-help" /><small id="username-help">英數字開頭，可含句點、底線、連字號，最多 80 字元。建立後無法變更。</small></label>}
-          {mode !== "password" && <>
+          {(mode === "create" || mode === "edit") && <>
             <label className="field-label">角色<select value={role} disabled={mode === "edit" && isSelf} onChange={(event) => setRole(event.target.value as UserRole)}>{roles.map((value) => <option key={value} value={value}>{roleNames[value]}</option>)}</select><small>產線人員可查詢；工程師可新增維修；管理者可管理帳號及系統。</small></label>
             {mode === "edit" && <label className="field-label">帳號狀態<select value={enabled ? "enabled" : "disabled"} disabled={isSelf} onChange={(event) => setEnabled(event.target.value === "enabled")}><option value="enabled">啟用</option><option value="disabled">停用</option></select><small>停用會中止原有登入，不會刪除維修紀錄。</small></label>}
             {isSelf && <p className="user-form-context">為保留管理入口，無法調整自己的角色或停用自己。更改本人密碼請使用右上角「更改密碼」。</p>}
           </>}
-          {mode !== "edit" && <>
+          {(mode === "create" || mode === "password") && <>
             {mode === "password" && <p className="user-form-context">確認後將立即替換 <strong>{selected?.username}</strong> 的密碼，並使該帳號的原有登入失效。請先確認對象。</p>}
             <label className="field-label" htmlFor="managed-user-password">{mode === "create" ? "登入密碼" : "新密碼"}<input id="managed-user-password" name="managed-user-password" type="password" autoComplete="new-password" required maxLength={8} value={password} onChange={(event) => setPassword(event.target.value)} aria-describedby="managed-password-help" /><small id="managed-password-help">1–4 個字元，不限字母、數字或符號。既有密碼不會顯示。</small></label>
             <label className="field-label" htmlFor="managed-user-password-confirmation">再次輸入密碼<input id="managed-user-password-confirmation" name="managed-user-password-confirmation" type="password" autoComplete="new-password" required maxLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label>
           </>}
-          <div className="user-editor-actions"><button className={`button ${mode === "password" ? "button-warning" : "button-primary"}`} disabled={busy || conflict || (mode === "edit" && isSelf)}>{busy ? "正在儲存…" : mode === "create" ? "建立使用者" : mode === "password" ? `確認重設 ${selected?.username} 的密碼` : "儲存帳號設定"}</button><button type="button" className="button button-secondary" disabled={busy} onClick={closeEditor}>取消</button></div>
-        </fieldset></form>
+          {mode === "delete" && <><p className="user-form-context">永久刪除後，帳號與登入資格無法復原；歷史維修、對話及稽核資料保留，且無法再以此帳號存取。</p><label className="field-label" htmlFor="delete-user-confirmation">請輸入帳號 {selected?.username} 確認刪除<input id="delete-user-confirmation" autoComplete="off" required maxLength={80} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label></>}
+          <div className="user-editor-actions"><button className={`button ${mode === "password" || mode === "delete" ? "button-warning" : "button-primary"}`} disabled={busy || conflict || (mode === "edit" && isSelf)}>{busy ? "正在儲存…" : mode === "create" ? "建立使用者" : mode === "password" ? `確認重設 ${selected?.username} 的密碼` : mode === "delete" ? "永久刪除帳號" : "儲存帳號設定"}</button><button type="button" className="button button-secondary" disabled={busy} onClick={closeEditor}>取消</button></div>
+        </fieldset></form>{mode === "edit" && !isSelf && <button type="button" className="button button-warning" disabled={busy} onClick={() => openEditor("delete", selected)}>永久刪除帳號</button>}
       </section>}
     </div>
   </main>;

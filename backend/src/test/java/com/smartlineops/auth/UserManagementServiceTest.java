@@ -116,4 +116,31 @@ class UserManagementServiceTest {
         assertThatThrownBy(() -> service.create(new UserCreate("x", "1234", "SUPER_ADMIN"), admin)).isInstanceOf(ApiException.class);
         verifyNoInteractions(jdbc);
     }
+    @Test
+    void permanentDeletionArchivesHistoryAndRejectsWrongConfirmation() {
+        assertThatThrownBy(() -> service.delete(targetId, new UserDelete(3L, "wrong"), admin))
+                .isInstanceOf(ApiException.class).hasMessageContaining("不一致");
+        verify(jdbc, never()).update(startsWith("DELETE FROM app_users"), any(Object[].class));
+        service.delete(targetId, new UserDelete(3L, "operator"), admin);
+        verify(jdbc).update(startsWith("INSERT INTO deleted_user_accounts"), any(Object[].class));
+        verify(jdbc, times(7)).update(startsWith("INSERT INTO deleted_user_references"), any(Object[].class));
+        verify(jdbc).update(startsWith("DELETE FROM app_users"), eq(targetId), eq(3L));
+    }
+
+    @Test
+    void permanentDeletionRejectsSelfLastAdministratorAndViewer() {
+        ManagedUser self = new ManagedUser(actorId, "admin", "ADMIN", true, 0, Instant.EPOCH, Instant.EPOCH);
+        when(jdbc.query(contains("FROM app_users WHERE id=?"), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(self));
+        assertThatThrownBy(() -> service.delete(actorId, new UserDelete(0L, "admin"), admin))
+                .isInstanceOf(ApiException.class).hasMessageContaining("不能");
+        ManagedUser last = new ManagedUser(targetId, "last", "ADMIN", true, 3, Instant.EPOCH, Instant.EPOCH);
+        when(jdbc.query(contains("FROM app_users WHERE id=?"), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(last));
+        when(jdbc.queryForObject(contains("enabled=true AND role='ADMIN'"), eq(Integer.class))).thenReturn(1);
+        assertThatThrownBy(() -> service.delete(targetId, new UserDelete(3L, "last"), admin))
+                .isInstanceOf(ApiException.class).hasMessageContaining("至少");
+        var viewer = new UsernamePasswordAuthenticationToken("viewer", null, List.of(new SimpleGrantedAuthority("ROLE_VIEWER")));
+        assertThatThrownBy(() -> service.delete(targetId, new UserDelete(3L, "last"), viewer)).isInstanceOf(ApiException.class);
+        verify(jdbc, never()).update(startsWith("DELETE FROM app_users"), any(Object[].class));
+    }
+
 }

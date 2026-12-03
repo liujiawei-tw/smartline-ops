@@ -264,3 +264,13 @@
 - 依使用者明確要求，提交目前累積程式碼、V6 migration、測試及 UI/UX 原型文件至 `feature/smartline-ops-mvp`。基準 `e8ce7b8`，遠端 main 相同，遠端功能分支 `5f79abb` 為本機祖先，可正常推進。
 - PASS：`git fetch origin main feature/smartline-ops-mvp`、`git diff --check`；216 個可提交檔案的常見金鑰格式及本機長機密值比對未發現命中，`.env` 與持久資料維持忽略。
 - 本輪僅提交及推送；應用測試未重跑（NOT_RUN），前節 85 tests 等結果為先前實測紀錄。未合併 main、未操作容器或正式主機；既有 CI 由功能分支推送觸發，結果以該提交的 Actions 紀錄為準。
+
+## 2026-12-03 恢復運轉 MCP 與永久刪除帳號
+
+- 工作台恢復運轉：人工確認後私有 MCP restore_equipment_operation（ENGINEER/ADMIN、參數綁定、120秒單次grant）；限定單一無警報設備、不結案。工業 expectedOccurrences={} 防止新警報被RESTORE清除。啟動器先備份持久flow再升級。
+- 查核：助手解除警報走 preview_alarm_clear/confirm_alarm_clear 真實 MCP；既有模擬控制頁是直接 REST 工業指令。
+- 管理者編輯區可永久刪除帳號，輸入名稱＋再次確認；自己、最後啟用管理者、過期版本及錯誤名稱受保護。V8保存刪除身分／原引用快照與DELETE稽核，歷史維修、對話及草稿保留，作者姓名使用快照。移除登入資料後舊session及MCP scope失效。
+- PASS：使用者管理10 tests；警報/恢復及scope共9 tests；Node restore-guard-flow及alarm-clear-flow；前端build；Docker backend/web/industrial build/up；impeccable detect []、diff check。
+- V8前備份 data/backups/before-user-deletion-v8.dump（3,566,068 bytes）；V8實際成功。真實restore-account-smoke.py PASS：正常VS-002經HTTP/MCP恢復；新增獨立QA後DELETE刪除；歷史事件、身分稽核、原關聯快照保留。管理QA帳號finally停用，沒有刪既有使用者。
+- 容器更新短暫名稱衝突後已排除；既有語音開發Jackson注入錯誤由工作樹最新版修正後重建健康UP，Nginx重載。語音與原型搬移既有未提交變更保留。
+- NOT_RUN：本輪瀏覽器點擊與實機；未推送、合併或部署VPS。

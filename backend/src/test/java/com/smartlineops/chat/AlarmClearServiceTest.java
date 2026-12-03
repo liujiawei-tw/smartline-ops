@@ -103,4 +103,21 @@ class AlarmClearServiceTest {
                 .isInstanceOf(ApiException.class).hasMessageContaining("狀態已改變");
         verifyNoInteractions(industrial);
     }
+    @Test
+    void restoreRequiresOperatorAndNoActiveAlarms() {
+        assertThatThrownBy(() -> service.restore(equipmentCode, auth("VIEWER"))).isInstanceOf(ApiException.class);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(equipmentCode))).thenReturn(1);
+        assertThatThrownBy(() -> service.restore(equipmentCode, auth("ENGINEER"))).isInstanceOf(ApiException.class);
+        verifyNoInteractions(industrial);
+    }
+
+    @Test
+    void restoreSendsSingleEquipmentWithOccurrenceGuard() {
+        active.clear();
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(equipmentCode))).thenReturn(1);
+        when(industrial.sendCommand(any(), anyMap())).thenReturn(new ApiDtos.CommandResponse(UUID.randomUUID(), true));
+        assertThat(service.restore(equipmentCode, auth("ENGINEER")).accepted()).isTrue();
+        verify(industrial).sendCommand(new ApiDtos.CommandRequest("RESTORE", equipmentCode, null, null), Map.of());
+    }
+
 }

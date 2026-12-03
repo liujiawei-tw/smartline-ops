@@ -121,3 +121,9 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 結案可沿用同一案件前輪 USER 的恢復描述或已排除案件最後一筆正式 RESOLVED 紀錄，不能使用 ASSISTANT 推測或其他案件紀錄；本輪仍須要求結案。報修與維修結果不會自動清除設備警報。自然語言回歸腳本 `scripts/validate/natural-maintenance-flow.py` 需要 Python bcrypt；建立獨立測試工程師、保留測試資料並在 finally 停用帳號，不需現有帳號密碼。
 
 工作台補充：無本人草稿時 `GET /api/incidents/{id}/workspace-draft` 回 204。`POST /api/incidents/{id}/workspace-report`（ENGINEER/ADMIN、CSRF）讀取同案件完整活動，透過既有 Gemini 整理，回 `{actionTaken}`；不寫入正式紀錄，需人工核對。CHECK_RESULT 的伺服器 payload.text 包含診斷項目與工程師選定結果。
+
+### 恢復運轉 MCP 與永久刪除帳號（2026-12-03）
+
+- ENGINEER/ADMIN：`POST /api/incidents/{id}/restore-operation`，CSRF，設備由事件決定；人工確認後私有 MCP `restore_equipment_operation` 使用參數綁定、120 秒單次授權。設備仍有警報則拒絕，工業 RESTORE 用 expectedOccurrences={} 防止新警報競態；不自動結案。回 `{accepted,tool,data}`。
+- ADMIN：`DELETE /api/admin/users/{id}`，JSON `{version,usernameConfirmation}`，成功204。拒絕刪除自己、最後啟用管理員、版本或名稱不符。原 session/scope 即時失效。V8 保留歷史資料、刪除身分快照、原始引用與 DELETE 稽核，移除登入帳號及其密碼雜湊。
+- 查核：助手警報解除為 `preview_alarm_clear` → `confirm_alarm_clear` 真實 Streamable HTTP MCP；模擬控制頁既有 `/api/simulation/commands` 是直接受權 REST 工業控制。

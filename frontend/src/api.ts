@@ -5,6 +5,7 @@ import type {
   ChatSession,
   EquipmentDetails,
   Incident,
+  IncidentActivity,
   KnowledgeDocument,
   LinesResponse,
   MaintenanceDraft,
@@ -146,6 +147,15 @@ export const api = {
     if (equipmentCode) query.set("equipmentCode", equipmentCode);
     return request<Page<Incident>>("/api/incidents?" + query);
   },
+  incident: (id: string) => request<Incident>(`/api/incidents/${encodeURIComponent(id)}`),
+  incidentActivities: (id: string) =>
+    request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=0&size=100`),
+  createIncidentActivity: (id: string, input: { clientEventId: string; kind: "NOTE" | "CHECK_RESULT"; payload: Record<string, unknown> }) =>
+    request<IncidentActivity>(`/api/incidents/${encodeURIComponent(id)}/activities`, { method: "POST", body: json(input) }),
+  workspaceDraft: (incidentId: string) =>
+    request<MaintenanceDraft | null>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`),
+  createWorkspaceDraft: (incidentId: string) =>
+    request<MaintenanceDraft>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`, { method: "POST", body: json({}) }),
   records: (equipmentCode?: string) => {
     const query = new URLSearchParams({ page: "0", size: "100" });
     if (equipmentCode) query.set("equipmentCode", equipmentCode);

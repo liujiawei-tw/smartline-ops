@@ -19,7 +19,11 @@ export function LoginPage({ onLogin, error: initialError }: { onLogin: (user: Us
     try {
       const user = await api.auth.login(username.trim(), password);
       onLogin(user);
-      navigate("/monitoring", { replace: true });
+      const from = location.state?.from as { pathname?: string; search?: string; hash?: string } | undefined;
+      const destination = from?.pathname && from.pathname !== "/login"
+        ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+        : user.role !== "VIEWER" && window.matchMedia("(max-width: 1023px)").matches ? "/workspace" : "/monitoring";
+      navigate(destination, { replace: true });
     } catch (cause) {
       setError(cause instanceof ApiError ? cause.message : "登入服務暫時無法使用，請稍後再試。 ");
     } finally {

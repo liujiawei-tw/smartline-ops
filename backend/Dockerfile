@@ -4,7 +4,7 @@ WORKDIR /workspace
 COPY pom.xml ./pom.xml
 COPY mvnw ./mvnw
 COPY .mvn ./.mvn
-RUN chmod +x ./mvnw && ./mvnw -B -ntp -DskipTests dependency:go-offline
+RUN sed -i 's/\r$//' ./mvnw && chmod +x ./mvnw && ./mvnw -B -ntp -DskipTests dependency:go-offline
 COPY src ./src
 RUN ./mvnw -B -ntp -DskipTests package
 

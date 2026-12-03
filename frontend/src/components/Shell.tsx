@@ -5,10 +5,10 @@ import { Icon } from "./Icon";
 import type { User } from "../types";
 
 const links = [
-  { to: "/monitoring", label: "產線監控", short: "監控", icon: "monitor" as const },
+  { to: "/workspace", label: "工作台", short: "工作台", icon: "maintenance" as const },
+  { to: "/monitoring", label: "設備", short: "設備", icon: "monitor" as const },
   { to: "/assistant", label: "AI 助手", short: "AI 助手", icon: "assistant" as const },
-  { to: "/maintenance", label: "維修紀錄", short: "維修", icon: "maintenance" as const },
-  { to: "/knowledge", label: "知識文件", short: "知識庫", icon: "knowledge" as const },
+  { to: "/maintenance", label: "紀錄", short: "紀錄", icon: "knowledge" as const },
 ];
 
 export function Shell({ user, onLogout }: { user: User; onLogout: () => Promise<void> }) {
@@ -41,8 +41,9 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => Promise<
         <div className="environment-tag"><span className="pulse-dot" />模擬產線環境</div>
         <nav className="side-nav">
           <p className="nav-caption">工作台</p>
-          {links.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}><span className="nav-icon"><Icon name={item.icon} /></span><span>{item.label}</span></NavLink>)}
-          {user.role === "ADMIN" && <><p className="nav-caption nav-caption-spaced">管理</p><NavLink to="/users" className={({ isActive }) => `nav-link${isActive ? " active" : ""}`} aria-label="使用者管理"><span className="nav-icon"><Icon name="user" /></span><span>使用者管理</span></NavLink></>}
+          {links.map((item) => <NavLink key={item.to} to={item.to} end={item.to === "/workspace"} className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}><span className="nav-icon"><Icon name={item.icon} /></span><span>{item.label}</span></NavLink>)}
+          <p className="nav-caption nav-caption-spaced">更多功能</p><NavLink to="/knowledge" className={({ isActive }) => `nav-link${isActive ? " active" : ""}`}><span className="nav-icon"><Icon name="knowledge" /></span><span>知識文件</span></NavLink>
+          {user.role === "ADMIN" && <NavLink to="/users" className={({ isActive }) => `nav-link${isActive ? " active" : ""}`} aria-label="使用者管理"><span className="nav-icon"><Icon name="user" /></span><span>使用者管理</span></NavLink>}
           {canSimulate && <NavLink to="/simulator" className={({ isActive }) => `nav-link${isActive ? " active" : ""}`} aria-label="模擬控制"><span className="nav-icon"><Icon name="simulator" /></span><span>模擬控制</span></NavLink>}
         </nav>
         <div className="sidebar-footer"><div className="connection-indicator"><span className="pulse-dot" />內部平台</div><span className="muted-xs">SmartLine-Ops · MVP 5.0</span></div>
@@ -52,7 +53,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => Promise<
         {passwordNotice && <div className="success-notice account-notice" role="status">{passwordNotice}</div>}{showPassword && <section className="password-settings" id="password-settings" aria-label="更改密碼"><form className="password-form" onSubmit={(event) => void changePassword(event)}><h2>更改密碼</h2><p>新密碼為 1–4 個字元，不限字母、數字或符號。</p>{passwordError && <div className="error-notice" role="alert">{passwordError}</div>}<label className="field-label">目前密碼<input type="password" autoComplete="current-password" required value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} /></label><label className="field-label">新密碼<input type="password" autoComplete="new-password" required value={newPassword} onChange={(event) => setNewPassword(event.target.value)} /></label><div className="action-row"><button className="button button-primary" disabled={passwordBusy}>{passwordBusy ? "更新中…" : "儲存新密碼"}</button><button type="button" className="button button-secondary" disabled={passwordBusy} onClick={() => { setShowPassword(false); setCurrentPassword(""); setNewPassword(""); }}>取消</button></div></form></section>}<div className="simulation-notice"><span className="notice-symbol" aria-hidden="true">i</span><span>模擬產線環境 · 畫面數據及設備文件為作品集模擬內容，不連接實體機台。</span></div>
         <div className="route-content" id="main-content" tabIndex={-1}><Outlet /></div>
       </div>
-      <nav className={`mobile-nav${canSimulate ? " admin-nav" : ""}`} aria-label="手機導覽">{links.map((item) => <NavLink key={item.to} to={item.to} className={({ isActive }) => `mobile-nav-item${isActive ? " active" : ""}`}><Icon name={item.icon} size={19} /><small>{item.short}</small></NavLink>)}{canSimulate && <NavLink to={user.role === "ADMIN" ? "/users" : "/simulator"} className={({ isActive }) => `mobile-nav-item${isActive ? " active" : ""}`}><Icon name={user.role === "ADMIN" ? "user" : "simulator"} size={19} /><small>{user.role === "ADMIN" ? "管理" : "模擬"}</small></NavLink>}</nav>
+      <nav className="mobile-nav" aria-label="手機導覽">{links.map((item) => <NavLink key={item.to} to={item.to} end={item.to === "/workspace"} className={({ isActive }) => `mobile-nav-item${isActive ? " active" : ""}`}><Icon name={item.icon} size={19} /><small>{item.short}</small></NavLink>)}</nav>
     </div>
   );
 }

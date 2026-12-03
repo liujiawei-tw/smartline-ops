@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-export type IconName = "monitor" | "assistant" | "maintenance" | "knowledge" | "simulator" | "conveyor" | "robot" | "vision" | "devices" | "trend" | "alert" | "offline" | "external" | "refresh" | "plus" | "user" | "microphone" | "stop";
+export type IconName = "monitor" | "assistant" | "maintenance" | "knowledge" | "simulator" | "conveyor" | "robot" | "vision" | "devices" | "trend" | "alert" | "offline" | "external" | "refresh" | "plus" | "user" | "microphone" | "stop" | "chevron" | "close";
 
 const shapes: Record<IconName, ReactNode> = {
   monitor: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8M12 17v4M7 13l3-3 2 2 4-4" /></>,
@@ -21,6 +21,8 @@ const shapes: Record<IconName, ReactNode> = {
   user: <><circle cx="12" cy="8" r="3.3" /><path d="M5 20a7 7 0 0 1 14 0" /></>,
   microphone: <><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6" /></>,
   stop: <><rect x="6" y="6" width="12" height="12" rx="2" /></>,
+  chevron: <path d="m9 18 6-6-6-6" />,
+  close: <path d="m18 6-12 12M6 6l12 12" />,
 };
 
 export function Icon({ name, size = 17, className }: { name: IconName; size?: number; className?: string }) {

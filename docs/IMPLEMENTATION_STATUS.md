@@ -1,5 +1,20 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 2026-12-03 現場維修工作台 UI/UX 改版
+
+- 依 `docs/ui-ux/UI_UX_SPEC.md`、原型與 tokens 實作首頁、維修工作區、AI 排查、活動時間軸、文字／語音紀錄、工作台草稿、離線 outbox、報告確認、恢復驗證及四項主要導覽。保留原監控、設備、AI 助手及紀錄功能。V7 migration 僅加欄位、草稿來源及活動表／索引。
+- `frontend: npm run build`：PASS，TypeScript 與 Vite production build 完成，711 modules；既有 EquipmentPage chunk 約 533 kB 警告仍在。
+- `backend/mvnw.cmd -f backend/pom.xml -B -ntp test`：PASS，85 tests，0 failures/errors/skipped；結案守門修正後再跑全套 85 tests 同樣 PASS。
+- `python -u scripts/validate/natural-maintenance-flow.py`：首輪在正式紀錄建立後未沿用同輪已確認 RESOLVED 結果結案（FAIL）；調整結案證據後重跑全數 PASS，真實 Gemini、MCP、HTTP 與 PostgreSQL 驗證新報修、草稿、冪等正式紀錄及結案。驗證事件 `INC-20261203-872df11a`、紀錄 `MR-20261203-5957373c`；腳本建立的 QA 帳號已停用，事件與紀錄保留。
+- 變更前本機 PostgreSQL 備份 `data/backups/before-maintenance-ux-v7.dump`：PASS（3,251,396 bytes；Git 忽略）。`docker compose build backend web` 及修正 Dockerfile 換行後重建：PASS；`docker compose up -d --no-deps backend web`：PASS。db 健康、industrial 保持運作。Flyway 由 v5 套用 V6、V7 成功，目前 v7；匿名 CSRF endpoint HTTP 200。
+- Browser 初次檢查發現未登入時 App 建構首頁路由錯誤，`defaultRoute` 對 null user 讀取 role，已修正並在正式 Docker web bundle 驗證登入及登入後工作台載入。已使用本機 ENGINEER QA 帳號開啟既有維修事件；工作台呈現真實事件、設備指標、告警狀態、AI 排查入口及四項手機導覽。
+- 響應式瀏覽器驗收：360、390、768、1024、1440px 均實際檢視，畫面無水平溢出；360/390 為手機單欄及底部導覽、768/1024/1440 為雙欄工作台。初測 768px 因 CSS breakpoint 落在單欄，已移除 900px 單欄覆蓋，重建後確認 grid 為 285px + 347px。各尺寸工作台畫面已在本次驗收瀏覽器輸出截圖。
+- 原型原始碼與 11 張參考截圖已檢視，正式畫面與 mobile/tablet/desktop 元件層級和配色作視覺比對。Codex 瀏覽器安全政策拒絕開啟 `file://` 原型，未以 localhost 或其他方式繞過。真實裝置錄音及實機瀏覽器未驗證。
+- Skills：`ui-ux-pro-max` 與 `impeccable` 指引已讀取並應用於行動優先、觸控、對比及一致性檢查；最終 `impeccable detect --json`（App、維修頁、報告頁及 styles）回傳 `[]`。
+- Docker 本機最終狀態：backend health `UP`；backend、web、db（healthy）、industrial 均運行；`/login` HTTP 200。web 在 768px 修正後重建成功。QA 瀏覽器帳號完成後已停用並新增稽核事件。
+- Prototype 原始碼、tokens 與 11 張參考截圖已檢視；Codex 瀏覽器安全政策拒絕開啟 `file://` 原型，依政策未以 localhost 或其他方式繞過。
+- `git fetch origin` 因網路／DNS與 `.git/FETCH_HEAD` 寫入權限失敗；開始改造時本機分支與快取 `origin/main` 同為 `9b86b5c`。未推送、合併或部署。Git 工作樹另有使用者原先移動原型至 `docs/ui-ux/` 的未提交搬移，保留未提交狀態。
+
 ## 2026-12-03 本機程式碼提交與推送
 
 - 依使用者明確授權，將基準 `7b04ce4` 後累積的本機程式、測試、文件與合成資料整理提交至 `feature/smartline-ops-mvp`，不合併 main、不操作正式主機。

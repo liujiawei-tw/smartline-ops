@@ -108,7 +108,11 @@ public final class ApiDtos {
 
     public record IncidentResponse(UUID id, String incidentNo, String equipmentCode, String status, int version,
                                    List<UUID> alarmOccurrenceIds, String causeStatus, String confirmedCause,
-                                   Instant openedAt, Instant resolvedAt, Instant closedAt) {
+                                   Instant openedAt, Instant resolvedAt, Instant closedAt, Instant startedAt) {
+    }
+
+    public record MaintenanceActivityResponse(UUID id, String kind, String actor, Instant occurredAt,
+                                              Map<String, Object> payload) {
     }
 
     public record MaintenanceRecordResponse(UUID id, String recordNo, UUID incidentId, String equipmentCode,

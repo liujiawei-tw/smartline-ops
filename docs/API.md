@@ -56,6 +56,13 @@ POST /api/maintenance/records {equipmentCode,incidentId,alarmOccurrenceIds,cause
 draft {id,version,state,payload,missingFields,expiresAt}；PATCH /api/maintenance/drafts/{id} {version,payload}（後端欄位 whitelist）；POST .../{id}/confirm {version}，backend 生成並消耗 server confirmation token，回正式 record；DELETE .../{id} 204。
 POST /api/diagnosis/feedback {messageId?,recordId?,incidentId?,helpful?,comment?} => {id,confirmedAt}，至少一個合法關聯，server 驗證所有權/權限。
 
+### 現場維修工作台（Flyway V7）
+
+- `GET /api/incidents/{id}` 回事件完整 DTO，新增 `startedAt`（首次進入 IN_REPAIR 時記錄）。`GET /api/incidents/{id}/activities?page=0&size=50` 回分頁時間軸，活動含 `{id,kind,actor,occurredAt,payload}`。
+- ENGINEER／ADMIN：`POST /api/incidents/{id}/activities` `{clientEventId,kind,payload}` 新增 `NOTE` 或 `CHECK_RESULT`；相同事件及 clientEventId 重送會回原活動（200），不同內容衝突回 409，首次建立回 201。使用者、時間及事件關聯由伺服器決定。
+- ENGINEER／ADMIN：`GET /api/incidents/{id}/workspace-draft` 取回本人工作台草稿（不存在回空內容）；`POST` 建立或取回本人同事件的 PENDING 草稿。payload 預填設備、事件、警報及已有原因／文字紀錄；事件草稿不會覆蓋聊天來源草稿。正式紀錄仍須使用既有 `/api/maintenance/drafts/{id}/confirm` 確認流程。
+- V7 只新增 `maintenance_incidents.started_at`、草稿 `origin`、活動時間軸表及索引；migration 為加欄位／新表，保留既有資料。
+
 ## Knowledge
 
 GET /api/knowledge/documents 分頁，GET .../{id} => {id,logicalDocumentId,title,filename,documentType,modelCode,version,status,createdAt,chunkCount,errorSummary?}。

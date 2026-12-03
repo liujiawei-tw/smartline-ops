@@ -52,7 +52,7 @@ public class MaintenanceService {
                 SELECT d.id
                   FROM maintenance_drafts d
                   JOIN chat_sessions s ON s.id=?
-                 WHERE d.user_id=? AND d.state='PENDING' AND d.expires_at>now()
+                 WHERE d.user_id=? AND d.origin='CHAT' AND d.state='PENDING' AND d.expires_at>now()
                    AND ((s.incident_id IS NOT NULL AND d.incident_id=s.incident_id)
                         OR (d.incident_id IS NULL AND d.session_id=?))
                  ORDER BY d.updated_at DESC,d.id
@@ -83,12 +83,12 @@ public class MaintenanceService {
             List<String> order = List.of("OPEN", "DIAGNOSING", "IN_REPAIR", "RESOLVED", "CLOSED");
             if ("CLOSED".equals(current.status())) throw ApiException.conflict("已結案事件不可修改，復發請建立新報修單。");
             if ("RESOLVED".equals(current.status()) && "IN_REPAIR".equals(target)) {
-                return patchIncident(id, new IncidentPatch(current.version(), target, null, null, null, null));
+                return patchIncident(id, new IncidentPatch(current.version(), target, null, null, null, null), authentication);
             }
             if (order.indexOf(target) < order.indexOf(current.status())) throw ApiException.conflict("此狀態無法回退。");
             while (!current.status().equals(target)) {
                 String next = order.get(order.indexOf(current.status()) + 1);
-                current = patchIncident(id, new IncidentPatch(current.version(), next, null, null, null, null));
+                current = patchIncident(id, new IncidentPatch(current.version(), next, null, null, null, null), authentication);
             }
             return current;
         });
@@ -110,6 +110,13 @@ public class MaintenanceService {
                     """, incidentId, equipmentId, number, Timestamp.from(opened),
                     request.assignedUserId() == null ? actor : enabledUserId(request.assignedUserId()));
             linkIncidentAlarms(incidentId, equipmentId, alarms, opened);
+            insertStateActivity(incidentId, actor, null, "OPEN", opened);
+            if (!alarms.isEmpty()) {
+                jdbcTemplate.update("""
+                        INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
+                        VALUES (?,?,?,'ALARM_LINK',?,?::jsonb)
+                        """, UUID.randomUUID(), incidentId, actor, Timestamp.from(opened), json(Map.of("occurrenceIds", alarms)));
+            }
         });
         return incident(incidentId);
     }
@@ -125,7 +132,103 @@ public class MaintenanceService {
         return page(ids.stream().map(this::incident).toList(), page, size, total == null ? 0 : total);
     }
 
-    public ApiDtos.IncidentResponse patchIncident(UUID id, IncidentPatch patch) {
+    public ApiDtos.IncidentResponse getIncident(UUID id) { return incident(id); }
+
+    public ApiDtos.PageResponse<ApiDtos.MaintenanceActivityResponse> listActivities(UUID incidentId, int page, int size) {
+        validatePage(page, size);
+        ensureIncidentExists(incidentId);
+        Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_activity WHERE incident_id=?", Long.class, incidentId);
+        List<ApiDtos.MaintenanceActivityResponse> items = jdbcTemplate.query("""
+                SELECT a.id,a.kind,u.username AS actor,a.occurred_at,a.payload
+                  FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id
+                 WHERE a.incident_id=? ORDER BY a.occurred_at,a.id LIMIT ? OFFSET ?
+                """, activityMapper(), incidentId, size, page * size);
+        return page(items, page, size, total == null ? 0 : total);
+    }
+
+    public ActivitySave createActivity(UUID incidentId, ActivityCreate request, Authentication authentication) {
+        if (request == null || request.clientEventId() == null) throw ApiException.invalid("clientEventId 必填。");
+        if (request.kind() == null) throw ApiException.invalid("工作紀錄類型必填。");
+        if (!Set.of("NOTE", "CHECK_RESULT").contains(request.kind())) throw ApiException.invalid("只允許新增文字紀錄或排查結果。");
+        UUID actor = userId(authentication.getName());
+        Map<String, Object> payload = canonicalActivityPayload(request.kind(), request.payload(), incidentId);
+        return transactionTemplate.execute(status -> {
+            String incidentStatus = jdbcTemplate.query("SELECT status FROM maintenance_incidents WHERE id=? FOR UPDATE",
+                    rs -> rs.next() ? rs.getString(1) : null, incidentId);
+            if (incidentStatus == null) throw ApiException.notFound("找不到指定維修事件。");
+            ApiDtos.MaintenanceActivityResponse existing = activityByClientId(incidentId, request.clientEventId());
+            if (existing != null) {
+                if (!existing.kind().equals(request.kind()) || !existing.payload().equals(payload)) {
+                    throw ApiException.conflict("相同 clientEventId 已用於不同的工作紀錄。");
+                }
+                return new ActivitySave(existing, false);
+            }
+            if ("CLOSED".equals(incidentStatus)) throw ApiException.conflict("已結案事件不可新增工作紀錄。");
+            UUID id = UUID.randomUUID();
+            Instant now = Instant.now();
+            UUID messageId = payload.containsKey("diagnosisMessageId") ? UUID.fromString(payload.get("diagnosisMessageId").toString()) : null;
+            jdbcTemplate.update("""
+                    INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,message_id,client_event_id,occurred_at,payload)
+                    VALUES (?,?,?,?,?,?,?,?::jsonb)
+                    """, id, incidentId, actor, request.kind(), messageId, request.clientEventId(), Timestamp.from(now), json(payload));
+            return new ActivitySave(activity(id), true);
+        });
+    }
+
+    public ApiDtos.MaintenanceDraftResponse workspaceDraft(UUID incidentId, Authentication authentication) {
+        UUID owner = userId(authentication.getName());
+        ensureIncidentExists(incidentId);
+        UUID id = jdbcTemplate.query("""
+                SELECT id FROM maintenance_drafts
+                 WHERE user_id=? AND incident_id=? AND origin='WORKSPACE' AND state='PENDING'
+                 ORDER BY updated_at DESC,id LIMIT 1
+                """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, owner, incidentId);
+        if (id == null) return null;
+        return draft(id);
+    }
+
+    public ApiDtos.MaintenanceDraftResponse createWorkspaceDraft(UUID incidentId, Authentication authentication) {
+        UUID owner = userId(authentication.getName());
+        return transactionTemplate.execute(status -> {
+            List<WorkspaceIncident> incidents = jdbcTemplate.query("""
+                    SELECT i.status,e.code AS equipment_code,i.cause_status,i.confirmed_cause
+                      FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id
+                     WHERE i.id=? FOR UPDATE
+                    """, (rs, row) -> new WorkspaceIncident(rs.getString("status"), rs.getString("equipment_code"),
+                    rs.getString("cause_status"), rs.getString("confirmed_cause")), incidentId);
+            if (incidents.isEmpty()) throw ApiException.notFound("找不到指定維修事件。");
+            WorkspaceIncident incident = incidents.getFirst();
+            if ("CLOSED".equals(incident.status())) throw ApiException.conflict("已結案事件不可建立工作草稿。");
+            UUID existing = jdbcTemplate.query("""
+                    SELECT id FROM maintenance_drafts
+                     WHERE user_id=? AND incident_id=? AND origin='WORKSPACE' AND state='PENDING'
+                     ORDER BY updated_at DESC,id LIMIT 1
+                    """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, owner, incidentId);
+            if (existing != null) return draft(existing);
+            UUID id = UUID.randomUUID();
+            Instant now = Instant.now();
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("equipmentCode", incident.equipmentCode());
+            payload.put("incidentId", incidentId.toString());
+            payload.put("alarmOccurrenceIds", incidentAlarmIds(incidentId).stream().map(UUID::toString).toList());
+            payload.put("causeStatus", incident.causeStatus());
+            if (incident.confirmedCause() != null) payload.put("confirmedCause", incident.confirmedCause());
+            List<String> notes = jdbcTemplate.query("""
+                    SELECT payload->>'text'
+                      FROM maintenance_activity
+                     WHERE incident_id=? AND kind='NOTE' AND payload ? 'text'
+                     ORDER BY occurred_at,id
+                    """, (rs, row) -> rs.getString(1), incidentId);
+            if (!notes.isEmpty()) payload.put("notes", String.join("\n", notes));
+            jdbcTemplate.update("""
+                    INSERT INTO maintenance_drafts(id,user_id,incident_id,payload,version,state,expires_at,created_at,updated_at,origin)
+                    VALUES (?,?,?,?::jsonb,0,'PENDING','9999-12-31T00:00:00Z',?,?, 'WORKSPACE')
+                    """, id, owner, incidentId, json(payload), Timestamp.from(now), Timestamp.from(now));
+            return draft(id);
+        });
+    }
+
+    public ApiDtos.IncidentResponse patchIncident(UUID id, IncidentPatch patch, Authentication authentication) {
         return transactionTemplate.execute(status -> {
             IncidentCurrent current = jdbcTemplate.query("""
                     SELECT i.equipment_id,i.status,i.cause_status,i.confirmed_cause,i.assigned_user_id,i.version,e.code AS equipment_code
@@ -152,11 +255,17 @@ public class MaintenanceService {
             jdbcTemplate.update("""
                     UPDATE maintenance_incidents SET status=?,cause_status=?,confirmed_cause=?,assigned_user_id=?,
                         resolved_at=CASE WHEN ? THEN ? ELSE resolved_at END,
-                        closed_at=CASE WHEN ? THEN ? ELSE closed_at END,version=version+1
+                        closed_at=CASE WHEN ? THEN ? ELSE closed_at END,
+                        started_at=CASE WHEN ? THEN COALESCE(started_at,?) ELSE started_at END,version=version+1
                      WHERE id=? AND version=?
                     """, nextStatus, nextCauseStatus, cause, assigned,
                     resetResolvedAt, resolvedAt,
-                    "CLOSED".equals(nextStatus), closedAt, id, current.version());
+                    "CLOSED".equals(nextStatus), closedAt,
+                    "IN_REPAIR".equals(nextStatus) && !"IN_REPAIR".equals(current.status()), Timestamp.from(now),
+                    id, current.version());
+            if (!current.status().equals(nextStatus)) {
+                insertStateActivity(id, userId(authentication.getName()), current.status(), nextStatus, now);
+            }
             if (alarms != null) {
                 jdbcTemplate.update("DELETE FROM incident_fault_events WHERE incident_id=?", id);
                 jdbcTemplate.update("UPDATE fault_events SET incident_id=NULL WHERE incident_id=?", id);
@@ -321,6 +430,14 @@ public class MaintenanceService {
                     id, eventId);
             attachAlarmToIncident(request.incidentId(), alarmId, confirmed);
         }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("recordId", id.toString());
+        payload.put("result", request.result());
+        payload.put("actionTaken", request.actionTaken().trim());
+        jdbcTemplate.update("""
+                INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
+                VALUES (?,?,?,'RECORD_CONFIRMED',?,?::jsonb)
+                """, UUID.randomUUID(), request.incidentId(), actor, Timestamp.from(confirmed), json(payload));
         if ("INPUT_FORM".equals(source) && request.feedback() != null
                 && (request.feedback().helpful() != null || nonBlank(request.feedback().comment()))) {
             insertFeedback(null, id, request.incidentId(), request.feedback().helpful(), request.feedback().comment(), actor);
@@ -415,7 +532,7 @@ public class MaintenanceService {
 
             UUID existingId = jdbcTemplate.query("""
                     SELECT id FROM maintenance_drafts
-                     WHERE user_id=? AND state='PENDING' AND expires_at>now()
+                     WHERE user_id=? AND origin='CHAT' AND state='PENDING' AND expires_at>now()
                        AND ((?::uuid IS NOT NULL AND incident_id=?)
                             OR (session_id=? AND (incident_id IS NULL OR incident_id=?)))
                      ORDER BY updated_at DESC,id LIMIT 1 FOR UPDATE
@@ -488,7 +605,8 @@ public class MaintenanceService {
             UUID linkedIncident = parseUuid(merged.get("incidentId"));
             if (linkedIncident != null) verifyIncidentEquipment(linkedIncident, equipmentId(text(merged.get("equipmentCode"))));
             Instant now = Instant.now();
-            Instant expires = now.plus(properties.getMaintenance().getDraftExpiryMinutes(), ChronoUnit.MINUTES);
+            Instant expires = "WORKSPACE".equals(current.origin()) ? current.expiresAt()
+                    : now.plus(properties.getMaintenance().getDraftExpiryMinutes(), ChronoUnit.MINUTES);
             int changed = jdbcTemplate.update("""
                     UPDATE maintenance_drafts
                        SET payload=?::jsonb,incident_id=?,version=version+1,expires_at=?,updated_at=?
@@ -525,10 +643,11 @@ public class MaintenanceService {
     private ApiDtos.IncidentResponse incident(UUID id) {
         List<ApiDtos.IncidentResponse> rows = jdbcTemplate.query("""
                 SELECT i.id,i.incident_no,e.code AS equipment_code,i.status,i.version,i.cause_status,i.confirmed_cause,
-                       i.opened_at,i.resolved_at,i.closed_at FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id WHERE i.id=?
+                       i.opened_at,i.resolved_at,i.closed_at,i.started_at FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id WHERE i.id=?
                 """, (rs, row) -> new ApiDtos.IncidentResponse(rs.getObject("id", UUID.class), rs.getString("incident_no"),
                 rs.getString("equipment_code"), rs.getString("status"), rs.getInt("version"), incidentAlarmIds(id),
-                rs.getString("cause_status"), rs.getString("confirmed_cause"), instant(rs, "opened_at"), instant(rs, "resolved_at"), instant(rs, "closed_at")), id);
+                rs.getString("cause_status"), rs.getString("confirmed_cause"), instant(rs, "opened_at"), instant(rs, "resolved_at"),
+                instant(rs, "closed_at"), instant(rs, "started_at")), id);
         if (rows.isEmpty()) throw ApiException.notFound("找不到指定維修事件。");
         return rows.getFirst();
     }
@@ -757,9 +876,9 @@ public class MaintenanceService {
     }
 
     private DraftCurrent draftCurrent(UUID id, UUID owner, boolean lock) {
-        String sql = "SELECT version,state,expires_at,payload FROM maintenance_drafts WHERE id=? AND user_id=?" + (lock ? " FOR UPDATE" : "");
+        String sql = "SELECT version,state,expires_at,payload,origin FROM maintenance_drafts WHERE id=? AND user_id=?" + (lock ? " FOR UPDATE" : "");
         DraftCurrent row = jdbcTemplate.query(sql, rs -> rs.next() ? new DraftCurrent(rs.getInt("version"), rs.getString("state"),
-                rs.getTimestamp("expires_at").toInstant(), rs.getString("payload")) : null, id, owner);
+                rs.getTimestamp("expires_at").toInstant(), rs.getString("payload"), rs.getString("origin")) : null, id, owner);
         if (row == null) throw ApiException.notFound("找不到此使用者的維修草稿。");
         return row;
     }
@@ -767,6 +886,93 @@ public class MaintenanceService {
     private Map<String, Object> readMap(String json) {
         try { return objectMapper.readValue(json, new TypeReference<>() { }); }
         catch (Exception exception) { return Map.of(); }
+    }
+
+    private Map<String, Object> canonicalActivityPayload(String kind, Map<String, Object> input, UUID incidentId) {
+        if (input == null) throw ApiException.invalid("payload 不可為空。");
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if ("NOTE".equals(kind)) {
+            if (!Set.of("text", "source").containsAll(input.keySet())) throw ApiException.invalid("工作紀錄欄位不允許。");
+            Object raw = input.get("text");
+            String value = raw == null ? "" : raw.toString().trim();
+            if (value.isEmpty() || value.length() > 4000) throw ApiException.invalid("工作紀錄須為 1 至 4,000 字元。");
+            String source = input.getOrDefault("source", "TEXT").toString();
+            if (!Set.of("TEXT", "VOICE").contains(source)) throw ApiException.invalid("工作紀錄來源格式不正確。");
+            payload.put("text", value);
+            payload.put("source", source);
+            return payload;
+        }
+
+        if (!Set.of("diagnosisMessageId", "itemIndex", "result", "note").containsAll(input.keySet())) {
+            throw ApiException.invalid("排查結果欄位不允許。");
+        }
+        UUID messageId;
+        try { messageId = UUID.fromString(String.valueOf(input.get("diagnosisMessageId"))); }
+        catch (Exception exception) { throw ApiException.invalid("diagnosisMessageId 必須是有效的診斷訊息 UUID。"); }
+        Object indexValue = input.get("itemIndex");
+        if (!(indexValue instanceof Number number) || number.intValue() < 0 || number.doubleValue() != number.intValue()) {
+            throw ApiException.invalid("itemIndex 必須是非負整數。");
+        }
+        String result = input.get("result") == null ? "" : input.get("result").toString();
+        if (!Set.of("NORMAL", "ABNORMAL", "SKIPPED").contains(result)) throw ApiException.invalid("排查結果格式不正確。");
+        List<Map<String, Object>> messages = jdbcTemplate.query("""
+                SELECT m.structured_result::text AS structured_result
+                  FROM chat_messages m JOIN chat_sessions s ON s.id=m.session_id
+                 WHERE m.id=? AND s.incident_id=? AND m.role='ASSISTANT'
+                """, (rs, row) -> readMap(rs.getString("structured_result")), messageId, incidentId);
+        if (messages.isEmpty()) throw ApiException.invalid("診斷訊息與目前維修事件不符。");
+        Object causes = messages.getFirst().get("possibleCauses");
+        if (!(causes instanceof List<?> list) || number.intValue() >= list.size()) {
+            throw ApiException.invalid("排查項目不屬於此診斷結果。");
+        }
+        payload.put("diagnosisMessageId", messageId.toString());
+        payload.put("itemIndex", number.intValue());
+        payload.put("result", result);
+        Object noteValue = input.get("note");
+        if (noteValue != null) {
+            String note = noteValue.toString().trim();
+            if (note.length() > 1000) throw ApiException.invalid("排查補充不可超過 1,000 字元。");
+            if (!note.isEmpty()) payload.put("note", note);
+        }
+        return payload;
+    }
+
+    private void ensureIncidentExists(UUID id) {
+        Integer count = jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_incidents WHERE id=?", Integer.class, id);
+        if (count == null || count == 0) throw ApiException.notFound("找不到指定維修事件。");
+    }
+
+    private RowMapper<ApiDtos.MaintenanceActivityResponse> activityMapper() {
+        return (rs, row) -> new ApiDtos.MaintenanceActivityResponse(rs.getObject("id", UUID.class), rs.getString("kind"),
+                rs.getString("actor"), rs.getTimestamp("occurred_at").toInstant(), readMap(rs.getString("payload")));
+    }
+
+    private ApiDtos.MaintenanceActivityResponse activity(UUID id) {
+        List<ApiDtos.MaintenanceActivityResponse> rows = jdbcTemplate.query("""
+                SELECT a.id,a.kind,u.username AS actor,a.occurred_at,a.payload
+                  FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id WHERE a.id=?
+                """, activityMapper(), id);
+        if (rows.isEmpty()) throw ApiException.notFound("找不到維修工作紀錄。");
+        return rows.getFirst();
+    }
+
+    private ApiDtos.MaintenanceActivityResponse activityByClientId(UUID incidentId, UUID clientEventId) {
+        List<ApiDtos.MaintenanceActivityResponse> rows = jdbcTemplate.query("""
+                SELECT a.id,a.kind,u.username AS actor,a.occurred_at,a.payload
+                  FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id
+                 WHERE a.incident_id=? AND a.client_event_id=?
+                """, activityMapper(), incidentId, clientEventId);
+        return rows.isEmpty() ? null : rows.getFirst();
+    }
+
+    private void insertStateActivity(UUID incidentId, UUID actor, String from, String to, Instant at) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("from", from);
+        payload.put("to", to);
+        jdbcTemplate.update("""
+                INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
+                VALUES (?,?,?,'STATE_CHANGE',?,?::jsonb)
+                """, UUID.randomUUID(), incidentId, actor, Timestamp.from(at), json(payload));
     }
     private String json(Object value) { try { return objectMapper.writeValueAsString(value); } catch (Exception exception) { throw new IllegalStateException("無法序列化維修資料。", exception); } }
     private Timestamp timestamp(Instant value) { return value == null ? null : Timestamp.from(value); }
@@ -793,9 +999,12 @@ public class MaintenanceService {
                                Integer downtimeMinutes,String notes,FeedbackInput feedback) { }
     public record FeedbackInput(Boolean helpful,String comment) { }
     public record FeedbackCreate(UUID messageId,UUID recordId,UUID incidentId,Boolean helpful,String comment) { }
+    public record ActivityCreate(UUID clientEventId,String kind,Map<String,Object> payload) { }
+    public record ActivitySave(ApiDtos.MaintenanceActivityResponse activity,boolean created) { }
     private record IncidentCurrent(UUID equipmentId,String equipmentCode,String status,String causeStatus,String confirmedCause,UUID assignedUserId,int version) { }
     private record IncidentCause(String status,String causeStatus,String confirmedCause) { }
-    private record DraftCurrent(int version,String state,Instant expiresAt,String payload) { }
+    private record DraftCurrent(int version,String state,Instant expiresAt,String payload,String origin) { }
+    private record WorkspaceIncident(String status,String equipmentCode,String causeStatus,String confirmedCause) { }
     private record DraftPrepareResult(String token,boolean expired) { }
     private record DraftFull(UUID id,UUID userId,int version,String state,Instant expiresAt,String payload,
                              String confirmationHash,UUID recordId) { }

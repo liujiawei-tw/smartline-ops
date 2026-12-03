@@ -87,5 +87,5 @@ function fieldLabel(value: string) {
   const key = value.toLowerCase();
   return ({ equipmentcode: "選擇設備", incidentid: "選擇或建立維修事件", actiontaken: "補充實際維修內容", result: "選擇處理結果", causestatus: "確認故障原因狀態", confirmedcause: "補充已確認的原因", notes: "查看補充紀錄" } as Record<string, string>)[key] || value;
 }
-function incidentStatus(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "待結案", CLOSED: "已結案" })[status]; }
+function incidentStatus(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "處理中", IN_REPAIR: "處理中", RESOLVED: "維修完成・待交付", CLOSED: "已結案" })[status]; }
 function shortDate(value: string) { return new Intl.DateTimeFormat("zh-TW", { timeZone: "Asia/Taipei", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value)); }

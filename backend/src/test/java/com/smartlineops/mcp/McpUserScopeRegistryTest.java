@@ -50,7 +50,7 @@ class McpUserScopeRegistryTest {
     }
 
     @Test
-    void changedArgumentsAndViewerRoleCannotUseWriteGrant() {
+    void changedArgumentsAndOperatorRoleCannotUseWriteGrant() {
         when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1);
         var authentication = auth("ENGINEER");
         String scope = registry.issue(authentication);
@@ -59,9 +59,19 @@ class McpUserScopeRegistryTest {
         assertThatThrownBy(() -> registry.consumeWriteGrant(grant, scope, "create_maintenance_incident",
                 Map.of("equipmentCode", "CV-002"))).isInstanceOf(ApiException.class);
 
-        var viewer = auth("VIEWER");
-        String viewerScope = registry.issue(viewer);
-        assertThatThrownBy(() -> registry.issueWriteGrant(viewerScope, viewer, "create_maintenance_incident", issued))
+        var operator = auth("OPERATOR");
+        String operatorScope = registry.issue(operator);
+        assertThatThrownBy(() -> registry.issueWriteGrant(operatorScope, operator, "create_maintenance_incident", issued))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void unknownRoleScopeFallsBackToOperatorAndCannotWrite() {
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        var unknown = auth("FUTURE_ROLE");
+        String scope = registry.issue(unknown);
+        assertThat(registry.isValid(scope)).isTrue();
+        assertThatThrownBy(() -> registry.issueWriteGrant(scope, unknown, "create_maintenance_incident", Map.of()))
                 .isInstanceOf(ApiException.class);
     }
 }

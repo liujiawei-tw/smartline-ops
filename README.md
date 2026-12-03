@@ -4,7 +4,7 @@
 
 整合 FUXA 原生工業 HMI、內建 Node-RED、Java/Spring Boot、Gemini RAG/MCP、語音轉文字、維修紀錄與 PostgreSQL/pgvector。兩條產線六台設備，支援多重警報、獨立 AI 聊天及工程師確認後的維修知識閉環。
 
-**目前狀態：等待使用者本機驗收。** Docker Compose、S02/RESTORE 跨容器流程、管理者/檢視者權限、備份還原筆數比對、重啟持久性、Gemini 聊天/嵌入/語音及 FUXA/Node-RED smoke 已有實測紀錄。E01–E20 全表、30 題及 A/B/C 評估、手機真機操作與使用者瀏覽器核心流程仍有未完成項目，詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署；必須先由使用者親自操作本機版本並確認無問題，才會開始正式主機部署。此為模擬產線作品集環境，資料依統一虛構設備規格建立，不連接實體工業控制系統，不能作為實廠維修操作指引。
+**目前狀態：V3 維修工作流整合驗收中。** 本機 Docker 與合成產線環境用於開發及流程驗證，不連接實體工業控制系統，也不能作為實廠維修操作指引。驗收範圍與目前結果詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署。
 
 工程師可從「工作台」建立或接續維修事件，於同一工作區查看設備／警報、AI 排查、時間軸並撰寫文字或語音紀錄。工作台草稿依登入者與事件保存；短暫離線時，尚未送出的排查紀錄暫存於本機瀏覽器並於連線恢復後重送。正式維修紀錄仍由工程師確認後建立。手機、平板及桌面版依 [UI/UX 規格](docs/ui-ux/UI_UX_SPEC.md) 響應式呈現；API 變更與權限詳見 [API.md](docs/API.md)。
 
@@ -19,7 +19,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-開啟 [http://localhost:18080](http://localhost:18080)，使用資料庫中的帳號登入。既有 `admin`、`engineer`、`viewer` 帳號與密碼保留；平台登入密碼不再放於 `.env`，也不會因重啟或修改 ENV 被覆寫。
+開啟 [http://localhost:18080](http://localhost:18080)，使用資料庫中的帳號登入。原 `viewer` 帳號已原位遷移為 `OPERATOR`，帳號身份、密碼雜湊與歷史關聯保留；平台登入密碼不再放於 `.env`，也不會因重啟或修改 ENV 被覆寫。
 
 全新空資料庫啟動後，先由持有主機操作權限的人員建立第一位管理員：
 

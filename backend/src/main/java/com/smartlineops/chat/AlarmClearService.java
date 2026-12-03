@@ -55,6 +55,17 @@ public class AlarmClearService {
 
     public ApiDtos.CommandResponse confirm(String equipmentCode, List<Map<String,Object>> previewedAlarms,
                                             Authentication authentication) {
+        return confirmInternal(null, equipmentCode, previewedAlarms, authentication);
+    }
+
+    /** 以已保存的工作流程請求 ID 送出命令，保留既有 occurrence 重驗。 */
+    public ApiDtos.CommandResponse confirm(UUID commandId, String equipmentCode, List<Map<String,Object>> previewedAlarms,
+                                            Authentication authentication) {
+        return confirmInternal(commandId, equipmentCode, previewedAlarms, authentication);
+    }
+
+    private ApiDtos.CommandResponse confirmInternal(UUID commandId, String equipmentCode, List<Map<String,Object>> previewedAlarms,
+                                                     Authentication authentication) {
         requireOperator(authentication);
         if (equipmentCode == null || equipmentCode.isBlank() || previewedAlarms == null || previewedAlarms.isEmpty()) {
             throw ApiException.invalid("沒有可確認的警報解除預覽，請重新查詢作用中的警報。");
@@ -72,18 +83,31 @@ public class AlarmClearService {
             codes.add(code);
             expectedIds.put(code, occurrence);
         }
-        return industrial.sendCommand(new ApiDtos.CommandRequest("CLEAR_ALARM", equipmentCode,
-                codes.stream().distinct().toList(), null), expectedIds);
+        ApiDtos.CommandRequest request = new ApiDtos.CommandRequest("CLEAR_ALARM", equipmentCode,
+                codes.stream().distinct().toList(), null);
+        return commandId == null ? industrial.sendCommand(request, expectedIds)
+                : industrial.sendCommand(commandId, request, expectedIds);
     }
 
     /** 恢復只接受無作用中警報的單一設備，工業端再以空 occurrence 集合防止競態。 */
     public ApiDtos.CommandResponse restore(String equipmentCode, Authentication authentication) {
+        return restoreInternal(null, equipmentCode, authentication);
+    }
+
+    /** 以已保存的工作流程請求 ID 恢復運轉，保留既有無作用中警報檢查。 */
+    public ApiDtos.CommandResponse restore(UUID commandId, String equipmentCode, Authentication authentication) {
+        return restoreInternal(commandId, equipmentCode, authentication);
+    }
+
+    private ApiDtos.CommandResponse restoreInternal(UUID commandId, String equipmentCode, Authentication authentication) {
         requireOperator(authentication);
         if (equipmentCode == null || equipmentCode.isBlank()) throw ApiException.invalid("請指定恢復設備。");
         Integer exists = jdbc.queryForObject("SELECT count(*) FROM equipment WHERE code=?", Integer.class, equipmentCode);
         if (exists == null || exists != 1) throw ApiException.notFound("找不到指定設備。");
         if (!active(equipmentCode).isEmpty()) throw ApiException.conflict("設備仍有作用中警報，請先解除並重新確認。");
-        return industrial.sendCommand(new ApiDtos.CommandRequest("RESTORE", equipmentCode, null, null), Map.of());
+        ApiDtos.CommandRequest request = new ApiDtos.CommandRequest("RESTORE", equipmentCode, null, null);
+        return commandId == null ? industrial.sendCommand(request, Map.of())
+                : industrial.sendCommand(commandId, request, Map.of());
     }
 
     private List<Map<String,Object>> active(String equipmentCode) {

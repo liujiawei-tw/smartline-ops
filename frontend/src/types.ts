@@ -1,4 +1,4 @@
-export type UserRole = "VIEWER" | "ENGINEER" | "ADMIN";
+export type UserRole = "OPERATOR" | "ENGINEER" | "ADMIN";
 export type OperatingState = "RUNNING" | "IDLE" | "STOPPED" | "MAINTENANCE" | "OFFLINE";
 export type AlarmLevel = "NONE" | "WARNING" | "FAULT";
 
@@ -191,6 +191,76 @@ export interface Incident {
   updatedAt?: string;
 }
 
+export type WorkflowDisplayStatus = "PENDING" | "PROCESSING" | "AWAITING_DELIVERY" | "CLOSED";
+export type WorkflowAction = "ACCEPT_INCIDENT" | "REVIEW_NEW_ALARMS" | "REPORT_OBSERVATION" | "VIEW_HISTORY" | "ADD_NOTE" | "PREPARE_REPORT" | "COMPLETE_REPAIR" | "PREVIEW_ALARM_CLEAR" | "RESTORE_OPERATION" | "COMPLETE_DELIVERY" | "RESUME_REPAIR" | "WAIT_FOR_CONTROL_RESULT";
+
+export interface WorkflowBlocker {
+  code: string;
+  message: string;
+  nextAction?: string | null;
+}
+
+export interface WorkflowSnapshot {
+  incident: Pick<Incident, "id" | "incidentNo" | "status" | "version" | "equipmentCode"> & Partial<Incident>;
+  displayStatus: WorkflowDisplayStatus;
+  equipment: {
+    code: string;
+    name: string;
+    lastObservedAt?: string | null;
+    serverTime?: string | null;
+    freshness: "FRESH" | "STALE" | "UNAVAILABLE" | string;
+    operatingState: OperatingState | null;
+    snapshotIdentity?: string | null;
+  };
+  linkedAlarms: IncidentAlarm[];
+  newActiveAlarms: IncidentAlarm[];
+  activeAlarms: IncidentAlarm[];
+  latestRecord: MaintenanceRecord | null;
+  delivery: {
+    monitoringValid: boolean;
+    noActiveAlarms: boolean;
+    running: boolean;
+    humanConfirmed: boolean;
+    canConfirmDelivery: boolean;
+  };
+  allowedActions: WorkflowAction[];
+  blockers: WorkflowBlocker[];
+  nextAction: string;
+  updatedAt: string;
+}
+
+export interface MaintenanceRequestResponse {
+  incident: Incident;
+  created: boolean;
+  requestActivityId: string;
+  candidateIncidents?: IncidentSummary[];
+}
+
+export interface MaintenanceRequestCandidate {
+  id: string;
+  incidentNo: string;
+  status: Incident["status"];
+  version: number;
+  equipmentCode: string;
+}
+
+export interface AlarmClearPreview {
+  previewId: string;
+  equipmentCode: string;
+  alarms: Array<Pick<IncidentAlarm, "occurrenceId" | "code" | "title" | "severity">>;
+  expiresAt: string;
+}
+
+export interface AlarmClearResult {
+  accepted: boolean;
+  observed: boolean;
+  pending: boolean;
+  message: string;
+  commandId?: string | null;
+}
+
+export type ReportIntent = "SAVE_ATTEMPT" | "SAVE_REPAIR" | "COMPLETE_DELIVERY";
+
 export type IncidentStatusGroup = "ALL" | "ACTIVE" | "PENDING_CLOSE" | "CLOSED";
 
 export interface IncidentSummary {
@@ -220,7 +290,7 @@ export interface IncidentSummaryCounts {
 
 export interface IncidentActivity {
   id: string;
-  kind: "NOTE" | "CHECK_RESULT" | "AI_DIAGNOSIS" | "STATE_CHANGE" | "ALARM_LINK" | "RECORD_CONFIRMED";
+  kind: "NOTE" | "CHECK_RESULT" | "AI_DIAGNOSIS" | "STATE_CHANGE" | "ALARM_LINK" | "RECORD_CONFIRMED" | "REPORT_REQUESTED" | "DELIVERY_VERIFIED" | "CONTROL_ACTION";
   actor?: string | null;
   occurredAt: string;
   payload: Record<string, unknown>;
@@ -289,4 +359,6 @@ export interface ApiErrorBody {
   message?: string;
   requestId?: string;
   fieldErrors?: Record<string, string>;
+  candidateIncidents?: MaintenanceRequestCandidate[];
+  newActiveAlarms?: IncidentAlarm[];
 }

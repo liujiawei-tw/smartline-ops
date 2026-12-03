@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router";
 import { api, ApiError } from "../api";
 import { ErrorNotice, LoadingState } from "../components/LoadingState";
 import { ReportConfirmForm } from "../components/maintenance/ReportConfirmForm";
 import { listPending } from "../lib/workspaceOutbox";
 import { useReportDraft, type DraftAcknowledgements } from "../lib/useReportDraft";
 import { timeLabel } from "../lib/presentation";
-import type { DraftPayload, Incident, IncidentActivity, MaintenanceDraft, MaintenanceRecord, User } from "../types";
+import type { DraftPayload, Incident, IncidentActivity, MaintenanceDraft, MaintenanceRecord, User, WorkflowSnapshot } from "../types";
 import "./workspace-report-refinement.css";
 
-type Step = "prepare" | "confirm" | "success";
-type ActionSource = "AI 已整理，請核對" | "由你的回報帶入" | "手動填寫";
+type Props = { user: User; embedded?: boolean; workflow?: WorkflowSnapshot; onWorkflowRefresh?: () => void };
 type ConfirmationStatus = {
   phase: "NOT_SUBMITTED" | "INCOMPLETE" | "COMPLETE" | "REVIEW_REQUIRED";
   record: MaintenanceRecord | null;
@@ -21,15 +20,14 @@ type ConfirmationStatus = {
   message: string;
   retryable: boolean;
 };
-type ComposeResult = { actionTaken: string; suggestedCause?: string | null; activityCount?: number; checkResultCount?: number };
-
+type ComposeResult = { actionTaken: string; suggestedCause?: string | null; activityCount?: number; checkResultCount?: number; sourceActivityIds?: string[]; timezone?: string };
 const emptyPayload: DraftPayload = { causeStatus: "UNCONFIRMED", confirmedCause: "", actionTaken: "", result: "UNKNOWN", notes: "" };
 const emptyAcknowledgements: DraftAcknowledgements = { resultAcknowledged: false, causeAcknowledged: false };
 
-export function WorkspaceReportPage({ user }: { user: User }) {
+export function WorkspaceReportPage({ user, embedded = false, workflow: suppliedWorkflow, onWorkflowRefresh }: Props) {
   const { incidentId = "" } = useParams();
-  const [search] = useSearchParams();
   const [incident, setIncident] = useState<Incident | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(suppliedWorkflow || null);
   const [draft, setDraft] = useState<MaintenanceDraft | null>(null);
   const [payload, setPayload] = useState<DraftPayload>(emptyPayload);
   const [acknowledgements, setAcknowledgements] = useState<DraftAcknowledgements>(emptyAcknowledgements);
@@ -39,66 +37,73 @@ export function WorkspaceReportPage({ user }: { user: User }) {
   const [online, setOnline] = useState(navigator.onLine);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [step, setStep] = useState<Step>("prepare");
-  const [actionSource, setActionSource] = useState<ActionSource>("手動填寫");
-  const [suggestedCause, setSuggestedCause] = useState<string | null>(null);
+  const [actionSource, setActionSource] = useState<"由工作紀錄帶入" | "由你的回報帶入" | "手動填寫">("由工作紀錄帶入");
   const [composePreview, setComposePreview] = useState<ComposeResult | null>(null);
+  const [suggestedCause, setSuggestedCause] = useState<string | null>(null);
+  const [submission, setSubmission] = useState<MaintenanceRecord | null>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationStatus | null>(null);
-  const [submissionRecovered, setSubmissionRecovered] = useState(false);
-
+  const [recoveredSubmission, setRecoveredSubmission] = useState(false);
+  const mutationIds = useRef(new Map<string, string>());
+  const mutationIdFor = (key: string) => {
+    const existing = mutationIds.current.get(key);
+    if (existing) return existing;
+    const next = crypto.randomUUID();
+    mutationIds.current.set(key, next);
+    return next;
+  };
   const canWrite = user.role === "ENGINEER" || user.role === "ADMIN";
   const terminal = incident?.status === "CLOSED";
-  const writableState = incident?.status === "IN_REPAIR";
-  const activitiesForReport = useMemo(() => activities.filter((activity) => activity.kind === "NOTE" || activity.kind === "CHECK_RESULT"), [activities]);
-  const readyActivities = activitiesForReport.filter((activity) => activity.payload.synced !== false);
-  const selectedActionSource = actionSource;
+  const activitiesForReport = activities.filter((activity) => activity.kind === "NOTE" || activity.kind === "CHECK_RESULT");
+  const pendingActivityCount = activitiesForReport.filter((activity) => activity.payload.synced === false).length;
+  const controlPending = Boolean(workflow && (workflow.allowedActions.includes("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING")));
+  const canEditReport = Boolean(canWrite && incident?.status === "IN_REPAIR" && workflow?.allowedActions.includes("COMPLETE_REPAIR") && !submission && !terminal);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
-      const [loadedIncident, loadedDraft] = await Promise.all([api.incident(incidentId), api.workspaceDraft(incidentId)]);
+      const [loadedWorkflow, loadedIncident] = await Promise.all([
+        api.workflow(incidentId),
+        api.incident(incidentId),
+      ]);
+      setWorkflow(loadedWorkflow); setIncident(loadedIncident);
       const pageItems: IncidentActivity[] = [];
-      let page = 0;
-      let totalPages = 1;
-      while (page < totalPages) {
-        const result = await api.incidentActivities(incidentId, page++);
-        pageItems.push(...result.items);
-        totalPages = Math.max(1, result.totalPages);
-        if (page >= 20) break;
+      let page = 0; let totalPages = 1;
+      while (page < totalPages && page < 20) {
+        const result = await api.incidentActivities(incidentId, page++, 50, "asc");
+        pageItems.push(...result.items); totalPages = Math.max(1, result.totalPages);
       }
       pageItems.sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id));
-      setIncident(loadedIncident);
       setActivities(pageItems);
-      if (loadedDraft) {
+      if (loadedWorkflow.latestRecord && loadedWorkflow.incident.status !== "IN_REPAIR") setSubmission(loadedWorkflow.latestRecord);
+      if (canWrite && loadedWorkflow.incident.status === "IN_REPAIR" && loadedWorkflow.allowedActions.includes("COMPLETE_REPAIR")) {
+        let loadedDraft = await api.workspaceDraft(incidentId);
+        if (!loadedDraft) loadedDraft = await api.createWorkspaceDraft(incidentId);
         setDraft(loadedDraft);
         const initial = { ...emptyPayload, ...loadedDraft.payload, confirmedCause: loadedDraft.payload.confirmedCause || loadedIncident.confirmedCause || "", equipmentCode: loadedIncident.equipmentCode, incidentId, alarmOccurrenceIds: loadedIncident.alarmOccurrenceIds };
         setPayload(initial);
-        const initialAck = { resultAcknowledged: loadedDraft.resultAcknowledged === true, causeAcknowledged: loadedDraft.causeAcknowledged === true };
-        setAcknowledgements(initialAck);
-        setActionSource(loadedDraft.origin === "CHAT" ? "由你的回報帶入" : "手動填寫");
-        const edited = Boolean(initial.actionTaken?.trim() || initial.notes?.trim() || initial.confirmedCause?.trim() || initialAck.resultAcknowledged || initialAck.causeAcknowledged);
-        setStep(edited ? "confirm" : "prepare");
+        setAcknowledgements({ resultAcknowledged: loadedDraft.resultAcknowledged === true, causeAcknowledged: loadedDraft.causeAcknowledged === true });
+        setActionSource(loadedDraft.origin === "CHAT" ? "由你的回報帶入" : loadedDraft.payload.actionTaken?.trim() ? "由工作紀錄帶入" : "手動填寫");
         if (loadedDraft.recordId || loadedDraft.state === "CONFIRMED") {
-          const recovered = await api.confirmation(loadedDraft.id).catch(() => null) as ConfirmationStatus | null;
-          if (recovered) { setConfirmation(recovered); if (recovered.record) setStep("success"); }
+          const current = await api.confirmation(loadedDraft.id).catch(() => null);
+          if (current?.record) { setSubmission(current.record); setConfirmation(current); }
         }
-      } else {
-        setDraft(null);
-        setPayload({ ...emptyPayload, equipmentCode: loadedIncident.equipmentCode, incidentId, alarmOccurrenceIds: loadedIncident.alarmOccurrenceIds });
-        setAcknowledgements(emptyAcknowledgements);
-        setActionSource("手動填寫");
-        setStep("prepare");
       }
     } catch (cause) { setError(errorText(cause)); }
     finally { setLoading(false); }
-  }, [incidentId]);
+  }, [incidentId, canWrite]);
 
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => {
-    void load();
+    if (!suppliedWorkflow) return;
+    setWorkflow(suppliedWorkflow);
+    setIncident((current) => current ? { ...current, ...suppliedWorkflow.incident } : current);
+    if (suppliedWorkflow.incident.status !== "IN_REPAIR" && suppliedWorkflow.latestRecord) setSubmission(suppliedWorkflow.latestRecord);
+  }, [suppliedWorkflow]);
+  useEffect(() => {
     const onNetwork = () => setOnline(navigator.onLine);
     window.addEventListener("online", onNetwork); window.addEventListener("offline", onNetwork);
     return () => { window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); };
-  }, [load]);
+  }, []);
 
   const applyDraft = useCallback((value: MaintenanceDraft) => setDraft(value), []);
   const applyPayload = useCallback((value: DraftPayload) => setPayload(value), []);
@@ -109,173 +114,144 @@ export function WorkspaceReportPage({ user }: { user: User }) {
     draft,
     payload,
     acknowledgements,
-    enabled: step === "confirm" && Boolean(draft) && !loading,
+    enabled: Boolean(draft) && !loading && canEditReport,
     online,
-    locked: !canWrite || terminal || !writableState || step === "success",
+    locked: !canEditReport || Boolean(syncRecord(submission)) || Boolean(confirmation?.record),
     onDraft: applyDraft,
     onPayload: applyPayload,
     onAcknowledgements: applyAcknowledgements,
   });
 
-  const createDraft = async () => {
-    if (!incident || !canWrite || terminal || !writableState || !online) return null;
-    const created = await api.createWorkspaceDraft(incidentId);
-    setDraft(created);
-    setPayload({ ...emptyPayload, ...created.payload, confirmedCause: created.payload.confirmedCause || incident.confirmedCause || "", equipmentCode: incident.equipmentCode, incidentId, alarmOccurrenceIds: incident.alarmOccurrenceIds });
-    setAcknowledgements({ resultAcknowledged: created.resultAcknowledged === true, causeAcknowledged: created.causeAcknowledged === true });
-    return created;
-  };
-
-  const startManual = async () => {
-    if (!canWrite || !incident || !writableState) return;
-    setBusy(true); setError("");
-    try {
-      const current = draft || await createDraft();
-      if (!current) return;
-      setActionSource("手動填寫"); setStep("confirm");
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
-
   const compose = async () => {
-    if (!incident || !canWrite || !online || readyActivities.length === 0 || !writableState) return;
+    if (!canEditReport || !workflow?.allowedActions.includes("PREPARE_REPORT") || !online || !activitiesForReport.length || busy) return;
     const pending = await listPending(user.id, incidentId);
-    if (pending.length > 0) { setError("此事件仍有未同步的工作紀錄，請先回工作台同步後再整理報告。"); return; }
-    setBusy(true); setError(""); setNotice(""); setComposePreview(null);
+    if (pending.length) { setError("此事件有未同步工作紀錄。請先回工作台同步，再使用 AI 整理；你仍可直接編輯報告內容。"); return; }
+    setBusy(true); setError(""); setNotice("");
     try {
-      const result = await api.composeWorkspaceReport(incidentId) as ComposeResult;
-      if (!result.actionTaken?.trim()) throw new Error("目前工作紀錄不足以整理出維修內容，請直接手動填寫。");
-      setComposePreview(result);
-      setSuggestedCause(result.suggestedCause?.trim() || null);
-      if (!draft) {
-        const created = await createDraft();
-        if (!created) return;
-        setPayload({ ...emptyPayload, ...created.payload, confirmedCause: created.payload.confirmedCause || incident.confirmedCause || "", equipmentCode: incident.equipmentCode, incidentId, alarmOccurrenceIds: incident.alarmOccurrenceIds });
-      }
-      setNotice(`已整理 ${result.checkResultCount ?? readyActivities.filter((item) => item.kind === "CHECK_RESULT").length} 筆排查結果與 ${readyActivities.filter((item) => item.kind === "NOTE").length} 筆工作紀錄。請檢視建議後選擇採用或保留原稿。`);
-    } catch (cause) { setError(`${errorText(cause)} 可重試或直接手動填寫。`); }
+      const result = await api.composeWorkspaceReport(incidentId);
+      if (!result.actionTaken?.trim()) throw new Error("目前工作紀錄不足以整理報告，可直接編輯實際處理內容。");
+      setComposePreview(result); setSuggestedCause(result.suggestedCause?.trim() || null);
+    } catch (cause) { setError(`${errorText(cause)} 可重試或直接編輯。`); }
     finally { setBusy(false); }
   };
 
   const adoptSuggestion = () => {
     if (!composePreview) return;
-    setPayload((current) => ({ ...current, actionTaken: composePreview.actionTaken }));
-    setActionSource("AI 已整理，請核對");
-    setComposePreview(null);
-    setStep("confirm");
-    setNotice("已帶入 AI 整理候選；正式提交前請核對實際內容。");
-  };
-
-  const keepCurrent = () => {
-    setComposePreview(null);
-    setStep("confirm");
-    setNotice("已保留目前處理內容，其他欄位沒有變更。");
+    setPayload((current) => ({ ...current, actionTaken: current.actionTaken?.trim() ? `${current.actionTaken.trim()}\n${composePreview.actionTaken}` : composePreview.actionTaken }));
+    setActionSource("手動填寫"); setComposePreview(null); setNotice("AI 候選已加入內容，請核對是否符合本次實際處理。");
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!draft || !incident || !online) { setError("目前無法連線至伺服器，正式紀錄尚未送出。恢復連線後請重試。"); return; }
-    if (incident.status !== "IN_REPAIR") { setError("請先在工作台明確開始維修，再確認本次處理紀錄。"); return; }
+    if (!draft || !incident || !workflow || !online) { setError("目前無法連線至伺服器，內容仍留在本頁，恢復連線後可重試。"); return; }
+    if (!workflow.allowedActions.includes("COMPLETE_REPAIR") || controlPending) { setError("控制命令仍在等待設備回覆；請先保存工作紀錄，收到回覆後再完成維修。"); return; }
+    if (incident.status !== "IN_REPAIR") { setError("此事件目前不在維修中，請返回工作台確認最新狀態。"); return; }
     const pending = await listPending(user.id, incidentId);
-    if (pending.length > 0) { setError("此事件仍有未同步的工作紀錄，請返回工作台同步後再確認正式報告。"); return; }
+    if (pending.length) { setError("此裝置仍有未同步工作紀錄。請先返回工作台同步後再正式確認。"); return; }
     const latest = await sync.flush();
-    if (!latest) { setError(sync.syncError || "草稿尚未完成伺服器同步，請稍後再試。"); return; }
-    if (!acknowledgements.resultAcknowledged || !acknowledgements.causeAcknowledged) { setError("請明確選擇本次處理結果與原因是否已確認。"); return; }
-    if (!payload.actionTaken?.trim() || payload.actionTaken.trim().length < 2) { setError("請填寫至少 2 個字的實際維修內容。"); return; }
-    if (payload.actionTaken.length > 4000) { setError("實際維修內容超過 4000 字，請核對並修正。"); return; }
-    if (payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim()) { setError("原因已選為確認，請填寫原因內容或改選尚未確認。"); return; }
-    setBusy(true); setError(""); setNotice(""); setSubmissionRecovered(false);
+    if (!latest) { setError(sync.syncError || "草稿尚未同步完成，請稍後重試。"); return; }
+    if (!payload.actionTaken?.trim() || payload.actionTaken.trim().length < 2) { setError("請填寫至少 2 個字的實際處理內容。"); return; }
+    if (payload.actionTaken.length > 4000) { setError("實際處理內容超過 4000 字，請修正後再確認。"); return; }
+    if (payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim()) { setError("原因已選為確認，請填寫已核實的原因或改選尚未確認。"); return; }
+    const intent = payload.result === "RESOLVED" ? workflow.delivery.canConfirmDelivery ? "COMPLETE_DELIVERY" : "SAVE_REPAIR" : "SAVE_ATTEMPT";
+    const requestKey = `report:${latest.id}:${latest.version}:${intent}`;
+    setBusy(true); setError(""); setNotice(""); setRecoveredSubmission(false);
     try {
       await sync.markSubmitting(latest.version);
-      const result = await api.chat.confirmDraft(latest.id, latest.version) as MaintenanceRecord & { confirmation?: ConfirmationStatus };
-      const status = result.confirmation || await api.confirmation(latest.id) as ConfirmationStatus;
-      setConfirmation(status);
-      if (status.record || result.id) {
-        const completed = status.record || result;
-        await sync.completeSubmission();
-        setConfirmation({ ...status, phase: status.phase || "COMPLETE", record: completed });
-        setStep("success");
-        setNotice(status.phase === "INCOMPLETE" || status.phase === "REVIEW_REQUIRED" ? status.message : `已建立正式維修紀錄 ${completed.recordNo}。`);
-      } else {
-        setError(status.message || "正式紀錄尚未完成，請檢查提交狀態後再重試。");
-      }
+      const result = await api.confirmMaintenanceDraft(latest.id, {
+        version: latest.version,
+        intent,
+        clientRequestId: mutationIdFor(requestKey),
+        incidentVersion: workflow.incident.version,
+        finalReportAcknowledged: true,
+        ...(intent === "COMPLETE_DELIVERY" ? { deliveryConfirmation: { confirmed: true as const } } : {}),
+      });
+      const saved = result.confirmation?.record || result;
+      if (!saved.id) throw new Error(result.confirmation?.message || "伺服器尚未確認正式紀錄，請重新取得狀態後再操作。");
+      mutationIds.current.delete(requestKey);
+      setSubmission(saved); setConfirmation(result.confirmation || null);
+      await sync.completeSubmission();
+      const next = await api.workflow(incidentId).catch(() => null);
+      if (next) setWorkflow(next);
+      setNotice(intent === "COMPLETE_DELIVERY" ? "本次維修成果與現場恢復已確認，事件已完成交付。" : intent === "SAVE_REPAIR" ? `已保存維修成果 ${saved.recordNo}，目前等待設備交付。` : `已保存本次處理紀錄 ${saved.recordNo}，維修仍可繼續。`);
+      onWorkflowRefresh?.();
     } catch (cause) {
-      const status = await api.confirmation(draft.id).catch(() => null) as ConfirmationStatus | null;
-      if (status?.record) {
-        await sync.completeSubmission();
-        setConfirmation(status); setSubmissionRecovered(true); setStep("success");
-        setNotice(`已找回正式紀錄 ${status.record.recordNo}。${status.message}`);
+      const confirmationStatus = await api.confirmation(latest.id).catch(() => null);
+      if (confirmationStatus?.record) {
+        mutationIds.current.delete(requestKey);
+        setSubmission(confirmationStatus.record); setConfirmation(confirmationStatus); setRecoveredSubmission(true); await sync.completeSubmission();
+        setNotice(`已從伺服器確認紀錄 ${confirmationStatus.record.recordNo}，沒有重複建立。`);
+        const next = await api.workflow(incidentId).catch(() => null); if (next) setWorkflow(next); onWorkflowRefresh?.();
       } else setError(errorText(cause));
     } finally { setBusy(false); }
   };
 
-  const retryCompletion = async () => {
-    if (!draft || !confirmation?.retryable || !online) return;
-    setBusy(true); setError("");
+  const confirmDelivery = async () => {
+    if (!workflow?.latestRecord || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || !online || busy) return;
+    const requestKey = `delivery:${workflow.latestRecord.id}:${workflow.incident.version}`;
+    setBusy(true); setError(""); setNotice("");
     try {
-      const status = await api.confirmation(draft.id) as ConfirmationStatus;
-      if (status.record && (status.phase === "INCOMPLETE" || status.phase === "REVIEW_REQUIRED")) {
-        const retried = await api.chat.confirmDraft(draft.id, draft.version) as MaintenanceRecord & { confirmation?: ConfirmationStatus };
-        const next = retried.confirmation || await api.confirmation(draft.id) as ConfirmationStatus;
-        setConfirmation(next); setNotice(next.message); setSubmissionRecovered(true);
-      } else setConfirmation(status);
+      const next = await api.completeDelivery(incidentId, {
+        recordId: workflow.latestRecord.id,
+        version: workflow.incident.version,
+        clientRequestId: mutationIdFor(requestKey),
+        deliveryConfirmation: { confirmed: true },
+      });
+      mutationIds.current.delete(requestKey); setWorkflow(next); setNotice("已確認設備交付，維修事件已結案。"); onWorkflowRefresh?.();
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   };
 
-  const chooseRemote = async () => {
-    await sync.chooseRemote();
-  };
-  const chooseLocal = async () => {
-    await sync.chooseLocal();
-  };
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => void submit(event);
+  if (loading) return <section className={embedded ? "wrr-inline" : "page workspace-report-refined"}><LoadingState label="正在載入完成維修資料…" /></section>;
+  if (!incident || !workflow) return <section className={embedded ? "wrr-inline" : "page workspace-report-refined"}><ErrorNotice message={error || "無法載入維修事件。"} onRetry={() => void load()} />{!embedded && <Link className="button button-secondary" to={`/workspace/${incidentId}`}>返回工作台</Link>}</section>;
 
-  if (loading) return <main className="page"><LoadingState label="正在載入維修報告與草稿…" /></main>;
-  if (!incident) return <main className="page"><ErrorNotice message={error || "無法載入維修事件。"} onRetry={() => void load()} /></main>;
+  const isResolved = workflow.incident.status === "RESOLVED";
+  const isClosed = workflow.incident.status === "CLOSED";
+  const latestRecord = workflow.latestRecord;
+  const readOnly = !canEditReport || !draft || draft.state !== "PENDING" || Boolean(sync.conflictDraft);
+  const submitLabel = payload.result !== "RESOLVED"
+    ? "儲存本次處理紀錄"
+    : workflow.delivery.canConfirmDelivery
+      ? "確認完成（含結案）"
+      : "儲存維修成果・等待交付";
+  const rootClass = embedded ? "wrr-inline" : "page workspace-report-refined";
 
-  const sessionId = search.get("session");
-  const safeSessionId = sessionId && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId) ? sessionId : null;
-  const backHref = search.get("from") === "assistant" && safeSessionId ? `/assistant?session=${encodeURIComponent(safeSessionId)}` : `/workspace/${incidentId}`;
-  const noActivity = readyActivities.length === 0;
-  const readOnly = !canWrite || terminal || !writableState;
-
-  return <main className="page workspace-report-refined">
-    <div className="wrr-back"><Link to={backHref}>← {search.get("from") === "assistant" && safeSessionId ? "返回 AI 助手" : "返回維修工作台"}</Link><span>{incident.incidentNo}</span></div>
-    <header className="wrr-heading"><div><h1>{step === "success" ? "維修紀錄已送出" : "維修報告"}</h1><p>{incident.equipmentName ? `${incident.equipmentName} · ` : ""}{incident.equipmentCode} · {incident.modelCode || "型號資料載入中"}</p></div>{draft && <span className={`wrr-sync wrr-sync-${sync.state}`} role="status">{sync.syncLabel}</span>}</header>
-    <nav className="wrr-steps" aria-label="報告步驟"><span className={step !== "prepare" ? "is-complete" : "is-current"}>{step !== "prepare" ? "✓" : "1"} 整理報告</span><span aria-hidden="true" className="wrr-step-line" /><span className={step === "confirm" ? "is-current" : step === "success" ? "is-complete" : ""}>{step === "success" ? "✓" : "2"} 確認內容</span></nav>
-    <section className="wrr-context"><div><strong>{incident.incidentNo} · {incident.equipmentCode}</strong><span>{incident.equipmentName || "設備"} · {incident.modelCode || "型號未提供"}</span></div><span className={`status-tag status-${incident.status.toLowerCase()}`}>{statusLabel(incident.status)}</span><span>{incident.startedAt ? `實際開始 ${timeLabel(incident.startedAt)}` : `事件建立 ${timeLabel(incident.openedAt)}`}</span></section>
-    {error && <div className="wrr-error" role="alert"><p>{error}</p>{sync.state === "failed" && <button className="button button-secondary" onClick={() => void sync.flush()}>重試同步</button>}</div>}
+  return <section className={rootClass}>
+    {!embedded && <div className="wrr-back"><Link to={`/workspace/${incidentId}`}>← 返回維修工作台</Link><span>{incident.incidentNo}</span></div>}
+    <header className="wrr-heading"><div><h2>{latestRecord ? "本次正式維修紀錄" : "維修完成內容"}</h2><p>{incident.equipmentName || workflow.equipment.name || incident.equipmentCode} · {incident.equipmentCode} · {incident.incidentNo}</p></div>{draft && !submission && <span className={`wrr-sync wrr-sync-${sync.state}`} role="status">{sync.syncLabel}</span>}</header>
+    {error && <div className="wrr-error" role="alert"><p>{error}</p>{sync.state === "failed" && <button className="button button-secondary" type="button" onClick={() => void sync.flush()}>重試同步</button>}</div>}
     {notice && <div className="wrr-notice" role="status">{notice}</div>}
-    {!writableState && !terminal && <div className="wrr-warning" role="status"><strong>此事件尚未開始維修</strong><p>請先回到工作台選擇「開始維修」，再建立正式報告。</p><Link className="button button-secondary" to={`/workspace/${incidentId}`}>返回並開始維修</Link></div>}
-    {terminal && <div className="wrr-warning" role="status"><strong>已結案事件為唯讀</strong><p>此事件不可新增或修改報告；如有復發，請依工作台流程另開事件。</p><Link className="button button-secondary" to={`/workspace/${incidentId}`}>返回工作台</Link></div>}
-    {!canWrite && <div className="wrr-warning" role="status"><strong>目前帳號僅能檢視</strong><p>正式維修報告需由工程師或管理員確認。</p></div>}
+    {sync.state === "conflict" && sync.conflictDraft && <section className="wrr-conflict"><h3>草稿版本需要核對</h3><p>此裝置與伺服器內容不同，請明確選擇要保留的版本。</p><div className="wrr-preview-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void sync.chooseRemote()}>保留伺服器版本</button><button type="button" className="button button-primary" disabled={busy || !online} onClick={() => void sync.chooseLocal()}>保留本機版本並同步</button></div></section>}
 
-    {step === "prepare" && !readOnly && <section className="wrr-prepare">
-      <h2>整理本次維修紀錄</h2>
-      <p>AI 僅整理已同步的現場工作內容；你也可以直接手動填寫。</p>
-      <div className="wrr-activity-summary"><strong>{readyActivities.filter((item) => item.kind === "CHECK_RESULT").length} 筆排查結果</strong><strong>{readyActivities.filter((item) => item.kind === "NOTE").length} 筆工作紀錄</strong></div>
-      {noActivity ? <p className="wrr-empty-activity">還沒有可整理的工作紀錄，可以直接填寫。</p> : <details className="wrr-work-log"><summary>查看本次工作紀錄</summary><ol>{readyActivities.map((item) => <li key={item.id}><span>{item.kind === "CHECK_RESULT" ? "排查結果" : "工作紀錄"} · {timeLabel(item.occurredAt)}</span><p>{String(item.payload.text || "")}</p></li>)}</ol></details>}
-      {activitiesForReport.length > readyActivities.length && <p className="wrr-warning" role="status">有未同步紀錄，先同步後整理；你仍可直接手動填寫。</p>}
-      <div className="wrr-prepare-actions"><button className="button button-primary" disabled={busy || !online || noActivity || activitiesForReport.length > readyActivities.length} onClick={() => void compose()}>{busy ? "正在整理…" : "AI 整理維修報告"}</button><button className="button button-secondary" disabled={busy || !online} onClick={() => void startManual()}>直接手動填寫</button></div>
-      {error.includes("AI 整理") && <button className="wrr-text-action" disabled={busy || !online} onClick={() => void compose()}>重試 AI 整理</button>}
-    </section>}
+    {latestRecord && (isResolved || isClosed) && <section className="wrr-delivery-result" role="status"><div><strong>{isClosed ? "維修已完成・已結案" : "維修完成・待交付"}</strong><span>{latestRecord.recordNo} · {resultLabel(latestRecord.result)} · {timeLabel(latestRecord.confirmedAt)}（台灣時間 UTC+8）</span></div><p>{latestRecord.actionTaken}</p>{!isClosed && workflow.blockers.length > 0 && <ul>{workflow.blockers.map((blocker, index) => <li key={`${blocker.code}:${index}`}>{blocker.message}</li>)}</ul>}{!isClosed && <button type="button" className="button button-primary" disabled={!workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || busy || !online} onClick={() => void confirmDelivery()}>{busy ? "正在確認交付…" : "確認交付並結案"}</button>}{isClosed && <Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link>}{recoveredSubmission && <p>已核對伺服器提交結果，沒有重複建立紀錄。</p>}</section>}
 
-    {composePreview && <section className="wrr-compose-preview" aria-labelledby="wrr-compose-title"><h2 id="wrr-compose-title">核對 AI 整理建議</h2><p>這是候選內容，尚未保存成正式紀錄。請核對是否符合本次實際處理。</p><label>AI 整理的實際維修內容<textarea readOnly rows={5} value={composePreview.actionTaken} /></label>{composePreview.suggestedCause && <p>原因候選（未確認）：{composePreview.suggestedCause}</p>}<div className="wrr-preview-actions"><button className="button button-secondary" onClick={keepCurrent}>保留原稿</button><button className="button button-primary" onClick={adoptSuggestion}>採用建議並核對</button></div></section>}
+    {latestRecord && !isResolved && !isClosed && <section className="wrr-saved-attempt" role="status"><strong>已保存 {latestRecord.recordNo}</strong><span>{resultLabel(latestRecord.result)} · {latestRecord.result === "RESOLVED" ? "等待設備交付" : "維修仍可繼續"}</span><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link></section>}
 
-    {step === "confirm" && draft && <section className="wrr-confirm-step">
-      {activitiesForReport.length > readyActivities.length && <p className="wrr-warning">有未同步的工作紀錄，請先返回工作台處理。未同步內容不會被當作已保存資料。</p>}
-      {sync.conflictDraft && <section className="wrr-conflict" aria-labelledby="wrr-conflict-heading"><h2 id="wrr-conflict-heading">草稿版本需要核對</h2><p>本機和伺服器都保留各自內容。比較後選擇一份繼續，系統不會自動合併或覆蓋。</p><div className="wrr-diff"><div><strong>此裝置</strong><dl><dt>處理內容</dt><dd>{payload.actionTaken || "未填寫"}</dd><dt>處理結果</dt><dd>{payload.result || "待選擇"}</dd><dt>原因</dt><dd>{payload.causeStatus === "CONFIRMED" ? payload.confirmedCause || "待填寫" : "尚未確認"}</dd><dt>補充</dt><dd>{payload.notes || "無"}</dd></dl></div><div><strong>伺服器最新版本</strong><dl><dt>處理內容</dt><dd>{sync.conflictDraft.payload.actionTaken || "未填寫"}</dd><dt>處理結果</dt><dd>{sync.conflictDraft.payload.result || "待選擇"}</dd><dt>原因</dt><dd>{sync.conflictDraft.payload.causeStatus === "CONFIRMED" ? sync.conflictDraft.payload.confirmedCause || "待填寫" : "尚未確認"}</dd><dt>補充</dt><dd>{sync.conflictDraft.payload.notes || "無"}</dd></dl></div></div><div className="wrr-preview-actions"><button type="button" className="button button-secondary" disabled={!online || busy} onClick={() => void chooseRemote()}>保留伺服器版本</button><button type="button" className="button button-primary" disabled={!online || busy} onClick={() => void chooseLocal()}>保留本機版本並同步</button></div></section>}
-      {confirmation && confirmation.record && (confirmation.phase === "INCOMPLETE" || confirmation.phase === "REVIEW_REQUIRED") && <section className="wrr-warning" role="status"><strong>紀錄已建立，仍有後續操作待完成</strong><p>{confirmation.message}</p>{confirmation.retryable && <button className="button button-secondary" disabled={busy || !online} onClick={() => void retryCompletion()}>{busy ? "正在恢復…" : "重試未完成步驟"}</button>}</section>}
-      <ReportConfirmForm payload={payload} acknowledgements={acknowledgements} actionSource={selectedActionSource} suggestedCause={suggestedCause} previousCause={incident.confirmedCause} startedAt={incident.startedAt} readOnly={readOnly || draft.state !== "PENDING" || Boolean(sync.conflictDraft) || Boolean(confirmation?.record)} busy={busy} onChange={setPayload} onAcknowledgements={setAcknowledgements} onSubmit={onSubmit} syncLabel={sync.syncLabel} syncError={sync.state === "failed" || sync.state === "memory" ? sync.syncError : ""} />
-    </section>}
+    {canEditReport && !submission && <>
+      <div className="wrr-report-context"><span>已帶入 {activitiesForReport.length} 筆工作紀錄</span><span>{incident.startedAt ? `維修開始 ${timeLabel(incident.startedAt)}（台灣時間 UTC+8）` : "事件開始時間未提供"}</span></div>
+      {pendingActivityCount > 0 && <p className="wrr-warning" role="status">有工作紀錄尚未同步。可繼續編輯及保存草稿，正式確認前請返回工作台完成同步。</p>}
+      {controlPending && <p className="wrr-warning" role="status">控制命令仍在等待設備回覆。你可以繼續編輯並保存草稿；收到回覆前無法正式確認維修或交付。</p>}
+      {activitiesForReport.length > 0 && <details className="wrr-work-log"><summary>查看已帶入的工作紀錄（{activitiesForReport.length}）</summary><ol>{activitiesForReport.map((activity) => <li key={activity.id}><span>{activity.kind === "CHECK_RESULT" ? "排查結果" : "工作紀錄"} · {activity.actor || "未提供操作者"} · {timeLabel(activity.occurredAt)}（台灣時間 UTC+8）</span><p>{activityText(activity)}</p></li>)}</ol></details>}
+      {workflow.allowedActions.includes("PREPARE_REPORT") && <div className="wrr-ai-row"><button type="button" className="button button-secondary" disabled={!online || busy || !activitiesForReport.length} onClick={() => void compose()}>{busy ? "正在整理…" : "AI 整理（選用）"}</button><span>可直接修改已帶入內容，不需要使用 AI。</span></div>}
+      {composePreview && <section className="wrr-compose-preview"><h3>AI 候選內容</h3><p>依 {composePreview.sourceActivityIds?.length ?? composePreview.activityCount ?? 0} 筆本次工作紀錄整理 · {composePreview.timezone === "Asia/Taipei" ? "台灣時間（UTC+8）" : composePreview.timezone || "時間以伺服器回傳為準"}。以下內容尚未保存，請核對是否符合實際處理。</p><textarea readOnly rows={4} value={composePreview.actionTaken} /><div className="wrr-preview-actions"><button type="button" className="button button-secondary" onClick={() => setComposePreview(null)}>先不採用</button><button type="button" className="button button-primary" onClick={adoptSuggestion}>加入實際處理內容</button></div></section>}
+      <ReportConfirmForm payload={payload} acknowledgements={acknowledgements} actionSource={actionSource} suggestedCause={suggestedCause} previousCause={incident.confirmedCause} startedAt={incident.startedAt} readOnly={readOnly} busy={busy} onChange={setPayload} onAcknowledgements={setAcknowledgements} onSubmit={(event) => void submit(event)} syncLabel={sync.syncLabel} syncError={sync.state === "failed" || sync.state === "memory" ? sync.syncError : ""} submitLabel={controlPending ? "等待設備回覆" : submitLabel} submitDisabled={controlPending} />
+      {sync.state === "memory" && <p className="wrr-warning" role="status">內容僅暫存在此頁，重新整理可能遺失。請複製尚未同步的文字並保持頁面。</p>}
+    </>}
 
-    {step === "success" && confirmation?.record && <section className="wrr-success" role="status"><span className="wrr-success-mark" aria-hidden="true">✓</span><h2>已建立正式維修紀錄</h2><p>{confirmation.record.recordNo} · {incident.incidentNo}</p><p>目前事件狀態：{statusLabel(confirmation.incidentStatus || incident.status)}</p>{confirmation.message && <p>{confirmation.message}</p>}{submissionRecovered && <p>已從伺服器確認提交結果，沒有重複建立紀錄。</p>}{confirmation.phase === "INCOMPLETE" || confirmation.phase === "REVIEW_REQUIRED" ? <><p className="wrr-warning">紀錄已建立，尚有操作未完成。</p>{confirmation.retryable && <button className="button button-secondary" disabled={busy || !online} onClick={() => void retryCompletion()}>{busy ? "正在恢復…" : "重試未完成步驟"}</button>}</> : null}<div className="wrr-success-actions"><Link className="button button-primary" to={`/maintenance/${incident.id}?tab=reports&record=${encodeURIComponent(confirmation.record.id)}`}>查看正式報告</Link><Link className="button button-secondary" to={`/workspace/${incident.id}`}>返回工作台</Link></div></section>}
-
-    {step === "prepare" && readOnly && !terminal && <div className="wrr-warning" role="status"><strong>沒有可編輯的報告草稿</strong><p>目前帳號或事件狀態無法建立報告。請從維修紀錄查看已確認內容。</p><Link className="button button-secondary" to={`/maintenance/${incident.id}`}>查看維修歷程</Link></div>}
-    {step === "confirm" && sync.state === "memory" && <p className="wrr-warning" role="status">僅暫存在本頁，重新整理可能遺失。請保持頁面並恢復連線。</p>}
-  </main>;
+    {isClosed && !latestRecord && <p className="wrr-warning">事件已結案，目前沒有可顯示的正式紀錄。</p>}
+    {!latestRecord && !canEditReport && !isClosed && <div className="wrr-warning"><strong>目前無法編輯完成內容</strong><p>請返回工作台確認事件狀態。</p><Link className="button button-secondary" to={`/workspace/${incidentId}`}>返回工作台</Link></div>}
+  </section>;
 }
 
-function statusLabel(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "待結案", CLOSED: "已結案" })[status]; }
-function errorText(cause: unknown) { return cause instanceof ApiError ? cause.message : cause instanceof Error ? cause.message : "無法保存草稿，請重試。"; }
+function activityText(activity: IncidentActivity) {
+  const payload = activity.payload || {};
+  if (typeof payload.text === "string") return payload.text;
+  if (typeof payload.description === "string") return payload.description;
+  if (typeof payload.note === "string") return payload.note;
+  if (typeof payload.result === "string") return `檢查結果：${({ NORMAL: "正常", ABNORMAL: "異常", SKIPPED: "未檢查" } as Record<string, string>)[payload.result] || payload.result}`;
+  return "維修工作紀錄已更新";
+}
+
+function resultLabel(result: MaintenanceRecord["result"]) { return ({ RESOLVED: "已排除", PARTIAL: "部分完成", FAILED: "未排除", UNKNOWN: "待確認" })[result]; }
+function syncRecord(value: MaintenanceRecord | null) { return value?.id || null; }
+function errorText(cause: unknown) { return cause instanceof ApiError ? cause.message : cause instanceof Error ? cause.message : "無法保存維修內容，請重試。"; }

@@ -41,13 +41,21 @@ public class MaintenanceController {
     public ApiDtos.PageResponse<?> incidents(
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String equipmentCode, @RequestParam(required = false) String statusGroup,
-            @RequestParam(required = false) String q, @RequestParam(required = false) String sort) {
-        if (statusGroup != null || q != null || sort != null) return maintenanceService.searchIncidents(page, size, equipmentCode, statusGroup, q);
+            @RequestParam(required = false) String q, @RequestParam(required = false) String sort,
+            @RequestParam(required = false) Boolean mine, Authentication authentication) {
+        if (Boolean.TRUE.equals(mine) || statusGroup != null || q != null || sort != null) {
+            UUID mineActor = Boolean.TRUE.equals(mine) ? maintenanceService.authenticatedUserId(authentication) : null;
+            return maintenanceService.searchIncidents(page, size, equipmentCode, statusGroup, q, mineActor);
+        }
         return maintenanceService.listIncidents(page, size, equipmentCode);
     }
 
     @GetMapping("/api/incidents/summary-counts")
-    public ApiDtos.IncidentSummaryCounts incidentSummaryCounts() { return maintenanceService.incidentSummaryCounts(); }
+    public ApiDtos.IncidentSummaryCounts incidentSummaryCounts(@RequestParam(required = false) Boolean mine,
+            Authentication authentication) {
+        return maintenanceService.incidentSummaryCounts(Boolean.TRUE.equals(mine)
+                ? maintenanceService.authenticatedUserId(authentication) : null);
+    }
 
     @GetMapping("/api/maintenance/resolve")
     public ApiDtos.MaintenanceResolveResponse resolveMaintenance(@RequestParam(required = false) String incident,
@@ -61,8 +69,8 @@ public class MaintenanceController {
     @GetMapping("/api/incidents/{id}/activities")
     public ApiDtos.PageResponse<ApiDtos.MaintenanceActivityResponse> activities(@PathVariable UUID id,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "50") int size,
-            @RequestParam(defaultValue = "asc") String order) {
-        return maintenanceService.listActivities(id, page, size, order);
+            @RequestParam(defaultValue = "asc") String order, Authentication authentication) {
+        return maintenanceService.listActivities(id, page, size, order, authentication);
     }
 
     @GetMapping("/api/incidents/{id}/alarms")
@@ -85,8 +93,9 @@ public class MaintenanceController {
 
     @PostMapping("/api/incidents/{id}/workspace-draft")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
-    public ApiDtos.MaintenanceDraftResponse createWorkspaceDraft(@PathVariable UUID id, Authentication authentication) {
-        return maintenanceService.createWorkspaceDraft(id, authentication);
+    public ResponseEntity<ApiDtos.MaintenanceDraftResponse> createWorkspaceDraft(@PathVariable UUID id, Authentication authentication) {
+        ApiDtos.MaintenanceDraftResponse draft = maintenanceService.createWorkspaceDraft(id, authentication);
+        return draft == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(draft);
     }
 
     @PostMapping("/api/incidents/{id}/workspace-report")
@@ -182,12 +191,11 @@ public class MaintenanceController {
     @PostMapping("/api/maintenance/drafts/{id}/confirm")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ApiDtos.MaintenanceRecordResponse confirmDraft(@PathVariable UUID id,
-            @Valid @RequestBody ConfirmDraftRequest request, Authentication authentication) {
-        return confirmationService.confirm(id, request.version(), Boolean.TRUE.equals(request.confirmStart()), authentication);
+            @Valid @RequestBody MaintenanceConfirmationService.ConfirmRequest request, Authentication authentication) {
+        return confirmationService.confirm(id, request, authentication);
     }
 
     public record DraftPatch(Integer version, Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }
-    public record ConfirmDraftRequest(Integer version, Boolean confirmStart) { }
     public record BindIncidentRequest(Integer version, UUID incidentId) { }
     public record ReconcileRequest(Integer version, UUID alternateDraftId, Integer alternateVersion,
                                    Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }

@@ -1,15 +1,18 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts/core";
 import { LineChart } from "echarts/charts";
 import { GridComponent, LegendComponent, TooltipComponent } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsOption } from "echarts";
 import { Link, useNavigate, useParams } from "react-router";
-import { api } from "../api";
+import { api, ApiError } from "../api";
 import { AlarmPill, StatePill } from "../components/StatePill";
 import { EmptyState, ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
+import { AlarmAssociationConfirm } from "../components/maintenance/AlarmAssociationConfirm";
 import { metricLabel, metricUnit, timeLabel } from "../lib/presentation";
-import type { EquipmentDetails, TelemetryItem, User } from "../types";
+import { associationPromptFromError, inspectNewAlarmAssociation, type AlarmAssociationPrompt } from "../lib/alarmAssociation";
+import type { EquipmentDetails, MaintenanceRequestCandidate, TelemetryItem, User } from "../types";
+import "./equipment-quick-report.css";
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 const ReactECharts = lazy(() => import("echarts-for-react/lib/core"));
@@ -21,6 +24,18 @@ export function EquipmentPage({ user }: { user: User }) {
   const [samples, setSamples] = useState<TelemetryItem[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [requestDescription, setRequestDescription] = useState("");
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [requestError, setRequestError] = useState("");
+  const [requestCandidates, setRequestCandidates] = useState<MaintenanceRequestCandidate[]>([]);
+  const [associationPrompt, setAssociationPrompt] = useState<AlarmAssociationPrompt | null>(null);
+  const [requestedIncident, setRequestedIncident] = useState<{ id: string; incidentNo: string; status: string } | null>(null);
+  const [acceptError, setAcceptError] = useState("");
+  const [acceptCandidates, setAcceptCandidates] = useState<MaintenanceRequestCandidate[]>([]);
+  const requestId = useRef(crypto.randomUUID());
+  const acceptRequestId = useRef(crypto.randomUUID());
+  const isOperator = user.role === "OPERATOR";
 
   const load = async () => {
     setLoading(true);
@@ -35,6 +50,49 @@ export function EquipmentPage({ user }: { user: User }) {
   };
 
   useEffect(() => { void load(); }, [code]);
+
+  const sendRequest = async (incidentId?: string, associationConfirmed = false, newRequest = false) => {
+    if (!equipment || requestBusy) return;
+    if (newRequest) requestId.current = crypto.randomUUID();
+    const description = requestDescription.trim();
+    if (equipment.activeAlarms.length === 0 && !description) { setRequestError("請簡短描述現場觀察到的異常。"); setRequestOpen(true); return; }
+    setRequestBusy(true); setRequestError(""); setRequestedIncident(null);
+    try {
+      if (!associationConfirmed) {
+        const prompt = await inspectNewAlarmAssociation(equipment.code, incidentId);
+        if (prompt) { setAssociationPrompt(prompt); setRequestOpen(true); return; }
+      }
+      const result = await api.requestMaintenance({ equipmentCode: equipment.code, description: description || undefined, clientRequestId: requestId.current, incidentId });
+      setRequestedIncident({ id: result.incident.id, incidentNo: result.incident.incidentNo, status: result.incident.status });
+      setRequestOpen(false); setRequestDescription(""); setRequestCandidates([]); setAssociationPrompt(null); requestId.current = crypto.randomUUID();
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "報修尚未送出，請重試。";
+      const candidates = cause instanceof ApiError ? cause.candidateIncidents || [] : [];
+      const association = associationPromptFromError(cause, equipment.code, incidentId);
+      setRequestCandidates(candidates);
+      if (association) { setAssociationPrompt(association); setRequestError("事件新增了警報，請核對清單後再確認關聯。"); }
+      else setRequestError(candidates.length ? "此設備有多筆未結案事件，請選擇要追加現場觀察的案件。" : message);
+      setRequestOpen(true);
+    } finally { setRequestBusy(false); }
+  };
+
+  const acceptWork = async () => {
+    if (!equipment || requestBusy) return;
+    setRequestBusy(true); setAcceptError(""); setAcceptCandidates([]);
+    try {
+      const workflow = await api.acceptMaintenanceRequest({ equipmentCode: equipment.code, clientRequestId: acceptRequestId.current });
+      acceptRequestId.current = crypto.randomUUID();
+      navigate(`/workspace/${workflow.incident.id}`);
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.candidateIncidents?.length) {
+        setAcceptCandidates(cause.candidateIncidents);
+        setAcceptError("此設備有多筆未結案事件，請選擇要處理的事件。");
+      } else if (cause instanceof ApiError && cause.code === "ALARM_ASSOCIATION_REQUIRED" && cause.candidateIncidents?.length === 1) {
+        navigate(`/workspace/${cause.candidateIncidents[0].id}`);
+      } else setAcceptError(cause instanceof Error ? cause.message : "無法接手此設備維修，請查看既有事件。");
+    }
+    finally { setRequestBusy(false); }
+  };
 
   const chartOption = useMemo<EChartsOption>(() => {
     const metricKeys = [...new Set(samples.flatMap((sample) => Object.keys(sample.metrics).filter((key) => typeof sample.metrics[key] === "number")))].slice(0, 3);
@@ -56,10 +114,16 @@ export function EquipmentPage({ user }: { user: User }) {
   const numericMetrics = Object.entries(equipment.metrics).filter(([, value]) => typeof value === "number" || typeof value === "boolean");
   return <main className="page">
     <div className="breadcrumb"><Link to="/monitoring">產線監控</Link><span>/</span><span>{equipment.code}</span></div>
-    <PageHeading eyebrow={`${equipment.lineCode} · ${equipment.modelCode}`} title={equipment.name} detail={`${equipment.code} 設備明細`} action={<div className="equipment-heading-actions">{user.role !== "VIEWER" && <Link className="button button-secondary" to={`/workspace?equipment=${encodeURIComponent(equipment.code)}`}>開始／接續維修</Link>}<button className="button button-primary" onClick={() => navigate(`/assistant?equipment=${encodeURIComponent(equipment.code)}&alarms=${equipment.activeAlarms.map((alarm) => alarm.occurrenceId).join(",")}`)}>用 AI 助手診斷 <span aria-hidden="true">↗</span></button></div>} />
-    <p className="workflow-hint">先確認指標與警報，再按「用 AI 助手診斷」取得排查方向。維修完成後，<Link className="text-link" to="/maintenance">前往維修紀錄</Link>保存實際處理結果。</p><section className="equipment-summary-panel"><div className="equipment-summary-main"><span className="eyebrow">目前狀態</span><div className="summary-pills"><StatePill state={equipment.operatingState} stale={equipment.stale} /><AlarmPill level={equipment.alarmLevel} /></div><p>狀態更新於 {timeLabel(equipment.observedAt)}</p></div><div className="equipment-summary-facts"><div><small>產線代碼</small><strong>{equipment.lineCode}</strong></div><div><small>設備型號</small><strong>{equipment.modelCode}</strong></div><div><small>上游設備代碼</small><strong>{equipment.upstreamEquipmentCode || "無"}</strong></div><div><small>作用中警報</small><strong>{equipment.activeAlarmCount} 組</strong></div></div></section>
+    <PageHeading eyebrow={`${equipment.lineCode} · ${equipment.modelCode}`} title={equipment.name} detail={`${equipment.code} 設備明細`} action={<div className="equipment-heading-actions">{isOperator && (equipment.activeAlarms.length > 0 ? <button className="button button-primary" disabled={requestBusy} onClick={() => void sendRequest()}>{requestBusy ? "正在送出…" : "報修"}</button> : <button className="button button-primary" onClick={() => setRequestOpen((value) => !value)}>回報設備異常</button>)}{!isOperator && (equipment.activeAlarmCount > 0 || equipment.stale || equipment.operatingState === "OFFLINE") && <button className="button button-primary" disabled={requestBusy} onClick={() => void acceptWork()}>{requestBusy ? "正在接手…" : "接手處理"}</button>}<button className="button button-secondary" onClick={() => navigate(`/assistant?equipment=${encodeURIComponent(equipment.code)}&alarms=${equipment.activeAlarms.map((alarm) => alarm.occurrenceId).join(",")}`)}>AI 助手（選用）<span aria-hidden="true">↗</span></button></div>} />
+    {acceptError && <section className="equipment-request-error" role="alert"><p>{acceptError}</p>{acceptCandidates.length > 0 && <ul className="equipment-request-candidates">{acceptCandidates.map((candidate) => <li key={candidate.id}><span>{candidate.incidentNo} · {equipmentStatus(candidate.status)} · {candidate.equipmentCode} · v{candidate.version}</span><button type="button" className="button button-secondary" onClick={() => navigate(`/workspace/${candidate.id}`)}>查看並處理</button></li>)}</ul>}</section>}
+    {isOperator && requestOpen && <section className="equipment-request-panel" aria-labelledby="equipment-request-title"><div><h2 id="equipment-request-title">回報 {equipment.code} 設備異常</h2><p>設備與目前告警會自動帶入。描述你現場觀察到的情況即可，不必先判斷原因。</p></div><label htmlFor="equipment-request-description">現場觀察{equipment.activeAlarms.length === 0 ? "（必填）" : "（選填）"}<textarea id="equipment-request-description" value={requestDescription} maxLength={4000} rows={3} onChange={(event) => { setRequestDescription(event.target.value); requestId.current = crypto.randomUUID(); setRequestError(""); setRequestCandidates([]); }} placeholder="例如：設備停止，面板顯示異常聲音或燈號…" /></label>{requestError && <p role="alert" className="field-help">{requestError}</p>}{associationPrompt && <AlarmAssociationConfirm {...associationPrompt} busy={requestBusy} confirmDisabled={equipment.activeAlarms.length === 0 && !requestDescription.trim()} confirmLabel="確認關聯以上新警報並報修" onConfirm={() => void sendRequest(associationPrompt.incidentId, true, true)} onCancel={() => { setAssociationPrompt(null); setRequestError(""); }} />}{requestCandidates.length > 0 && <ul className="equipment-request-candidates">{requestCandidates.map((candidate) => <li key={candidate.id}><span>{candidate.incidentNo} · {equipmentStatus(candidate.status)} · {candidate.equipmentCode} · v{candidate.version}</span><button type="button" className="button button-secondary" disabled={requestBusy} onClick={() => void sendRequest(candidate.id, false, true)}>追加至此事件</button></li>)}</ul>}{!associationPrompt && <div className="equipment-request-actions"><button className="button button-secondary" onClick={() => { setRequestOpen(false); setRequestError(""); setAssociationPrompt(null); }}>取消</button><button className="button button-primary" disabled={requestBusy || (equipment.activeAlarms.length === 0 && !requestDescription.trim())} onClick={() => void sendRequest()}>{requestBusy ? "正在送出…" : "送出報修"}</button></div>}</section>}
+    {requestError && !requestOpen && <div className="equipment-request-error" role="alert"><p>{requestError}</p>{requestCandidates.length > 0 && <ul>{requestCandidates.map((candidate) => <li key={candidate.id}><span>{candidate.incidentNo} · {equipmentStatus(candidate.status)} · {candidate.equipmentCode} · v{candidate.version}</span><button type="button" className="button button-secondary" disabled={requestBusy} onClick={() => void sendRequest(candidate.id)}>追加至此事件</button></li>)}</ul>}<Link to="/maintenance?mine=1" className="text-link">查看我的報修</Link></div>}
+    {requestedIncident && <section className="equipment-request-success" role="status"><div><strong>{requestedIncident.incidentNo} 已報修</strong><span>已記錄，等待維修接手；系統不會寄送個人通知。</span></div><div><Link className="button button-primary" to={`/maintenance/${requestedIncident.id}`}>查看處理進度</Link><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(equipment.code)}`}>回到設備</Link></div></section>}
+    <p className="workflow-hint">設備運轉、警報與監控資料分開顯示。維修完成度以事件與正式報告為準。</p><section className="equipment-summary-panel"><div className="equipment-summary-main"><span className="eyebrow">目前狀態</span><div className="summary-pills"><StatePill state={equipment.operatingState} stale={equipment.stale} /><AlarmPill level={equipment.alarmLevel} /></div><p>狀態更新於 {timeLabel(equipment.observedAt)}</p></div><div className="equipment-summary-facts"><div><small>產線代碼</small><strong>{equipment.lineCode}</strong></div><div><small>設備型號</small><strong>{equipment.modelCode}</strong></div><div><small>上游設備代碼</small><strong>{equipment.upstreamEquipmentCode || "無"}</strong></div><div><small>作用中警報</small><strong>{equipment.activeAlarmCount} 組</strong></div></div></section>
     <section className="equipment-content-grid"><div className="section-block card-section"><div className="section-heading"><div><h2>即時指標</h2><p>取自最新設備快照</p></div><button className="small-refresh" onClick={() => void load()}>更新</button></div>{numericMetrics.length ? <div className="metric-grid">{numericMetrics.map(([key, value]) => <div className="metric-tile" key={key}><small>{metricLabel(key)}</small><strong>{typeof value === "boolean" ? (value ? "已連線" : "未連線") : Number(value).toLocaleString("zh-TW", { maximumFractionDigits: 2 })}<em>{typeof value === "boolean" ? "" : metricUnit(key)}</em></strong></div>)}</div> : <EmptyState title="目前沒有指標資料" />}</div><div className="section-block card-section"><div className="section-heading"><div><h2>近期趨勢</h2><p>近 60 分鐘，最多顯示三項數值</p></div><span className="counter-chip">{samples.length} 筆</span></div>{samples.length > 1 && Object.values(chartOption.series ?? {}).length ? <Suspense fallback={<LoadingState label="正在載入圖表…" />}><ReactECharts echarts={echarts} option={chartOption} style={{ height: 280, width: "100%" }} notMerge lazyUpdate /></Suspense> : <EmptyState title="尚無足夠趨勢資料" detail="資料累積後會在此顯示。" />}</div></section>
     <section className="section-block card-section"><div className="section-heading"><div><h2>作用中警報</h2><p>警報與設備運轉狀態分開呈現</p></div><span className="counter-chip">{equipment.activeAlarms.length}</span></div>{equipment.activeAlarms.length === 0 ? <EmptyState title="目前沒有作用中警報" /> : <div className="alarm-list">{equipment.activeAlarms.map((alarm) => <div className="alarm-row" key={alarm.occurrenceId}><div className={`alarm-mark ${alarm.severity.toLowerCase()}`}>{alarm.severity === "FAULT" ? "!" : "△"}</div><div className="alarm-main"><div><strong className="alarm-equipment">故障代碼 {alarm.code}</strong><span className="alarm-title">{alarm.title}</span></div><small>設備型號 {alarm.modelCode} · 發生於 {timeLabel(alarm.raisedAt)}</small></div><AlarmPill level={alarm.severity} /></div>)}</div>}</section>
     <p className="data-time-note">趨勢時間以台北時區顯示。共收到 {samples.length} 筆資料。</p>
   </main>;
 }
+
+function equipmentStatus(status: string) { return ({ OPEN: "待處理", DIAGNOSING: "處理中", IN_REPAIR: "處理中", RESOLVED: "維修完成・待交付", CLOSED: "已結案" } as Record<string, string>)[status] || status; }

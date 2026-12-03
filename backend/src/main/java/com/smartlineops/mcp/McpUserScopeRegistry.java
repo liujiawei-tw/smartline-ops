@@ -6,6 +6,7 @@ import java.util.Base64;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.smartlineops.auth.DatabaseUserDetails;
@@ -26,6 +27,7 @@ import tools.jackson.databind.node.ObjectNode;
 public class McpUserScopeRegistry {
 
     private static final long VALID_SECONDS = 120;
+    private static final Set<String> CURRENT_ROLES = Set.of("OPERATOR", "ENGINEER", "ADMIN");
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, UserScope> scopes = new ConcurrentHashMap<>();
     private final Map<String, WriteGrant> writeGrants = new ConcurrentHashMap<>();
@@ -39,7 +41,8 @@ public class McpUserScopeRegistry {
         secureRandom.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
         String role = authentication.getAuthorities().stream().map(authority -> authority.getAuthority())
-                .filter(authority -> authority.startsWith("ROLE_")).map(authority -> authority.substring(5)).findFirst().orElse("VIEWER");
+                .filter(authority -> authority.startsWith("ROLE_")).map(authority -> authority.substring(5))
+                .filter(CURRENT_ROLES::contains).findFirst().orElse("OPERATOR");
         scopes.put(token, new UserScope(authentication.getName(), role, principal.getAuthVersion(), Instant.now().plusSeconds(VALID_SECONDS)));
         return token;
     }

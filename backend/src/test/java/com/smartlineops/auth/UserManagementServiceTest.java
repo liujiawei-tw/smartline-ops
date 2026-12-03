@@ -47,7 +47,7 @@ class UserManagementServiceTest {
 
     @Test
     void creatingUserStoresBcryptAndReturnsOnlyPublicFields() {
-        ManagedUser created = service.create(new UserCreate("operator", "維修好", "ENGINEER"), admin);
+        ManagedUser created = service.create(new UserCreate("operator", "維修好", "OPERATOR"), admin);
         ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).update(startsWith("INSERT INTO app_users"), values.capture());
         assertThat(encoder.matches("維修好", values.getValue()[2].toString())).isTrue();
@@ -58,14 +58,14 @@ class UserManagementServiceTest {
     @Test
     void duplicateNameReturnsConflictWithoutReplacingExistingUser() {
         when(jdbc.update(startsWith("INSERT INTO app_users"), any(Object[].class))).thenThrow(new DuplicateKeyException("duplicate"));
-        assertThatThrownBy(() -> service.create(new UserCreate("operator", "1234", "VIEWER"), admin))
+        assertThatThrownBy(() -> service.create(new UserCreate("operator", "1234", "ENGINEER"), admin))
                 .isInstanceOf(ApiException.class).hasMessageContaining("已存在");
         verify(jdbc, never()).update(startsWith("UPDATE app_users"), any(Object[].class));
     }
 
     @Test
     void staleVersionRejectsChangeBeforeWriting() {
-        assertThatThrownBy(() -> service.update(targetId, new UserUpdate(2L, "VIEWER", true), admin))
+        assertThatThrownBy(() -> service.update(targetId, new UserUpdate(2L, "OPERATOR", true), admin))
                 .isInstanceOf(ApiException.class).hasMessageContaining("重新載入");
         verify(jdbc, never()).update(anyString(), any(Object[].class));
     }
@@ -74,7 +74,7 @@ class UserManagementServiceTest {
     void currentAdminCannotDisableOrDemoteSelf() {
         ManagedUser self = new ManagedUser(actorId, "admin", "ADMIN", true, 0, Instant.EPOCH, Instant.EPOCH);
         when(jdbc.query(contains("FROM app_users WHERE id=?"), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(self));
-        for (UserUpdate change : List.of(new UserUpdate(0L, "VIEWER", true), new UserUpdate(0L, "ADMIN", false))) {
+        for (UserUpdate change : List.of(new UserUpdate(0L, "OPERATOR", true), new UserUpdate(0L, "ADMIN", false))) {
             assertThatThrownBy(() -> service.update(actorId, change, admin)).isInstanceOf(ApiException.class).hasMessageContaining("不能");
         }
         verify(jdbc, never()).update(anyString(), any(Object[].class));
@@ -85,15 +85,15 @@ class UserManagementServiceTest {
         ManagedUser last = new ManagedUser(targetId, "other-admin", "ADMIN", true, 3, Instant.EPOCH, Instant.EPOCH);
         when(jdbc.query(contains("FROM app_users WHERE id=?"), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(last));
         when(jdbc.queryForObject(contains("enabled=true AND role='ADMIN'"), eq(Integer.class))).thenReturn(1);
-        assertThatThrownBy(() -> service.update(targetId, new UserUpdate(3L, "VIEWER", true), admin))
+        assertThatThrownBy(() -> service.update(targetId, new UserUpdate(3L, "OPERATOR", true), admin))
                 .isInstanceOf(ApiException.class).hasMessageContaining("至少");
         verify(jdbc).query(contains("pg_advisory_xact_lock"), any(ResultSetExtractor.class));
     }
 
     @Test
     void roleChangeAndPasswordResetBumpVersionAndAuditWithoutPlaintext() {
-        service.update(targetId, new UserUpdate(3L, "VIEWER", false), admin);
-        verify(jdbc).update(contains("SET role=?,enabled=?,auth_version=auth_version+1"), eq("VIEWER"), eq(false), eq(targetId), eq(3L));
+        service.update(targetId, new UserUpdate(3L, "OPERATOR", false), admin);
+        verify(jdbc).update(contains("SET role=?,enabled=?,auth_version=auth_version+1"), eq("OPERATOR"), eq(false), eq(targetId), eq(3L));
         service.resetPassword(targetId, new PasswordReset(3L, "😀 中"), admin);
         ArgumentCaptor<Object[]> values = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).update(contains("SET password_hash=?,auth_version=auth_version+1"), values.capture());
@@ -109,11 +109,13 @@ class UserManagementServiceTest {
     }
 
     @Test
-    void invalidRoleAndViewerRequestsNeverReachDatabase() {
+    void invalidRoleAndLegacyViewerRequestsNeverReachDatabase() {
         clearInvocations(jdbc);
         var viewer = new UsernamePasswordAuthenticationToken("viewer", null, List.of(new SimpleGrantedAuthority("ROLE_VIEWER")));
         assertThatThrownBy(() -> service.list(0, 20, null, viewer)).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.create(new UserCreate("x", "1234", "SUPER_ADMIN"), admin)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.create(new UserCreate("x", "1234", "VIEWER"), admin))
+                .isInstanceOf(ApiException.class).hasMessageContaining("OPERATOR");
         verifyNoInteractions(jdbc);
     }
     @Test
@@ -138,8 +140,8 @@ class UserManagementServiceTest {
         when(jdbc.queryForObject(contains("enabled=true AND role='ADMIN'"), eq(Integer.class))).thenReturn(1);
         assertThatThrownBy(() -> service.delete(targetId, new UserDelete(3L, "last"), admin))
                 .isInstanceOf(ApiException.class).hasMessageContaining("至少");
-        var viewer = new UsernamePasswordAuthenticationToken("viewer", null, List.of(new SimpleGrantedAuthority("ROLE_VIEWER")));
-        assertThatThrownBy(() -> service.delete(targetId, new UserDelete(3L, "last"), viewer)).isInstanceOf(ApiException.class);
+        var operator = new UsernamePasswordAuthenticationToken("operator", null, List.of(new SimpleGrantedAuthority("ROLE_OPERATOR")));
+        assertThatThrownBy(() -> service.delete(targetId, new UserDelete(3L, "last"), operator)).isInstanceOf(ApiException.class);
         verify(jdbc, never()).update(startsWith("DELETE FROM app_users"), any(Object[].class));
     }
 

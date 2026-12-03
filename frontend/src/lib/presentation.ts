@@ -24,7 +24,7 @@ export function alarmLabel(value: AlarmLevel): string {
 }
 
 export function roleLabel(value: UserRole): string {
-  return ({ VIEWER: "產線人員", ENGINEER: "維修工程師", ADMIN: "管理者" })[value];
+  return ({ OPERATOR: "產線操作員", ENGINEER: "維修工程師", ADMIN: "管理者" })[value];
 }
 
 export function metricLabel(value: string): string {

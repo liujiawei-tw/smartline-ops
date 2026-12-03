@@ -146,8 +146,14 @@ public class IndustrialService {
 
     /** 對話確認僅能解除預覽中的同一次警報，避免復發警報被舊確認清除。 */
     public ApiDtos.CommandResponse sendCommand(ApiDtos.CommandRequest request, Map<String,String> expectedOccurrences) {
+        return sendCommand(UUID.randomUUID(), request, expectedOccurrences);
+    }
+
+    /** 由持久化操作回執提供穩定命令 ID；重試同一工作流程請求不得產生新命令身分。 */
+    public ApiDtos.CommandResponse sendCommand(UUID commandId, ApiDtos.CommandRequest request,
+                                                Map<String,String> expectedOccurrences) {
+        if (commandId == null) throw ApiException.invalid("commandId 為必填。");
         validateCommand(request);
-        UUID commandId = UUID.randomUUID();
         Map<String, Object> payload = new HashMap<>();
         payload.put("commandId", commandId);
         payload.put("command", request.command());

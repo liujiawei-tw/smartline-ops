@@ -1,0 +1,596 @@
+package com.smartlineops.maintenance;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+
+import com.smartlineops.api.ApiDtos;
+import com.smartlineops.api.ApiException;
+import com.smartlineops.monitoring.MonitoringService;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+
+/** Maintenance workflow orchestration: one compact read model and guarded write entry points. */
+@Service
+@RequiredArgsConstructor
+public class MaintenanceWorkflowService {
+    private static final Duration FRESH_FOR = Duration.ofSeconds(15);
+
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate transactions;
+    private final MaintenanceService maintenance;
+    private final MaintenanceControlService controlService;
+    private final MonitoringService monitoring;
+    private final ObjectMapper objectMapper;
+
+    public RequestResponse request(RequestCreate request, Authentication authentication) {
+        requireRole(authentication, "OPERATOR", "ENGINEER", "ADMIN");
+        if (request == null || request.clientRequestId() == null) throw ApiException.invalid("clientRequestId 必填。請保留此請求編號以安全重試。");
+        String equipmentCode = clean(request.equipmentCode());
+        if (equipmentCode == null || equipmentCode.length() > 64) throw ApiException.invalid("請選擇有效設備。");
+        String description = clean(request.description());
+        if (description != null && description.length() > 4000) throw ApiException.invalid("報修內容不可超過 4,000 字元。");
+        UUID actor = userId(authentication);
+
+        try {
+            return transactions.execute(status -> requestInTransaction(request, authentication, actor, equipmentCode, description));
+        } catch (DataIntegrityViolationException duplicate) {
+            RequestResponse existing = priorRequest(actor, request.clientRequestId(), equipmentCode, description, request.incidentId());
+            if (existing != null) return existing;
+            throw duplicate;
+        }
+    }
+
+    private RequestResponse requestInTransaction(RequestCreate request, Authentication authentication, UUID actor,
+            String equipmentCode, String description) {
+        RequestResponse prior = priorRequest(actor, request.clientRequestId(), equipmentCode, description, request.incidentId());
+        if (prior != null) return prior;
+
+        UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=? FOR UPDATE",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
+        if (equipmentId == null) throw ApiException.notFound("找不到指定設備。");
+        List<AlarmReference> active = activeAlarms(equipmentId);
+        if (active.isEmpty() && description == null) throw ApiException.invalid("目前沒有作用中警報，請補充現場觀察或報修內容。");
+
+        List<IncidentCandidate> candidates = activeIncidents(equipmentId);
+        IncidentCandidate selected = null;
+        if (request.incidentId() != null) {
+            selected = candidates.stream().filter(value -> value.id().equals(request.incidentId())).findFirst().orElse(null);
+            if (selected == null) {
+                Integer sameEquipment = jdbc.queryForObject("SELECT count(*) FROM maintenance_incidents WHERE id=? AND equipment_id=?",
+                        Integer.class, request.incidentId(), equipmentId);
+                if (sameEquipment == null || sameEquipment == 0) throw ApiException.invalid("所選維修事件與設備不符。");
+                throw ApiException.conflict("已結案事件不能追加報修內容；若故障復發，請建立新事件。");
+            }
+        } else if (candidates.size() == 1) {
+            selected = candidates.getFirst();
+        } else if (candidates.size() > 1) {
+            throw new AmbiguousIncidentException(candidates.stream().map(value -> new RequestCandidate(value.id(), value.incidentNo(),
+                    value.status(), value.version(), equipmentCode)).toList());
+        }
+
+        if (selected != null && request.incidentId() == null) {
+            List<RequestAlarm> newAlarms = newActiveAlarmDetails(equipmentId, selected.id());
+            if (!newAlarms.isEmpty()) {
+                RequestCandidate candidate = new RequestCandidate(selected.id(), selected.incidentNo(), selected.status(),
+                        selected.version(), equipmentCode);
+                throw new AlarmAssociationRequiredException(List.of(candidate), newAlarms);
+            }
+        }
+
+        boolean created = false;
+        UUID incidentId;
+        if (selected == null) {
+            incidentId = createUnassignedIncident(equipmentId, equipmentCode, active, actor);
+            created = true;
+        } else {
+            incidentId = selected.id();
+            linkCurrentAlarms(incidentId, equipmentId, active);
+        }
+
+        UUID activityId = UUID.randomUUID();
+        Instant now = Instant.now();
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("equipmentCode", equipmentCode);
+        payload.put("sourceRole", role(authentication));
+        payload.put("requestKind", created ? "NEW_INCIDENT" : "FOLLOW_UP");
+        payload.put("requestedIncidentId", request.incidentId() == null ? "" : request.incidentId().toString());
+        payload.put("activeOccurrenceIds", active.stream().map(value -> value.occurrenceId().toString()).toList());
+        if (description != null) payload.put("description", description);
+        jdbc.update("""
+                INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,client_event_id,occurred_at,payload)
+                VALUES (?,?,?,'REPORT_REQUESTED',?,?,?::jsonb)
+                """, activityId, incidentId, actor, request.clientRequestId(), Timestamp.from(now), json(payload));
+        return new RequestResponse(maintenance.getIncident(incidentId), created, activityId, List.of());
+    }
+
+    private RequestResponse priorRequest(UUID actor, UUID clientRequestId, String equipmentCode, String description, UUID requestedIncidentId) {
+        PriorRequest prior = jdbc.query("""
+                SELECT a.id,a.incident_id,a.payload::text FROM maintenance_activity a
+                 WHERE a.actor_user_id=? AND a.client_event_id=? AND a.kind='REPORT_REQUESTED'
+                 LIMIT 1
+                """, rs -> rs.next() ? new PriorRequest(rs.getObject("id", UUID.class), rs.getObject("incident_id", UUID.class), rs.getString("payload")) : null,
+                actor, clientRequestId);
+        if (prior == null) return null;
+        Map<String, Object> payload = jsonMap(prior.payload());
+        String expectedDescription = clean(description);
+        String storedDescription = clean(text(payload.get("description")));
+        String storedRequestedIncident = text(payload.get("requestedIncidentId"));
+        if (!equipmentCode.equals(payload.get("equipmentCode")) || !java.util.Objects.equals(expectedDescription, storedDescription)
+                || !java.util.Objects.equals(requestedIncidentId == null ? "" : requestedIncidentId.toString(), storedRequestedIncident)) {
+            throw ApiException.conflict("相同 clientRequestId 已用於不同報修內容；請重新載入後再送出。");
+        }
+        return new RequestResponse(maintenance.getIncident(prior.incidentId()), false, prior.activityId(), List.of());
+    }
+
+    private UUID createUnassignedIncident(UUID equipmentId, String equipmentCode, List<AlarmReference> alarms, UUID actor) {
+        Instant now = Instant.now();
+        UUID id = UUID.randomUUID();
+        String incidentNo = "INC-" + now.toString().replaceAll("[-:T.Z]", "").substring(0, 8) + "-" + id.toString().substring(0, 8);
+        jdbc.update("""
+                INSERT INTO maintenance_incidents(id,equipment_id,incident_no,status,opened_at,cause_status,assigned_user_id,version)
+                VALUES (?,?,?,'OPEN',?,'UNCONFIRMED',NULL,0)
+                """, id, equipmentId, incidentNo, Timestamp.from(now));
+        insertStateActivity(id, actor, null, "OPEN", now, null);
+        linkCurrentAlarms(id, equipmentId, alarms);
+        return id;
+    }
+
+    private void linkCurrentAlarms(UUID incidentId, UUID equipmentId, List<AlarmReference> alarms) {
+        Instant now = Instant.now();
+        for (AlarmReference alarm : alarms) {
+            UUID existing = jdbc.query("SELECT incident_id FROM fault_events WHERE id=? FOR UPDATE",
+                    rs -> rs.next() ? rs.getObject(1, UUID.class) : null, alarm.id());
+            if (existing != null && !existing.equals(incidentId)) {
+                Integer oldClosed = jdbc.queryForObject("SELECT count(*) FROM maintenance_incidents WHERE id=? AND status='CLOSED'", Integer.class, existing);
+                if (oldClosed == null || oldClosed == 0) throw ApiException.conflict("警報已關聯至其他未結案事件；請重新整理事件清單。");
+            }
+            jdbc.update("INSERT INTO incident_fault_events(incident_id,fault_event_id,linked_at) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+                    incidentId, alarm.id(), Timestamp.from(now));
+            jdbc.update("UPDATE fault_events SET incident_id=? WHERE id=?", incidentId, alarm.id());
+        }
+    }
+
+    private List<AlarmReference> activeAlarms(UUID equipmentId) {
+        return jdbc.query("""
+                SELECT f.id,f.occurrence_id FROM fault_events f
+                 WHERE f.equipment_id=? AND f.status='ACTIVE' ORDER BY f.raised_at,f.occurrence_id FOR UPDATE
+                """, (rs, row) -> new AlarmReference(rs.getObject("id", UUID.class), rs.getObject("occurrence_id", UUID.class)), equipmentId);
+    }
+
+    private List<IncidentCandidate> activeIncidents(UUID equipmentId) {
+        return jdbc.query("""
+                SELECT id,incident_no,status,version FROM maintenance_incidents
+                 WHERE equipment_id=? AND status IN ('OPEN','DIAGNOSING','IN_REPAIR','RESOLVED')
+                 ORDER BY opened_at,id FOR UPDATE
+                """, (rs, row) -> new IncidentCandidate(rs.getObject("id", UUID.class), rs.getString("incident_no"),
+                rs.getString("status"), rs.getInt("version")), equipmentId);
+    }
+
+    private List<RequestAlarm> newActiveAlarmDetails(UUID equipmentId, UUID incidentId) {
+        return jdbc.query("""
+                SELECT f.occurrence_id,fc.code,fc.title,fc.severity,f.raised_at
+                  FROM fault_events f JOIN fault_codes fc ON fc.id=f.fault_code_id
+                 WHERE f.equipment_id=? AND f.status='ACTIVE'
+                   AND NOT EXISTS (
+                       SELECT 1 FROM incident_fault_events x
+                        WHERE x.incident_id=? AND x.fault_event_id=f.id
+                   )
+                 ORDER BY f.raised_at,f.occurrence_id
+                """, (rs, row) -> new RequestAlarm(rs.getObject("occurrence_id", UUID.class), rs.getString("code"),
+                rs.getString("title"), rs.getString("severity"), rs.getTimestamp("raised_at").toInstant()), equipmentId, incidentId);
+    }
+
+    private AlarmAssociationRequiredException associationRequired(UUID incidentId) {
+        ApiDtos.IncidentResponse incident = maintenance.getIncident(incidentId);
+        UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=?",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, incident.equipmentCode());
+        RequestCandidate candidate = new RequestCandidate(incident.id(), incident.incidentNo(), incident.status(),
+                incident.version(), incident.equipmentCode());
+        List<RequestAlarm> alarms = equipmentId == null ? List.of() : newActiveAlarmDetails(equipmentId, incidentId);
+        return new AlarmAssociationRequiredException(List.of(candidate), alarms);
+    }
+
+    public ApiDtos.IncidentWorkflow accept(UUID incidentId, AcceptRequest request, Authentication authentication) {
+        requireRole(authentication, "ENGINEER", "ADMIN");
+        validateMutationId(request == null ? null : request.clientRequestId());
+        UUID actor = userId(authentication);
+        UUID stableActivityId = derivedRequestId(actor, request.clientRequestId(), "accept");
+        transactions.executeWithoutResult(tx -> {
+            LockedIncident current = lockIncident(incidentId);
+            Integer replay = jdbc.queryForObject("SELECT count(*) FROM maintenance_activity WHERE incident_id=? AND client_event_id=? AND kind='STATE_CHANGE'",
+                    Integer.class, incidentId, stableActivityId);
+            if (replay != null && replay > 0) {
+                verifyRequestPayload(incidentId, stableActivityId, "ACCEPT", request.clientRequestId().toString());
+                return;
+            }
+            if (request.version() == null || request.version() != current.version()) throw ApiException.conflict("事件已更新，請先重新載入最新處理進度。");
+            if ("CLOSED".equals(current.status())) throw ApiException.conflict("此事件已結案；若設備再次異常，請建立新報修。");
+            if ("RESOLVED".equals(current.status())) throw ApiException.conflict("此事件已完成維修紀錄，請使用「繼續維修」保留舊紀錄並開始新一輪。");
+            if ("OPEN".equals(current.status()) || "DIAGNOSING".equals(current.status())) {
+                ApiDtos.IncidentWorkflow snapshot = workflow(incidentId, authentication);
+                if (!snapshot.newActiveAlarms().isEmpty()) throw associationRequired(incidentId);
+            }
+            if ("IN_REPAIR".equals(current.status())) {
+                if (current.assignedUserId() == null) {
+                    Instant now = Instant.now();
+                    jdbc.update("UPDATE maintenance_incidents SET assigned_user_id=?,version=version+1 WHERE id=? AND version=?",
+                            actor, incidentId, current.version());
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("from", "IN_REPAIR"); payload.put("to", "IN_REPAIR"); payload.put("requestKind", "ACCEPT");
+                    payload.put("clientRequestId", request.clientRequestId().toString());
+                    insertStateActivity(incidentId, actor, "IN_REPAIR", "IN_REPAIR", now, stableActivityId, payload);
+                }
+                return;
+            }
+            Instant now = Instant.now();
+            String from = current.status();
+            jdbc.update("""
+                    UPDATE maintenance_incidents SET status='IN_REPAIR',assigned_user_id=COALESCE(assigned_user_id,?),
+                           started_at=COALESCE(started_at,?),version=version+1 WHERE id=? AND version=?
+                    """, actor, Timestamp.from(now), incidentId, current.version());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("from", from);
+            payload.put("to", "IN_REPAIR");
+            payload.put("requestKind", "ACCEPT");
+            payload.put("clientRequestId", request.clientRequestId().toString());
+            payload.put("transitions", "OPEN".equals(from) ? List.of("OPEN", "DIAGNOSING", "IN_REPAIR") : List.of("DIAGNOSING", "IN_REPAIR"));
+            insertStateActivity(incidentId, actor, from, "IN_REPAIR", now, stableActivityId, payload);
+        });
+        return workflow(incidentId, authentication);
+    }
+
+    public ApiDtos.IncidentWorkflow acceptFromEquipment(AcceptFromEquipment request, Authentication authentication) {
+        requireRole(authentication, "ENGINEER", "ADMIN");
+        if (request == null || request.clientRequestId() == null) throw ApiException.invalid("clientRequestId 必填。");
+        RequestResponse incidentRequest = request(new RequestCreate(request.equipmentCode(), null, request.clientRequestId(), request.incidentId()), authentication);
+        ApiDtos.IncidentResponse incident = incidentRequest.incident();
+        return accept(incident.id(), new AcceptRequest(incident.version(), request.clientRequestId()), authentication);
+    }
+
+    public ApiDtos.IncidentWorkflow resume(UUID incidentId, ResumeRequest request, Authentication authentication) {
+        requireRole(authentication, "ENGINEER", "ADMIN");
+        validateMutationId(request == null ? null : request.clientRequestId());
+        UUID actor = userId(authentication);
+        UUID stableActivityId = derivedRequestId(actor, request.clientRequestId(), "resume");
+        transactions.executeWithoutResult(tx -> {
+            LockedIncident current = lockIncident(incidentId);
+            Integer replay = jdbc.queryForObject("SELECT count(*) FROM maintenance_activity WHERE incident_id=? AND client_event_id=? AND kind='STATE_CHANGE'",
+                    Integer.class, incidentId, stableActivityId);
+            if (replay != null && replay > 0) {
+                verifyRequestPayload(incidentId, stableActivityId, "RESUME", request.clientRequestId().toString());
+                return;
+            }
+            if (request.version() == null || request.version() != current.version()) throw ApiException.conflict("事件已更新，請重新載入最新處理進度。");
+            if (!"RESOLVED".equals(current.status())) throw ApiException.conflict("只有等待交付的事件可繼續維修；請重新確認目前狀態。");
+            ApiDtos.IncidentWorkflow currentWorkflow = workflow(incidentId, authentication);
+            if (!currentWorkflow.newActiveAlarms().isEmpty()) throw associationRequired(incidentId);
+            Instant now = Instant.now();
+            jdbc.update("UPDATE maintenance_incidents SET status='IN_REPAIR',version=version+1 WHERE id=? AND version=?",
+                    incidentId, current.version());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("from", "RESOLVED"); payload.put("to", "IN_REPAIR"); payload.put("requestKind", "RESUME");
+            payload.put("clientRequestId", request.clientRequestId().toString());
+            insertStateActivity(incidentId, actor, "RESOLVED", "IN_REPAIR", now, stableActivityId, payload);
+        });
+        return workflow(incidentId, authentication);
+    }
+
+    public ApiDtos.IncidentWorkflow completeDelivery(UUID incidentId, DeliveryRequest request, Authentication authentication) {
+        requireRole(authentication, "ENGINEER", "ADMIN");
+        validateMutationId(request == null ? null : request.clientRequestId());
+        if (request.recordId() == null || request.deliveryConfirmation() == null || !Boolean.TRUE.equals(request.deliveryConfirmation().confirmed())) {
+            throw ApiException.invalid("請在確認報告及最新設備狀態後，再確認交付並結案。");
+        }
+        UUID actor = userId(authentication);
+        UUID stableEventId = derivedRequestId(actor, request.clientRequestId(), "delivery");
+        transactions.executeWithoutResult(tx -> {
+            IncidentIdentity incident = lockIncidentIdentity(incidentId);
+            DeliveryReceipt replay = deliveryReceipt(incidentId, stableEventId);
+            if (replay != null) {
+                if (!request.recordId().equals(replay.recordId())) throw ApiException.conflict("相同 clientRequestId 已用於不同維修紀錄。");
+                return;
+            }
+            if (request.version() == null || request.version() != incident.version()) throw ApiException.conflict("事件已更新，請重新載入最新處理進度。");
+            if ("CLOSED".equals(incident.status())) throw ApiException.conflict("事件已結案；請查看正式維修紀錄。");
+            if (!"RESOLVED".equals(incident.status())) throw ApiException.conflict("請先儲存本次維修成果，再確認交付。");
+            UUID latestRecord = maintenance.latestRecordId(incidentId);
+            if (!request.recordId().equals(latestRecord)) throw ApiException.conflict("指定紀錄不是此事件最新維修成果，請重新載入後核對。");
+            ApiDtos.MaintenanceRecordResponse record = maintenance.getRecord(request.recordId());
+            if (!"RESOLVED".equals(record.result())) throw ApiException.conflict("最新維修成果尚未標記為已排除，不能結案。");
+
+            if (controlService.refreshPendingForWorkflow(incidentId, incident.equipmentCode())) {
+                throw ApiException.conflict("設備控制命令尚待新快照確認；請先查看最新設備狀態，再確認交付。");
+            }
+
+            // Industrial snapshots and final delivery are serialized on this existing global run row.
+            jdbc.queryForObject("SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE",
+                    (rs, row) -> rs.getObject("current_run_id", UUID.class));
+            EquipmentEvidence evidence = equipmentEvidence(incident.equipmentCode(), true);
+            if (evidence == null || !evidence.available()) throw ApiException.unavailable("目前沒有設備監控資料；維修成果已保留，資料恢復後再確認交付。");
+            if (!evidence.fresh()) throw ApiException.conflict("設備監控資料已逾時；已顯示最後已知狀態，請取得新快照後再確認交付。");
+            if (!evidence.activeAlarms().isEmpty()) throw ApiException.conflict("設備仍有作用中警報；請核對警報範圍並處理後再確認交付。");
+            if (!"RUNNING".equals(evidence.operatingState())) throw ApiException.conflict("警報已解除，設備仍未運轉；可先保存成果，確認恢復後再交付。");
+
+            Instant now = Instant.now();
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("recordId", request.recordId().toString());
+            payload.put("incidentVersion", incident.version());
+            payload.put("equipmentCode", incident.equipmentCode());
+            payload.put("snapshotRunId", evidence.runId() == null ? "" : evidence.runId().toString());
+            payload.put("snapshotSequence", evidence.sequence());
+            payload.put("snapshotObservedAt", evidence.observedAt() == null ? "" : evidence.observedAt().toString());
+            payload.put("operatingState", evidence.operatingState());
+            payload.put("activeOccurrenceIds", List.of());
+            payload.put("humanConfirmed", true);
+            jdbc.update("""
+                    INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,client_event_id,occurred_at,payload)
+                    VALUES (?,?,?,'DELIVERY_VERIFIED',?,?,?::jsonb)
+                    """, UUID.randomUUID(), incidentId, actor, stableEventId, Timestamp.from(now), json(payload));
+            jdbc.update("UPDATE maintenance_incidents SET status='CLOSED',closed_at=?,version=version+1 WHERE id=? AND version=?",
+                    Timestamp.from(now), incidentId, incident.version());
+            insertStateActivity(incidentId, actor, "RESOLVED", "CLOSED", now, null);
+        });
+        return workflow(incidentId, authentication);
+    }
+
+    public ApiDtos.IncidentWorkflow workflow(UUID incidentId, Authentication authentication) {
+        ApiDtos.IncidentResponse full = maintenance.getIncident(incidentId);
+        EquipmentEvidence evidence = equipmentEvidence(full.equipmentCode(), false);
+        boolean controlPending = controlService.refreshPendingForWorkflow(incidentId, full.equipmentCode());
+        List<ApiDtos.AlarmResponse> linked = maintenance.incidentAlarms(incidentId);
+        List<ApiDtos.AlarmResponse> active = evidence == null ? monitoring.equipment(full.equipmentCode()).activeAlarms() : evidence.activeAlarms();
+        Set<UUID> linkedIds = linked.stream().map(ApiDtos.AlarmResponse::occurrenceId).collect(java.util.stream.Collectors.toSet());
+        List<ApiDtos.AlarmSummary> linkedSummary = linked.stream().map(value -> new ApiDtos.AlarmSummary(value.occurrenceId(), value.code(), value.title(),
+                value.status(), value.raisedAt(), value.clearedAt())).toList();
+        List<ApiDtos.AlarmSummary> activeSummary = active.stream().map(value -> new ApiDtos.AlarmSummary(value.occurrenceId(), value.code(), value.title(),
+                value.status(), value.raisedAt(), value.clearedAt())).toList();
+        List<ApiDtos.AlarmSummary> newActive = active.stream().filter(value -> !linkedIds.contains(value.occurrenceId()))
+                .map(value -> new ApiDtos.AlarmSummary(value.occurrenceId(), value.code(), value.title(), value.status(), value.raisedAt(), value.clearedAt())).toList();
+        ApiDtos.MaintenanceRecordResponse latest = latestRecord(incidentId);
+        boolean monitoringValid = evidence != null && evidence.available() && evidence.fresh();
+        boolean noAlarms = active.isEmpty();
+        boolean running = evidence != null && "RUNNING".equals(evidence.operatingState());
+        boolean canConfirm = !controlPending && monitoringValid && noAlarms && running && latest != null && "RESOLVED".equals(latest.result())
+                && "RESOLVED".equals(full.status());
+        boolean humanConfirmed = "CLOSED".equals(full.status()) && latest != null && hasDeliveryReceipt(incidentId, latest.id());
+        List<ApiDtos.WorkflowBlocker> blockers = blockers(full, evidence, active, newActive, latest, canConfirm, controlPending);
+        String displayStatus = switch (full.status()) {
+            case "OPEN" -> "PENDING";
+            case "DIAGNOSING", "IN_REPAIR" -> "PROCESSING";
+            case "RESOLVED" -> "AWAITING_DELIVERY";
+            default -> "CLOSED";
+        };
+        boolean engineer = hasRole(authentication, "ENGINEER") || hasRole(authentication, "ADMIN");
+        List<String> allowed = new ArrayList<>();
+        if ("CLOSED".equals(full.status())) allowed.add("VIEW_HISTORY");
+        else if (!engineer) allowed.add("REPORT_OBSERVATION");
+        else {
+            if (!newActive.isEmpty()) allowed.add("REVIEW_NEW_ALARMS");
+            if (("OPEN".equals(full.status()) || "DIAGNOSING".equals(full.status())) && newActive.isEmpty()) allowed.add("ACCEPT_INCIDENT");
+            else if ("IN_REPAIR".equals(full.status())) {
+                allowed.add("ADD_NOTE"); allowed.add("PREPARE_REPORT"); allowed.add("COMPLETE_REPAIR");
+                if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
+            } else if ("RESOLVED".equals(full.status())) {
+                if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
+                if (!controlPending && newActive.isEmpty() && noAlarms && monitoringValid && !running) allowed.add("RESTORE_OPERATION");
+                if (canConfirm) allowed.add("COMPLETE_DELIVERY");
+                if (!controlPending && newActive.isEmpty()) allowed.add("RESUME_REPAIR");
+            }
+        }
+        String nextAction = nextAction(full.status(), evidence, active, newActive, latest, canConfirm, controlPending, engineer);
+        ApiDtos.IncidentWorkflowIncident incident = new ApiDtos.IncidentWorkflowIncident(full.id(), full.incidentNo(), full.status(), full.version(),
+                full.equipmentCode(), full.openedAt(), full.startedAt(), full.resolvedAt(), full.closedAt(), full.assignedUserName());
+        ApiDtos.WorkflowEquipment equipment = new ApiDtos.WorkflowEquipment(full.equipmentCode(), full.equipmentName(),
+                evidence == null ? null : evidence.observedAt(), Instant.now(), evidence == null || !evidence.available() ? "UNAVAILABLE" : evidence.fresh() ? "FRESH" : "STALE",
+                evidence == null || !evidence.available() ? "UNKNOWN" : evidence.operatingState(), evidence == null ? null : evidence.snapshotIdentity());
+        ApiDtos.DeliveryStatus delivery = new ApiDtos.DeliveryStatus(monitoringValid, noAlarms, running, humanConfirmed,
+                canConfirm && !humanConfirmed);
+        return new ApiDtos.IncidentWorkflow(incident, displayStatus, equipment, linkedSummary, newActive, activeSummary,
+                latest, delivery, allowed, blockers, nextAction, full.updatedAt());
+    }
+
+    private List<ApiDtos.WorkflowBlocker> blockers(ApiDtos.IncidentResponse incident, EquipmentEvidence evidence,
+            List<ApiDtos.AlarmResponse> active, List<ApiDtos.AlarmSummary> newAlarms,
+            ApiDtos.MaintenanceRecordResponse latest, boolean canConfirm, boolean controlPending) {
+        List<ApiDtos.WorkflowBlocker> blockers = new ArrayList<>();
+        if (evidence == null || !evidence.available()) blockers.add(new ApiDtos.WorkflowBlocker("MONITORING_UNAVAILABLE", "目前沒有有效設備快照；可先保存維修成果，監控恢復後再交付。", "WAIT_FOR_MONITORING", null, null, null));
+        else if (!evidence.fresh()) blockers.add(new ApiDtos.WorkflowBlocker("STALE_TELEMETRY", "設備資料已逾時；以下僅顯示最後已知狀態。", "WAIT_FOR_MONITORING", null, evidence.observedAt(), null));
+        if (controlPending) blockers.add(new ApiDtos.WorkflowBlocker("CONTROL_PENDING", "設備控制命令尚待新快照確認；請先查看最新狀態，避免重複送出命令。", "WAIT_FOR_CONTROL_RESULT", null, evidence == null ? null : evidence.observedAt(), incident.version()));
+        if (!newAlarms.isEmpty()) blockers.add(new ApiDtos.WorkflowBlocker("NEW_ACTIVE_ALARMS", "設備出現尚未關聯此事件的新警報，請先核對新異常。", "REVIEW_NEW_ALARMS", newAlarms.size(), null, incident.version()));
+        if (!active.isEmpty()) blockers.add(new ApiDtos.WorkflowBlocker("ACTIVE_ALARMS", "設備仍有作用中警報；請確認實際處理完成的警報範圍。", "PREVIEW_ALARM_CLEAR", active.size(), null, incident.version()));
+        if (evidence != null && evidence.available() && !"RUNNING".equals(evidence.operatingState())) blockers.add(new ApiDtos.WorkflowBlocker("EQUIPMENT_STOPPED", "設備目前未回報運轉；警報解除不代表設備已恢復。", "RESTORE_OPERATION", null, evidence.observedAt(), null));
+        if (latest == null) blockers.add(new ApiDtos.WorkflowBlocker("REPORT_REQUIRED", "尚未保存本次維修成果；設備交付確認仍可稍後完成。", "PREPARE_REPORT", null, null, null));
+        else if (!"RESOLVED".equals(latest.result())) blockers.add(new ApiDtos.WorkflowBlocker("REPORT_NOT_RESOLVED", "最新維修成果尚未確認故障已排除；可先保存紀錄並繼續維修。", "RESUME_REPAIR", null, latest.confirmedAt(), null));
+        if ("RESOLVED".equals(incident.status()) && !canConfirm && latest != null && "RESOLVED".equals(latest.result())) {
+            blockers.add(new ApiDtos.WorkflowBlocker("DELIVERY_NOT_CONFIRMED", "完成報告與設備交付需分開確認；取得有效狀態後即可完成交付。", "WAIT_FOR_MONITORING", null, null, incident.version()));
+        }
+        return blockers;
+    }
+
+    private String nextAction(String status, EquipmentEvidence evidence, List<ApiDtos.AlarmResponse> active,
+            List<ApiDtos.AlarmSummary> newActive, ApiDtos.MaintenanceRecordResponse latest,
+            boolean canConfirm, boolean controlPending, boolean engineer) {
+        if ("CLOSED".equals(status)) return "VIEW_HISTORY";
+        if (!engineer) return "REPORT_OBSERVATION";
+        if (!newActive.isEmpty()) return "REVIEW_NEW_ALARMS";
+        if ("OPEN".equals(status) || "DIAGNOSING".equals(status)) return "ACCEPT_INCIDENT";
+        if ("IN_REPAIR".equals(status)) return "COMPLETE_REPAIR";
+        if (controlPending) return "WAIT_FOR_CONTROL_RESULT";
+        if (latest == null || !"RESOLVED".equals(latest.result())) return "RESUME_REPAIR";
+        if (evidence == null || !evidence.available() || !evidence.fresh()) return "WAIT_FOR_MONITORING";
+        if (!active.isEmpty()) return "PREVIEW_ALARM_CLEAR";
+        if (!"RUNNING".equals(evidence.operatingState())) return "RESTORE_OPERATION";
+        return canConfirm ? "COMPLETE_DELIVERY" : "WAIT_FOR_MONITORING";
+    }
+
+    private EquipmentEvidence equipmentEvidence(String equipmentCode, boolean lock) {
+        UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=?",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
+        if (equipmentId == null) return null;
+        List<EquipmentStatusRow> rows = jdbc.query("SELECT operating_state,observed_at,received_at,run_id,sequence FROM equipment_status WHERE equipment_id=?"
+                + (lock ? " FOR UPDATE" : ""), (rs, row) -> {
+            Timestamp received = rs.getTimestamp("received_at");
+            Timestamp observed = rs.getTimestamp("observed_at");
+            if (received == null) return null;
+            boolean fresh = received.toInstant().isAfter(Instant.now().minus(FRESH_FOR));
+            UUID runId = rs.getObject("run_id", UUID.class);
+            long sequence = rs.getLong("sequence");
+            String identity = (runId == null ? "" : runId.toString()) + ":" + sequence;
+            return new EquipmentStatusRow(rs.getString("operating_state"), observed == null ? null : observed.toInstant(), fresh,
+                    runId, sequence, identity);
+        }, equipmentId);
+        if (rows.isEmpty() || rows.getFirst() == null) {
+            return new EquipmentEvidence("OFFLINE", null, false, false, null, 0, null,
+                    monitoring.equipment(equipmentCode).activeAlarms());
+        }
+        EquipmentStatusRow status = rows.getFirst();
+        return new EquipmentEvidence(status.operatingState(), status.observedAt(), true, status.fresh(), status.runId(),
+                status.sequence(), status.snapshotIdentity(), monitoring.equipment(equipmentCode).activeAlarms());
+    }
+
+    private ApiDtos.MaintenanceRecordResponse latestRecord(UUID incidentId) {
+        UUID id = maintenance.latestRecordId(incidentId);
+        return id == null ? null : maintenance.getRecord(id);
+    }
+
+    private boolean hasDeliveryReceipt(UUID incidentId, UUID recordId) {
+        Integer count = jdbc.queryForObject("""
+                SELECT count(*) FROM maintenance_activity
+                 WHERE incident_id=? AND kind='DELIVERY_VERIFIED' AND payload->>'recordId'=?
+                 """, Integer.class, incidentId, recordId.toString());
+        return count != null && count > 0;
+    }
+
+    private DeliveryReceipt deliveryReceipt(UUID incidentId, UUID clientRequestId) {
+        return jdbc.query("""
+                SELECT payload->>'recordId' AS record_id FROM maintenance_activity
+                 WHERE incident_id=? AND kind='DELIVERY_VERIFIED' AND client_event_id=? LIMIT 1
+                """, rs -> rs.next() ? new DeliveryReceipt(UUID.fromString(rs.getString("record_id"))) : null, incidentId, clientRequestId);
+    }
+
+    private LockedIncident lockIncident(UUID id) {
+        LockedIncident value = jdbc.query("SELECT status,version,assigned_user_id FROM maintenance_incidents WHERE id=? FOR UPDATE",
+                rs -> rs.next() ? new LockedIncident(rs.getString("status"), rs.getInt("version"), rs.getObject("assigned_user_id", UUID.class)) : null, id);
+        if (value == null) throw ApiException.notFound("找不到指定維修事件。");
+        return value;
+    }
+
+    private IncidentIdentity lockIncidentIdentity(UUID id) {
+        IncidentIdentity value = jdbc.query("""
+                SELECT i.status,i.version,e.code AS equipment_code FROM maintenance_incidents i
+                JOIN equipment e ON e.id=i.equipment_id WHERE i.id=? FOR UPDATE OF i
+                """, rs -> rs.next() ? new IncidentIdentity(rs.getString("status"), rs.getInt("version"), rs.getString("equipment_code")) : null, id);
+        if (value == null) throw ApiException.notFound("找不到指定維修事件。");
+        return value;
+    }
+
+    private void verifyRequestPayload(UUID incidentId, UUID eventId, String kind, String requestId) {
+        String stored = jdbc.query("SELECT payload->>'clientRequestId' FROM maintenance_activity WHERE incident_id=? AND client_event_id=?",
+                rs -> rs.next() ? rs.getString(1) : null, incidentId, eventId);
+        if (!requestId.equals(stored)) throw ApiException.conflict("相同 clientRequestId 已用於其他操作。");
+    }
+
+    private void insertStateActivity(UUID incidentId, UUID actor, String from, String to, Instant at, UUID clientEventId) {
+        Map<String, Object> payload = new LinkedHashMap<>(); payload.put("from", from); payload.put("to", to);
+        insertStateActivity(incidentId, actor, from, to, at, clientEventId, payload);
+    }
+
+    private void insertStateActivity(UUID incidentId, UUID actor, String from, String to, Instant at, UUID clientEventId, Map<String, Object> payload) {
+        jdbc.update("""
+                INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,client_event_id,occurred_at,payload)
+                VALUES (?,?,?,'STATE_CHANGE',?,?,?::jsonb)
+                """, UUID.randomUUID(), incidentId, actor, clientEventId, Timestamp.from(at), json(payload));
+    }
+
+    private UUID userId(Authentication authentication) {
+        UUID id = jdbc.query("SELECT id FROM app_users WHERE username=? AND enabled=true",
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, authentication.getName());
+        if (id == null) throw ApiException.notFound("找不到登入使用者。");
+        return id;
+    }
+
+    private UUID derivedRequestId(UUID actor, UUID requestId, String operation) {
+        return UUID.nameUUIDFromBytes((actor + ":" + operation + ":" + requestId).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void validateMutationId(UUID value) {
+        if (value == null) throw ApiException.invalid("clientRequestId 必填，請使用穩定 UUID 以安全重試。");
+    }
+
+    private boolean hasRole(Authentication authentication, String role) {
+        return authentication != null && authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority)
+                .anyMatch(value -> value.equals("ROLE_" + role));
+    }
+
+    private String role(Authentication authentication) {
+        return authentication.getAuthorities().stream().map(GrantedAuthority::getAuthority).map(value -> value.replace("ROLE_", ""))
+                .filter(Set.of("OPERATOR", "ENGINEER", "ADMIN")::contains).findFirst().orElse("OPERATOR");
+    }
+
+    private void requireRole(Authentication authentication, String... roles) {
+        if (authentication == null || java.util.Arrays.stream(roles).noneMatch(role -> hasRole(authentication, role)))
+            throw ApiException.forbidden("目前帳號沒有執行此維修操作的權限。");
+    }
+
+    private String clean(String value) { return value == null || value.isBlank() ? null : value.trim(); }
+    private String text(Object value) { return value == null ? null : value.toString(); }
+    private String json(Object value) {
+        try { return objectMapper.writeValueAsString(value); }
+        catch (Exception exception) { throw new IllegalStateException("無法儲存維修資料。"); }
+    }
+    private Map<String, Object> jsonMap(String value) {
+        try { return objectMapper.readValue(value, new TypeReference<>() { }); }
+        catch (Exception exception) { return Map.of(); }
+    }
+
+    public record RequestCreate(String equipmentCode, String description, UUID clientRequestId, UUID incidentId) { }
+    public record AcceptRequest(Integer version, UUID clientRequestId) { }
+    public record AcceptFromEquipment(String equipmentCode, UUID clientRequestId, UUID incidentId) { }
+    public record ResumeRequest(Integer version, UUID clientRequestId) { }
+    public record DeliveryRequest(UUID recordId, Integer version, UUID clientRequestId, DeliveryConfirmation deliveryConfirmation) { }
+    public record DeliveryConfirmation(Boolean confirmed) { }
+    public record RequestResponse(ApiDtos.IncidentResponse incident, boolean created, UUID requestActivityId, List<ApiDtos.IncidentResponse> candidateIncidents) { }
+    public static final class AmbiguousIncidentException extends RuntimeException {
+        private final List<RequestCandidate> candidates;
+        public AmbiguousIncidentException(List<RequestCandidate> candidates) { super("此設備有多筆未結案事件，請先選擇要追加的事件。"); this.candidates = candidates; }
+        public List<RequestCandidate> candidates() { return candidates; }
+    }
+    public static final class AlarmAssociationRequiredException extends RuntimeException {
+        private final List<RequestCandidate> candidates;
+        private final List<RequestAlarm> alarms;
+        public AlarmAssociationRequiredException(List<RequestCandidate> candidates, List<RequestAlarm> alarms) {
+            super("此設備出現尚未關聯至事件的新警報，請先核對警報範圍並明確選擇事件。");
+            this.candidates = candidates;
+            this.alarms = alarms;
+        }
+        public List<RequestCandidate> candidates() { return candidates; }
+        public List<RequestAlarm> alarms() { return alarms; }
+    }
+    public record RequestCandidate(UUID id, String incidentNo, String status, int version, String equipmentCode) { }
+    public record RequestAlarm(UUID occurrenceId, String code, String title, String severity, Instant raisedAt) { }
+    private record AlarmReference(UUID id, UUID occurrenceId) { }
+    private record IncidentCandidate(UUID id, String incidentNo, String status, int version) { }
+    private record PriorRequest(UUID activityId, UUID incidentId, String payload) { }
+    private record LockedIncident(String status, int version, UUID assignedUserId) { }
+    private record IncidentIdentity(String status, int version, String equipmentCode) { }
+    private record EquipmentEvidence(String operatingState, Instant observedAt, boolean available, boolean fresh, UUID runId, long sequence,
+                                     String snapshotIdentity, List<ApiDtos.AlarmResponse> activeAlarms) { }
+    private record EquipmentStatusRow(String operatingState, Instant observedAt, boolean fresh, UUID runId, long sequence,
+                                      String snapshotIdentity) { }
+    private record DeliveryReceipt(UUID recordId) { }
+}

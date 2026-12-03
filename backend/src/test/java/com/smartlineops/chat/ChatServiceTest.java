@@ -12,6 +12,8 @@ import java.util.UUID;
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.knowledge.KnowledgeService;
 import com.smartlineops.maintenance.MaintenanceService;
+import com.smartlineops.maintenance.MaintenanceConfirmationService;
+import com.smartlineops.maintenance.MaintenanceWorkflowService;
 import com.smartlineops.mcp.McpProtocolClient;
 import com.smartlineops.mcp.McpUserScopeRegistry;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +62,8 @@ class ChatServiceTest {
     final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     final McpProtocolClient mcp = mock(McpProtocolClient.class);
     final MaintenanceService maintenance = mock(MaintenanceService.class);
+    final MaintenanceConfirmationService confirmation = mock(MaintenanceConfirmationService.class);
+    final MaintenanceWorkflowService workflow = mock(MaintenanceWorkflowService.class);
     final ChatModel model = mock(ChatModel.class, RETURNS_DEEP_STUBS);
     final ObjectProvider<ChatModel> provider = mock(ObjectProvider.class);
     final McpUserScopeRegistry scopes = mock(McpUserScopeRegistry.class);
@@ -75,7 +79,7 @@ class ChatServiceTest {
     @BeforeEach
     @SuppressWarnings("unchecked")
     void setup() {
-        service = new ChatService(jdbc, new ObjectMapper(), provider, mcp, scopes, knowledge, maintenance, null);
+        service = new ChatService(jdbc, new ObjectMapper(), provider, mcp, scopes, knowledge, maintenance, confirmation, workflow, null);
         when(provider.getIfAvailable()).thenReturn(model);
         when(scopes.issue(auth)).thenReturn("scope");
         when(scopes.issueWriteGrant(eq("scope"),eq(auth),anyString(),anyMap())).thenReturn("server-write-grant");
@@ -203,14 +207,13 @@ class ChatServiceTest {
     }
 
     @Test
-    void explicitResolvedClosureUpdatesVerifiedIncident() {
+    void chatCannotCloseIncidentEvenWithRecoveryEvidence() {
         selectedIncident = true;
         when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("{\"type\":\"COMMAND\",\"command\":{\"operation\":\"UPDATE_STATUS\",\"speechAct\":\"REQUEST\",\"evidenceQuote\":\"請幫我結案\",\"closeRequested\":true,\"closeQuote\":\"請幫我結案\",\"recoveryQuote\":\"問題已排除\",\"status\":\"CLOSED\"}}");
         var reply = service.send(sessionId,new ChatService.ChatMessageCreate("問題已排除，請幫我結案",null,null),auth);
-        assertThat(reply.result().get("text").toString()).contains("已結案", "INC-0001");
-        verify(mcp).call(eq("scope"),eq("update_maintenance_incident_status"),argThat(args ->
-                incidentId.toString().equals(args.get("incidentId")) && "CLOSED".equals(args.get("status"))
-                        && args.containsKey("writeGrant")));
+        assertThat(reply.result()).containsEntry("type", "NEEDS_INFO");
+        assertThat(reply.result().get("text").toString()).contains("聊天室不會直接完成維修或結案");
+        verify(mcp,never()).call(eq("scope"),eq("update_maintenance_incident_status"),anyMap());
     }
 
     @Test
@@ -237,15 +240,17 @@ class ChatServiceTest {
         Map<String,Object> payload = Map.of("equipmentCode","CV-001","incidentId",incidentId.toString(),"actionTaken","清除異物","causeStatus","UNCONFIRMED","result","RESOLVED");
         var pending = new ApiDtos.MaintenanceDraftResponse(draftId,2,"PENDING",payload,List.of(),java.time.Instant.now().plusSeconds(1800));
         when(maintenance.sessionDraft(sessionId,auth)).thenReturn(pending);
-        when(maintenance.patchDraft(eq(draftId),eq(2),anyMap(),eq(auth))).thenReturn(pending);
-        when(maintenance.prepareDraftConfirmation(eq(draftId),anyInt(),eq(auth))).thenReturn("server-only-token");
-        when(maintenance.confirmedDraftRecord(draftId,auth)).thenReturn(new ApiDtos.MaintenanceRecordResponse(recordId,"MR-NEW",incidentId,"CV-001","UNCONFIRMED",null,"清除異物","RESOLVED",null,null,null,java.time.Instant.now(),List.of(),null));
+        ApiDtos.MaintenanceRecordResponse record = new ApiDtos.MaintenanceRecordResponse(recordId,"MR-NEW",incidentId,"CV-001","UNCONFIRMED",null,"清除異物","RESOLVED",null,null,null,java.time.Instant.now(),List.of(),null);
+        when(confirmation.confirm(any(UUID.class),anyInt(),eq(true),eq(auth))).thenReturn(record);
+        when(maintenance.getIncident(incidentId)).thenReturn(new ApiDtos.IncidentResponse(incidentId,"INC-0001","CV-001","RESOLVED",4,List.of(),"UNCONFIRMED",null,java.time.Instant.now(),java.time.Instant.now(),null,null));
+        when(maintenance.getDraft(draftId,auth)).thenReturn(new ApiDtos.MaintenanceDraftResponse(draftId,3,"CONFIRMED",payload,List.of(),java.time.Instant.now(),"CHAT",java.time.Instant.now(),true,true,true,recordId,0));
         when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("{\"type\":\"COMMAND\",\"command\":{\"operation\":\"CONFIRM_RECORD\",\"speechAct\":\"CONFIRM\",\"evidenceQuote\":\"確認建立正式紀錄\",\"payload\":{}}}");
         var reply = service.send(sessionId,new ChatService.ChatMessageCreate("確認建立正式紀錄",null,null),auth);
         assertThat(reply.draft()).isNull();
         assertThat(reply.result().get("text").toString()).contains("MR-NEW");
-        verify(mcp).call(eq("scope"),eq("create_maintenance_record"),anyMap());
-        verify(mcp).call(eq("scope"),eq("create_diagnosis_feedback"),anyMap());
+        verify(confirmation).confirm(eq(draftId),eq(3),eq(true),eq(auth));
+        verify(mcp,never()).call(eq("scope"),eq("create_maintenance_record"),anyMap());
+        verify(mcp,never()).call(eq("scope"),eq("create_diagnosis_feedback"),anyMap());
         verify(maintenance,never()).createDraft(any(),anyMap(),any());
     }
 
@@ -303,18 +308,20 @@ class ChatServiceTest {
     }
 
     @Test
-    void closureUsesConfirmedRecordWithoutRepeatingRecoverySentence() {
+    void chatNeverClosesEvenWithConfirmedRecord() {
         selectedIncident = true;
         when(maintenance.hasConfirmedRecovery(incidentId)).thenReturn(true);
         when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("""
                 {"type":"COMMAND","command":{"operation":"UPDATE_STATUS","speechAct":"REQUEST","evidenceQuote":"這張可以收掉了","closeRequested":true,"closeQuote":"這張可以收掉了","status":"CLOSED"}}
                 """);
-        assertThat(service.send(sessionId,new ChatService.ChatMessageCreate("這張可以收掉了",null,null),auth).result().get("text")).asString().contains("已結案");
+        var result = service.send(sessionId,new ChatService.ChatMessageCreate("這張可以收掉了",null,null),auth).result();
+        assertThat(result).containsEntry("type", "NEEDS_INFO");
+        verify(mcp,never()).call(eq("scope"),eq("update_maintenance_incident_status"),anyMap());
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void closureCanUsePriorUserRecoveryButNeverAssistantSuggestion() {
+    void priorRecoverySentenceDoesNotAuthorizeChatClosure() {
         selectedIncident = true;
         when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("""
                 {"type":"COMMAND","command":{"operation":"UPDATE_STATUS","speechAct":"REQUEST","evidenceQuote":"幫我結案","closeRequested":true,"closeQuote":"幫我結案","recoveryQuote":"現在正常運轉","status":"CLOSED"}}
@@ -325,7 +332,8 @@ class ChatServiceTest {
         verify(maintenance,never()).advanceIncident(any(),any(),any());
         when(jdbc.query(startsWith("SELECT role,content"),any(org.springframework.jdbc.core.RowMapper.class),eq(sessionId)))
                 .thenReturn(List.of(Map.of("role","USER","content","清過灰塵，現在正常運轉")));
-        assertThat(service.send(sessionId,new ChatService.ChatMessageCreate("幫我結案",null,null),auth).result().get("text")).asString().contains("已結案");
+        assertThat(service.send(sessionId,new ChatService.ChatMessageCreate("幫我結案",null,null),auth).result()).containsEntry("type","NEEDS_INFO");
+        verify(mcp,never()).call(eq("scope"),eq("update_maintenance_incident_status"),anyMap());
     }
 
     @Test

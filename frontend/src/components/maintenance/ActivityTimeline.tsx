@@ -5,6 +5,7 @@ import type { IncidentActivity } from "../../types";
 const KIND: Record<IncidentActivity["kind"], string> = {
   NOTE: "工作紀錄", CHECK_RESULT: "排查結果", AI_DIAGNOSIS: "AI 建議",
   STATE_CHANGE: "狀態更新", ALARM_LINK: "關聯警報", RECORD_CONFIRMED: "正式報告",
+  REPORT_REQUESTED: "報修／現場觀察", DELIVERY_VERIFIED: "交付確認", CONTROL_ACTION: "設備控制",
 };
 
 export function ActivityTimeline({ activities, hasMore, loadingMore, onLoadMore, recordPath }: {
@@ -18,11 +19,14 @@ export function ActivityTimeline({ activities, hasMore, loadingMore, onLoadMore,
       {activities.map((activity) => {
         const payload = activity.payload || {};
         const summary = typeof payload.text === "string" ? payload.text
+          : typeof payload.description === "string" ? payload.description
           : typeof payload.note === "string" ? payload.note
             : typeof payload.result === "string" ? `檢查結果：${checkLabel(payload.result)}`
               : typeof payload.toStatus === "string" ? `事件狀態更新為「${statusLabel(payload.toStatus)}」`
                 : activity.kind === "ALARM_LINK" && typeof payload.code === "string" ? `關聯警報 ${payload.code}`
-                  : activity.kind === "RECORD_CONFIRMED" ? "已確認並建立正式維修報告" : "維修事件已更新";
+                  : activity.kind === "RECORD_CONFIRMED" ? "已確認並建立正式維修報告"
+                    : activity.kind === "DELIVERY_VERIFIED" ? "已確認設備交付"
+                      : activity.kind === "CONTROL_ACTION" && typeof payload.message === "string" ? payload.message : "維修事件已更新";
         const recordId = typeof payload.recordId === "string" ? payload.recordId : undefined;
         return <li className={`mr-timeline-item kind-${activity.kind.toLowerCase()}`} key={activity.id}>
           <span className="mr-timeline-marker" aria-hidden="true" />
@@ -39,4 +43,4 @@ export function ActivityTimeline({ activities, hasMore, loadingMore, onLoadMore,
 }
 
 function checkLabel(value: string) { return ({ NORMAL: "正常", ABNORMAL: "異常", SKIPPED: "未檢查" })[value] || value; }
-function statusLabel(value: string) { return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "待結案", CLOSED: "已結案" })[value] || value; }
+function statusLabel(value: string) { return ({ OPEN: "待處理", DIAGNOSING: "處理中", IN_REPAIR: "處理中", RESOLVED: "維修完成・待交付", CLOSED: "已結案" })[value] || value; }

@@ -19,7 +19,7 @@ class MonitoringEventHubTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1, 0);
         MonitoringEventHub hub = new MonitoringEventHub(jdbc);
-        var principal = new DatabaseUserDetails(UUID.randomUUID(), "operator", "hash", "VIEWER", true, 7);
+        var principal = new DatabaseUserDetails(UUID.randomUUID(), "operator", "hash", "OPERATOR", true, 7);
         var auth = UsernamePasswordAuthenticationToken.authenticated(principal, "", principal.getAuthorities());
         hub.subscribe(Map.of("state", "RUNNING"), auth);
         assertThat((Map<?, ?>) ReflectionTestUtils.getField(hub, "clients")).hasSize(1);

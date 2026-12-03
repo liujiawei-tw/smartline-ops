@@ -1,0 +1,15 @@
+.alarm-association-confirm { display: grid; gap: 12px; padding: 16px; border: 1px solid #e7c9a4; border-radius: 10px; background: #fff8ed; }
+.alarm-association-confirm h3 { margin: 0; color: #684b20; font-size: 17px; }
+.alarm-association-confirm p { margin: 4px 0 0; color: #684b20; font-size: 14px; line-height: 1.5; }
+.alarm-association-confirm ul { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+.alarm-association-confirm li { display: grid; gap: 3px; padding: 9px 10px; border: 1px solid #efdfc7; border-radius: 7px; background: #fff; }
+.alarm-association-confirm li strong { color: #172e3c; font-size: 14px; }
+.alarm-association-confirm li span { color: #475569; font-size: 13px; }
+.alarm-association-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.alarm-association-actions .button { min-height: 48px; }
+
+@media (max-width: 639px) {
+  .alarm-association-confirm { padding: 14px; }
+  .alarm-association-actions { display: grid; grid-template-columns: 1fr; }
+  .alarm-association-actions .button { width: 100%; }
+}

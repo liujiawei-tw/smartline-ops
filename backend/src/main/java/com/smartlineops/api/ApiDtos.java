@@ -126,6 +126,28 @@ public final class ApiDtos {
 
     public record IncidentSummaryCounts(long active, long pendingClose, long closed) { }
 
+    public record IncidentWorkflowIncident(UUID id, String incidentNo, String status, int version, String equipmentCode,
+                                           Instant openedAt, Instant startedAt, Instant resolvedAt, Instant closedAt,
+                                           String assignedUserName) { }
+
+    public record WorkflowEquipment(String code, String name, Instant lastObservedAt, Instant serverTime,
+                                    String freshness, String operatingState, String snapshotIdentity) { }
+
+    public record AlarmSummary(UUID occurrenceId, String code, String title, String status,
+                               Instant raisedAt, Instant clearedAt) { }
+
+    public record DeliveryStatus(boolean monitoringValid, boolean noActiveAlarms, boolean running,
+                                 boolean humanConfirmed, boolean canConfirmDelivery) { }
+
+    public record WorkflowBlocker(String code, String message, String nextAction, Integer count,
+                                  Instant at, Integer latestVersion) { }
+
+    public record IncidentWorkflow(IncidentWorkflowIncident incident, String displayStatus, WorkflowEquipment equipment,
+                                  List<AlarmSummary> linkedAlarms, List<AlarmSummary> newActiveAlarms,
+                                  List<AlarmSummary> activeAlarms, MaintenanceRecordResponse latestRecord,
+                                  DeliveryStatus delivery, List<String> allowedActions,
+                                  List<WorkflowBlocker> blockers, String nextAction, Instant updatedAt) { }
+
     public record MaintenanceResolveResponse(UUID incidentId, UUID recordId) { }
 
     public record MaintenanceActivityResponse(UUID id, String kind, String actor, Instant occurredAt,

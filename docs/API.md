@@ -17,7 +17,7 @@
 登入只從 `app_users` 讀取啟用狀態、角色及 BCrypt 密碼，無平台登入密碼 ENV。既有帳號不重設；空資料庫使用主機管理 CLI 建立第一位管理員，沒有公開初始化端點。
 
 - ADMIN：GET `/api/admin/users?page=0&size=20&q=帳號`，回分頁 `{items,page,size,totalElements,totalPages}`，size 1–100。ManagedUser 為 `{id,username,role,enabled,version,createdAt,updatedAt}`，不含密碼或雜湊。
-- ADMIN：POST `/api/admin/users` `{username,password,role}` → 201 ManagedUser。帳號為英數字開頭，允許英數／句點／底線／連字號，1–80 字元；建立後不改名。角色限 ADMIN／ENGINEER／VIEWER。
+- ADMIN：POST `/api/admin/users` `{username,password,role}` → 201 ManagedUser。帳號為英數字開頭，允許英數／句點／底線／連字號，1–80 字元；建立後不改名。角色限 ADMIN／ENGINEER／OPERATOR。
 - ADMIN：PATCH `/api/admin/users/{id}` `{version,role,enabled}` → 200 ManagedUser。管理員不能停用自己或移除自己的管理權限，不允許移除最後一位啟用中的管理員；交易鎖與版號避免競態，過期版號回 409。
 - ADMIN：POST `/api/admin/users/{id}/password` `{version,newPassword}` → 200 ManagedUser。本人改密碼須走 `/api/auth/password` 核對目前密碼，不能從管理表單略過驗證。
 - 寫入皆需 CSRF，非管理員回 403，匿名回 401。停用不硬刪除帳號或既有關聯。
@@ -85,8 +85,8 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 
 ## 本機驗證紀錄（2026-12-02）
 
-- 未登入 `GET /api/auth/me` 回 `401`；管理者 session 登入與 lines/equipment/alarms/maintenance/documents 查詢成功；檢視者唯讀查詢成功。
-- 以檢視者呼叫 `POST /api/simulation/commands` 回 `403`；管理者 API 使用 CSRF session。
+- 以下為 2026-12-02 V2 歷史驗證紀錄；當時使用的 VIEWER 角色已由 V3 遷移為 OPERATOR，不能用來代表目前前端流程驗收。
+- 未登入 `GET /api/auth/me` 回 `401`；既有管理者 session 登入及管理 API 使用 CSRF session。
 - 管理者呼叫 S02 命令回 accepted；CV-001 後續快照有 3 個 active alarms。`RESTORE` 回 accepted，後續快照 active alarms 歸零。
 - S02 清除單一 `CV-E007` 後其餘兩碼保留；industrial 暫停 18 秒期間 CV-001 回 `OFFLINE`/stale 並保留警報，服務重連後 full snapshot 修復為最新狀態。
 - 已完成代表性的 Gemini RAG/MCP 聊天、無設備聊天、768 維文件 embedding 與 Gemini audio transcription 真實本機呼叫；30 READY 文件與 429 chunks 已入本機 DB。
@@ -94,6 +94,20 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 - 這些結果是本機合成資料驗證，不代表正式部署或使用者瀏覽器核心流程驗收。完整 E01–E20 與 gold 30 題品質評估未執行。
 
 任何 API 契約改變須按 EXECUTION_CONTRACT 的決策界線記錄，不得悄悄改欄位。
+
+## 維修工作流 V3（2026-12-03；取代上方 V7 與自然語言操作中的舊維修操作契約）
+
+角色限 ADMIN、ENGINEER、OPERATOR。V10 將所有既有 VIEWER 帳號原位改為 OPERATOR，保留帳號 UUID、使用者名稱、密碼雜湊、啟用狀態與既有外鍵／歷史；auth_version 遞增，舊 session 需重新登入。禁止建立或設定 VIEWER。
+
+- OPERATOR：`POST /api/maintenance/requests` `{equipmentCode,description?,clientRequestId,incidentId?}` 建立報修或追加至明確事件；回 `201` 新事件或 `200` 已有事件。重送相同請求安全回原結果。遇多筆未結案事件回 `409 {code:"AMBIGUOUS_INCIDENT",candidateIncidents:[...]}`，由使用者選擇，不猜測。設備無作用中警報時需提供描述。操作員可 `GET /api/incidents/{id}/workflow` 查進度，不能建立草稿、保存正式紀錄、改狀態或控制設備。`GET /api/incidents?mine=true` 以本人報修活動 actor 篩選。
+- 若單一未結案事件有尚未關聯的新作用中 occurrence，未帶 `incidentId` 的報修／接手請求回 `409 {code:"ALARM_ASSOCIATION_REQUIRED",candidateIncidents:[...],newActiveAlarms:[{occurrenceId,code,title,severity,raisedAt}]}`。UI 必須先列出新警報；使用者明確確認整批關聯到選定事件後，才帶 `incidentId` 重送。`incidentId` 表達選案及關聯確認，不支援隱藏關聯或部分清除範圍。
+- ENGINEER／ADMIN：`POST /api/maintenance/requests/accept` `{equipmentCode,clientRequestId,incidentId?}` 從設備一次接手；`POST /api/incidents/{id}/accept` `{version,clientRequestId}` 接手指定事件。接手內部可由 OPEN 經 DIAGNOSING 直接進 IN_REPAIR，不要求逐步點選後端狀態。
+- 所有登入角色可 `GET /api/incidents/{id}/workflow`。回應包含 `incident,displayStatus,equipment,linkedAlarms,newActiveAlarms,activeAlarms,latestRecord,delivery,allowedActions,blockers,nextAction,updatedAt`。`allowedActions` 是呈現可用操作的領域依據；待設備命令確認的控制回執會顯示 `CONTROL_PENDING` 並阻止重送／交付。最後已知監控狀態附 freshness，不可當成新快照。
+- ENGINEER／ADMIN 工作台在 `IN_REPAIR` 使用 `GET|POST /api/incidents/{id}/workspace-draft` 與 `POST /api/maintenance/drafts/{id}/confirm`。草稿依最新正式紀錄後的 NOTE、CHECK_RESULT、REPORT_REQUESTED 預填；結果初值 UNKNOWN。確認請求支援 `{version,intent:"SAVE_REPORT"|"SAVE_AND_COMPLETE",clientRequestId,incidentVersion,finalReportAcknowledged,deliveryConfirmation?,confirmStart?}`；完整報告確認一次即可保存。UNKNOWN／PARTIAL／FAILED 可保存後繼續處理；RESOLVED 最新紀錄才將事件推至等待交付。正式紀錄是每次實際維修的歷史，不覆寫舊紀錄；已存在最新 RESOLVED 紀錄時不另建空白草稿。
+- ENGINEER／ADMIN：`POST /api/incidents/{id}/alarm-clear/preview` `{occurrenceIds:[UUID],clientRequestId}` 回含 `previewId` 及有效時間的伺服器預覽；`POST /api/incidents/{id}/alarm-clear/confirm` `{previewId,clientRequestId}` 僅能確認同一使用者、同一事件、同一最新監控 run/警報 occurrence 的有效預覽。命令 accepted 不是設備已完成，回 `pending` 直到後續快照觀察。`POST /api/incidents/{id}/restore-operation` `{clientRequestId,confirmed:true}` 要求事件已有最新 RESOLVED 維修紀錄、零作用中警報、狀態 STOPPED 與新鮮快照；恢復也要等新快照觀察，不會自動結案。
+- ENGINEER／ADMIN：`POST /api/incidents/{id}/resume-repair` `{version,clientRequestId}` 明確恢復已解決事件維修，保留原正式紀錄並開始新一輪處理。直接 PATCH、Chat 或 MCP 不可繞過此操作把事件設為 RESOLVED／CLOSED。
+- ENGINEER／ADMIN：`POST /api/incidents/{id}/complete-delivery` `{recordId,version,clientRequestId,deliveryConfirmation:{confirmed:true}}` 只有最新正式紀錄為 RESOLVED、設備快照新鮮、零作用中警報、設備 RUNNING、控制回執已觀察且使用者明確確認時才結案。正式報告保存和設備交付可分開完成；沒有條件時先保存成果，稍後再交付。
+- 報修事件狀態仍為 OPEN／DIAGNOSING／IN_REPAIR／RESOLVED／CLOSED；不新增狀態機資料表。`REPORT_REQUESTED`、`DELIVERY_VERIFIED`、`CONTROL_ACTION` 記錄沿用 maintenance_activity，支援稽核及冪等。
 
 
 ## 2026-12-02 自然語言維修操作

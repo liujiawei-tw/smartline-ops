@@ -69,6 +69,14 @@ public class SecurityConfiguration {
                         .requestMatchers("/actuator/health", "/api/auth/csrf", "/api/auth/login").permitAll()
                         .requestMatchers("/api/internal/industrial/**", "/mcp", "/mcp/").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                        // 報修與既有查詢保留給產線角色；工程寫入仍由後續明確限制。
+                        .requestMatchers(HttpMethod.GET, "/api/incidents/**", "/api/maintenance/resolve",
+                                "/api/maintenance/records", "/api/maintenance/records/**")
+                        .hasAnyRole("OPERATOR", "ENGINEER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/maintenance/requests")
+                        .hasAnyRole("OPERATOR", "ENGINEER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/maintenance/requests/accept")
+                        .hasAnyRole("ENGINEER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/simulation/**").hasAnyRole("ENGINEER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/knowledge/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/knowledge/**").hasRole("ADMIN")

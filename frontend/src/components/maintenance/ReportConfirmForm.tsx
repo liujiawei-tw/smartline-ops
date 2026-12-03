@@ -8,7 +8,7 @@ import "./report-confirm-form.css";
 type Props = {
   payload: DraftPayload;
   acknowledgements: DraftAcknowledgements;
-  actionSource: "AI 已整理，請核對" | "由你的回報帶入" | "手動填寫";
+  actionSource: "AI 已整理，請核對" | "由工作紀錄帶入" | "由你的回報帶入" | "手動填寫";
   suggestedCause?: string | null;
   previousCause?: string | null;
   startedAt?: string | null;
@@ -19,6 +19,7 @@ type Props = {
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   syncLabel: string;
   submitLabel?: string;
+  submitDisabled?: boolean;
   syncError?: string;
 };
 
@@ -29,7 +30,7 @@ const results = [
   { value: "UNKNOWN", title: "待確認", detail: "尚未完成確認或測試。" },
 ] as const;
 
-export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", syncError }: Props) {
+export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
   const [notesOpen, setNotesOpen] = useState(Boolean(payload.notes?.trim()));
   useEffect(() => { if (payload.notes?.trim()) setNotesOpen(true); }, [payload.notes]);
   const actionLength = payload.actionTaken?.length ?? 0;
@@ -37,7 +38,7 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
   const actionInvalid = actionLength > 0 && actionLength < 2 || actionLength > 4000;
   const causeMissing = payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim();
   const actionMissing = actionLength < 2 || !payload.actionTaken?.trim();
-  const missing = [actionMissing, !acknowledgements.resultAcknowledged, !acknowledgements.causeAcknowledged, causeMissing].filter(Boolean).length;
+  const missing = actionMissing || causeMissing;
   const readOnlyReason = readOnly ? "此事件目前唯讀，請返回工作台查看狀態。" : "";
   const addVoice = (key: "actionTaken" | "confirmedCause" | "notes", text: string) => {
     onChange({ ...payload, [key]: payload[key]?.trim() ? `${payload[key]}\n${text}` : text });
@@ -59,20 +60,20 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
       <p>請依本次檢查與處理結果選擇；事件狀態會另外核對。</p>
       <div className="rcf-result-options">
         {results.map((item) => <label className={`rcf-choice${acknowledgements.resultAcknowledged && payload.result === item.value ? " is-selected" : ""}`} key={item.value}>
-          <input type="radio" name="report-result" value={item.value} checked={acknowledgements.resultAcknowledged && payload.result === item.value} onChange={() => { patch("result", item.value); onAcknowledgements({ ...acknowledgements, resultAcknowledged: true }); }} />
+          <input type="radio" name="report-result" value={item.value} checked={payload.result === item.value} onChange={() => { patch("result", item.value); onAcknowledgements({ ...acknowledgements, resultAcknowledged: true }); }} />
           <span className="rcf-choice-copy"><strong>{item.title}</strong><small>{item.detail}</small></span>
         </label>)}
       </div>
-      {!acknowledgements.resultAcknowledged && <p className="rcf-pending">尚未選擇處理結果</p>}
+      {!acknowledgements.resultAcknowledged && <p className="rcf-pending">目前顯示「{results.find((item) => item.value === payload.result)?.title || "待確認"}」；按下最終確認時會一併確認此結果。</p>}
     </fieldset>
 
     <fieldset className="rcf-field rcf-cause" disabled={readOnly || busy}>
       <legend>是否已確認故障原因？ <span aria-hidden="true">*</span></legend>
       <div className="rcf-cause-options">
-        <button type="button" aria-pressed={acknowledgements.causeAcknowledged && payload.causeStatus === "CONFIRMED"} className={acknowledgements.causeAcknowledged && payload.causeStatus === "CONFIRMED" ? "is-selected" : ""} onClick={() => { onChange({ ...payload, causeStatus: "CONFIRMED" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>已確認</button>
-        <button type="button" aria-pressed={acknowledgements.causeAcknowledged && payload.causeStatus === "UNCONFIRMED"} className={acknowledgements.causeAcknowledged && payload.causeStatus === "UNCONFIRMED" ? "is-selected" : ""} onClick={() => { onChange({ ...payload, causeStatus: "UNCONFIRMED", confirmedCause: "" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>尚未確認</button>
+        <button type="button" aria-pressed={payload.causeStatus === "CONFIRMED"} className={payload.causeStatus === "CONFIRMED" ? "is-selected" : ""} onClick={() => { onChange({ ...payload, causeStatus: "CONFIRMED" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>已確認</button>
+        <button type="button" aria-pressed={payload.causeStatus !== "CONFIRMED"} className={payload.causeStatus !== "CONFIRMED" ? "is-selected" : ""} onClick={() => { onChange({ ...payload, causeStatus: "UNCONFIRMED", confirmedCause: "" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>尚未確認</button>
       </div>
-      {!acknowledgements.causeAcknowledged && <p className="rcf-pending">尚未選擇原因確認狀態</p>}
+      {!acknowledgements.causeAcknowledged && <p className="rcf-pending">目前顯示「{payload.causeStatus === "CONFIRMED" ? "已確認" : "尚未確認"}」；按下最終確認時會一併確認此狀態。</p>}
       {acknowledgements.causeAcknowledged && payload.causeStatus === "CONFIRMED" && <div className="rcf-confirmed-cause">
         {previousCause && <p className="rcf-info">先前確認原因：{previousCause}。請核對本次是否適用。</p>}
         {suggestedCause && !payload.confirmedCause?.trim() && <div className="rcf-suggestion"><span>AI 整理候選：{suggestedCause}</span><button type="button" onClick={() => patch("confirmedCause", suggestedCause)}>填入原因文字</button></div>}
@@ -95,9 +96,9 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     </details>
 
     {startedAt && <p className="rcf-started">維修開始 {timeLabel(startedAt)}</p>}
-    {payload.result === "RESOLVED" && acknowledgements.resultAcknowledged && <p className="rcf-next-step">儲存後：事件進入待結案，返回工作台核對設備恢復與作用中警報。</p>}
-    {acknowledgements.resultAcknowledged && payload.result !== "RESOLVED" && <p className="rcf-next-step">儲存後：保存本次處理嘗試，維修可繼續。</p>}
+    {payload.result === "RESOLVED" && <p className="rcf-next-step">已排除只代表本次維修成果；設備狀態與交付會分開核對。</p>}
+    {payload.result !== "RESOLVED" && <p className="rcf-next-step">此結果會保存本次處理嘗試，事件仍可繼續維修。</p>}
     {syncError && <p className="rcf-error" role="alert">{syncError}</p>}
-    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing > 0 && <span className="rcf-missing">尚缺 {missing} 項必填內容</span>}</div><button className="button button-primary" type="submit" disabled={busy || missing > 0 || actionInvalid}>{busy ? "正在儲存…" : submitLabel}</button></div>}
+    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing && <span className="rcf-missing">請補上實際處理內容{causeMissing ? "與已確認原因" : ""}</span>}</div><div className="rcf-submit-actions"><span>按下按鈕即確認目前顯示的處理內容、結果及原因狀態。</span><button className="button button-primary" type="submit" disabled={busy || missing || actionInvalid || submitDisabled}>{busy ? "正在保存…" : submitLabel}</button></div></div>}
   </form>;
 }

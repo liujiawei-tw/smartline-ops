@@ -40,6 +40,7 @@ export function AssistantPage({ user }: { user: User }) {
   const activeSession = useRef("");
   const chunks = useRef<Blob[]>([]);
   const timer = useRef<number | undefined>(undefined);
+  const messageRequest = useRef<{ text: string; id: string }>({ text: "", id: "" });
   const scrollRef = useRef<HTMLDivElement>(null);
   const canConfirm = user.role === "ENGINEER" || user.role === "ADMIN";
   const availableSessions = requestedIncident ? sessions.filter((session) => session.incidentId === requestedIncident) : sessions;
@@ -105,6 +106,7 @@ export function AssistantPage({ user }: { user: User }) {
     setLoadingMessages(true);
     void api.chat.messages(sessionId).then((page) => {
       if (alive) setMessages(page.items);
+      if (!canConfirm) { setDraft(null); setConfirmation(null); return; }
       return api.chat.draft(sessionId).then(async value => {
         if (!alive) return;
         setDraft(value);
@@ -113,7 +115,7 @@ export function AssistantPage({ user }: { user: User }) {
     }).catch((cause) => { if (alive) setError(messageFor(cause)); })
       .finally(() => { if (alive) setLoadingMessages(false); });
     return () => { alive = false; };
-  }, [sessionId]);
+  }, [sessionId, canConfirm]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -137,6 +139,8 @@ export function AssistantPage({ user }: { user: User }) {
     if (!text || busy) return;
     setBusy(true); setError(""); setNotice(""); setInput("");
     let activeId = sessionId;
+    const clientRequestId = messageRequest.current.text === text && messageRequest.current.id ? messageRequest.current.id : crypto.randomUUID();
+    messageRequest.current = { text, id: clientRequestId };
     try {
       if (!activeId) {
         const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined, incidentId: requestedIncident });
@@ -148,6 +152,7 @@ export function AssistantPage({ user }: { user: User }) {
         text,
         equipmentCode: contextEquipment || undefined,
         alarmOccurrenceIds: selectedAlarms.length ? selectedAlarms : undefined,
+        clientRequestId,
       });
       setMessages((items) => [...items, {
         id: reply.messageId,
@@ -158,11 +163,12 @@ export function AssistantPage({ user }: { user: User }) {
         toolTrace: reply.toolTrace,
         createdAt: new Date().toISOString(),
       }]);
-      if (activeSession.current === activeId && reply.draft) {
+      if (activeSession.current === activeId && reply.draft && canConfirm) {
         const nextDraft = { ...reply.draft, payload: { ...reply.draft.payload, causeStatus: reply.draft.payload.causeStatus ?? "UNCONFIRMED", result: reply.draft.payload.result ?? "UNKNOWN" } };
         setDraft(nextDraft);
         setConfirmation(nextDraft.recordId ? await api.confirmation(nextDraft.id).catch(() => null) : null);
       }
+      if (messageRequest.current.id === clientRequestId) messageRequest.current = { text: "", id: "" };
       void refreshSessions().catch(() => undefined);
     } catch (cause) {
       setInput(text);
@@ -318,15 +324,15 @@ export function AssistantPage({ user }: { user: User }) {
   }, [draft?.id, draft?.payload.equipmentCode]);
 
   return <main className="page assistant-page">
-    <PageHeading eyebrow="維修協助" title="AI 維修助手" detail="可直接報修、更新處理狀態、保存草稿或結案；指令明確且資料齊全時會直接執行。" action={<div className="assistant-heading-actions">{requestedIncident && <Link className="button button-secondary" to={`/workspace/${encodeURIComponent(requestedIncident)}`}>返回維修工作台</Link>}<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button></div>} />
+    <PageHeading eyebrow={user.role === "OPERATOR" ? "現場查詢" : "維修協助"} title="AI 助手" detail={user.role === "OPERATOR" ? "可查設備、維修進度與知識來源，也可直接描述設備異常報修。" : "可查詢設備與維修資料、取得選用排查建議；正式維修與設備控制仍由工程師明確確認。"} action={<div className="assistant-heading-actions">{requestedIncident && <Link className="button button-secondary" to={user.role === "OPERATOR" ? `/maintenance/${encodeURIComponent(requestedIncident)}` : `/workspace/${encodeURIComponent(requestedIncident)}`}>{user.role === "OPERATOR" ? "查看報修進度" : "返回維修工作台"}</Link>}<button className="button button-secondary" onClick={() => void newSession()}>＋ 新對話</button></div>} />
     {error && <ErrorNotice message={error} />}{notice && <div className="success-notice" role="status">{notice}</div>}
     <div className="assistant-layout">
       <aside className="session-panel"><div className="session-panel-heading"><span>對話紀錄</span><button className="icon-button" onClick={() => void newSession()} aria-label="建立新對話">＋</button></div>{availableSessions.length ? <div className="session-list">{availableSessions.map((session) => <button key={session.id} className={`session-item${session.id === sessionId ? " selected" : ""}`} onClick={() => { setSessionId(session.id); setDraft(null); }}><strong>{session.title || session.equipmentCode || "新對話"}</strong><small>{session.equipmentCode || "未指定設備"} · {timeLabel(session.updatedAt)}</small></button>)}</div> : <p className="session-empty">開始一段新對話。</p>}</aside>
       <section className="chat-panel" aria-label="AI 對話">
         <div className="chat-context-bar"><label htmlFor="chat-equipment">查詢設備</label><select id="chat-equipment" value={contextEquipment} onChange={(event) => { setContextEquipment(event.target.value); setSelectedAlarms([]); }}><option value="">不指定設備</option>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select>{equipment && <span className="context-status">型號 {equipment.modelCode} · {equipment.activeAlarmCount} 組有效警報</span>}</div>
         {equipment && equipment.activeAlarms.length > 0 && <div className="alarm-selection"><span>帶入故障代碼</span>{equipment.activeAlarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" checked={selectedAlarms.includes(alarm.occurrenceId)} disabled={selectedAlarms.length === 1 && selectedAlarms.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarms((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} />{alarm.code}<small>{alarm.title}</small></label>)}</div>}
-        <div className="chat-messages" ref={scrollRef} aria-live="polite">{loadingMessages ? <LoadingState label="正在載入對話…" /> : messages.length === 0 ? <div className="chat-welcome"><span className="assistant-orbit" aria-hidden="true"><Icon name="assistant" size={23} /></span><h2>從證據開始排查</h2><p>選擇下方範例填入問題，再按「送出」。維修完成後，描述設備、實際處理與結果，即可整理待確認草稿。</p><div className="suggestion-list"><button onClick={() => setInput(contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？")}>{contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？"}</button><button onClick={() => setInput(contextEquipment ? "請查詢 " + contextEquipment + " 的維修紀錄與事件。" : "請查詢維修紀錄 MR-0042。")}>查詢維修紀錄</button><button onClick={() => setInput((contextEquipment || "CV-001") + " 已完成維修，請建立草稿。實際處理：；處理結果：；原因是否已確認：。")}>填寫維修草稿</button></div></div> : messages.map((message) => <MessageCard key={message.id} message={message} />)}{busy && <div className="message-row assistant"><span className="message-avatar"><Icon name="assistant" size={15} /></span><div className="message-bubble assistant-bubble typing"><span /><span /><span />正在整理資料…</div></div>}{draft && (draft.payload.incidentId ? <ChatMaintenanceDraftCard draft={draft} equipmentCode={draft.payload.equipmentCode} incident={incidents.find((item) => item.id === draft.payload.incidentId) || null} confirmation={confirmation} alternates={draftAlternates} canWrite={canConfirm} busy={draftBusy} editHref={`/workspace/${encodeURIComponent(draft.payload.incidentId)}/report?from=assistant&session=${encodeURIComponent(sessionId)}`} onConfirm={() => void confirmBoundDraft()} onResult={(value) => void acknowledgeDraftField("result", value)} onCauseStatus={(value) => void acknowledgeDraftField("causeStatus", value)} onRecover={() => void recoverBoundDraft()} onReconcile={(alternate, payload) => void reconcileBoundDraft(alternate, payload)} /> : <DraftEditor onCreateIncident={() => void createDraftIncident()} incidents={incidents} incidentError={incidentError} draft={draft} disabled={!canConfirm} busy={draftBusy} onChange={setDraft} onSave={() => void saveDraft()} onConfirm={() => void confirmDraft()} />)}</div>
-        <form className="chat-composer" onSubmit={(event) => void sendMessage(event)}><div className="composer-actions"><button type="button" className={`icon-button microphone-button${recording ? " recording" : ""}`} disabled={transcribing} onClick={() => recording ? stopRecording() : void startRecording()} aria-label={recording ? "停止錄音" : transcribing ? "正在轉寫" : "語音輸入"}>{recording ? <Icon name="stop" size={17} /> : transcribing ? "…" : <Icon name="microphone" size={17} />}</button><span>{recording ? "錄音中，最長 60 秒" : transcribing ? "正在轉成文字…" : "可用文字或語音描述問題"}</span></div><div className="composer-input-row"><textarea aria-label="輸入問題" value={input} onChange={(event) => setInput(event.target.value)} placeholder="例如：查詢 MR-0042，或描述設備異常與實際維修結果…" maxLength={4000} rows={2} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button className="button button-primary send-button" disabled={busy || transcribing || !input.trim()} aria-label="送出訊息">送出 <span aria-hidden="true">↑</span></button></div><small className="composer-footnote">AI 提供排查方向，不取代工程師確認；管理員可說「請解除 CV-001 的 CV-E003 警報」，核對預覽後回覆「確認解除警報」。</small></form>
+        <div className="chat-messages" ref={scrollRef} aria-live="polite">{loadingMessages ? <LoadingState label="正在載入對話…" /> : messages.length === 0 ? <div className="chat-welcome"><span className="assistant-orbit" aria-hidden="true"><Icon name="assistant" size={23} /></span><h2>{user.role === "OPERATOR" ? "查詢設備或回報異常" : "從設備資料開始"}</h2><p>{user.role === "OPERATOR" ? "可查詢設備狀態、維修進度與知識來源。要報修時，直接說明設備與現場情況。" : "可詢問設備狀態、維修歷史或排查方向。維修紀錄與設備控制由工程師在工作台確認。"}</p><div className="suggestion-list"><button onClick={() => setInput(contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？")}>{contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？"}</button><button onClick={() => setInput(contextEquipment ? "請查詢 " + contextEquipment + " 的維修紀錄與事件。" : "請查詢維修紀錄 MR-0042。")}>查詢維修紀錄</button>{user.role === "OPERATOR" ? <button onClick={() => setInput(contextEquipment ? `請替 ${contextEquipment} 報修，現場觀察：` : "我要為設備異常報修，設備代碼是：現場觀察：")}>回報設備異常</button> : <button onClick={() => setInput((contextEquipment || "CV-001") + " 已完成維修，請建立草稿。實際處理：；處理結果：；原因是否已確認：。")}>整理維修草稿</button>}</div></div> : messages.map((message) => <MessageCard key={message.id} message={message} />)}{busy && <div className="message-row assistant"><span className="message-avatar"><Icon name="assistant" size={15} /></span><div className="message-bubble assistant-bubble typing"><span /><span /><span />正在整理資料…</div></div>}{draft && canConfirm && (draft.payload.incidentId ? <ChatMaintenanceDraftCard draft={draft} equipmentCode={draft.payload.equipmentCode} incident={incidents.find((item) => item.id === draft.payload.incidentId) || null} confirmation={confirmation} alternates={draftAlternates} canWrite={canConfirm} busy={draftBusy} editHref={`/workspace/${encodeURIComponent(draft.payload.incidentId)}/report?from=assistant&session=${encodeURIComponent(sessionId)}`} onConfirm={() => void confirmBoundDraft()} onResult={(value) => void acknowledgeDraftField("result", value)} onCauseStatus={(value) => void acknowledgeDraftField("causeStatus", value)} onRecover={() => void recoverBoundDraft()} onReconcile={(alternate, payload) => void reconcileBoundDraft(alternate, payload)} /> : <DraftEditor onCreateIncident={() => void createDraftIncident()} incidents={incidents} incidentError={incidentError} draft={draft} disabled={!canConfirm} busy={draftBusy} onChange={setDraft} onSave={() => void saveDraft()} onConfirm={() => void confirmDraft()} />)}</div>
+        <form className="chat-composer" onSubmit={(event) => void sendMessage(event)}><div className="composer-actions"><button type="button" className={`icon-button microphone-button${recording ? " recording" : ""}`} disabled={transcribing} onClick={() => recording ? stopRecording() : void startRecording()} aria-label={recording ? "停止錄音" : transcribing ? "正在轉寫" : "語音輸入"}>{recording ? <Icon name="stop" size={17} /> : transcribing ? "…" : <Icon name="microphone" size={17} />}</button><span>{recording ? "錄音中，最長 60 秒" : transcribing ? "正在轉成文字…" : "可用文字或語音描述問題"}</span></div><div className="composer-input-row"><textarea aria-label="輸入問題" value={input} onChange={(event) => { setInput(event.target.value); if (messageRequest.current.text && event.target.value.trim() !== messageRequest.current.text) messageRequest.current = { text: "", id: "" }; }} placeholder={user.role === "OPERATOR" ? "例如：查詢 CV-001 維修進度，或回報設備異常…" : "例如：查詢 MR-0042，或詢問設備排查方向…"} maxLength={4000} rows={2} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button className="button button-primary send-button" disabled={busy || transcribing || !input.trim()} aria-label="送出訊息">送出 <span aria-hidden="true">↑</span></button></div><small className="composer-footnote">{user.role === "OPERATOR" ? "報修會記錄設備、告警與現場觀察；AI 不會替你開始維修或控制設備。" : "AI 提供排查方向，不取代現場核對；設備控制只能在工作台核對實際範圍後執行。"}</small></form>
       </section>
     </div>
   </main>;

@@ -45,10 +45,12 @@ try {
     $firstPassword=New-TestPassword
     $secondPassword=New-TestPassword
     $thirdPassword=New-TestPassword
-    $inputUser=@{username=$testName;password=$firstPassword;role='VIEWER'}
+    $inputUser=@{username=$testName;password=$firstPassword;role='OPERATOR'}
+    $legacyViewer=@{username=('legacy_'+$testName);password=$firstPassword;role='VIEWER'}
     Check ((Call-Api $admin POST '/api/admin/users' $inputUser -WithoutCsrf).Status -eq 403) '建立使用者必須通過 CSRF'
+    Check ((Call-Api $admin POST '/api/admin/users' $legacyViewer).Status -eq 400) '停用舊 VIEWER 角色建立'
     $created=Call-Api $admin POST '/api/admin/users' $inputUser
-    Check ($created.Status -eq 201) '管理員建立檢視者帳號'
+    Check ($created.Status -eq 201 -and $created.Body.role -eq 'OPERATOR') '管理員建立 OPERATOR 帳號'
     $account=$created.Body
     Check (-not ($account.PSObject.Properties.Name -contains 'password') -and -not ($account.PSObject.Properties.Name -contains 'passwordHash') -and -not ($account.PSObject.Properties.Name -contains 'password_hash')) '回應不包含明文密碼或雜湊'
     Check ((Call-Api $admin POST '/api/admin/users' $inputUser).Status -eq 409) '重複帳號回傳衝突'
@@ -56,8 +58,8 @@ try {
     Check ($listed.Status -eq 200 -and $listed.Body.totalElements -eq 1) '使用者清單搜尋與分頁'
     $qa=New-Object Microsoft.PowerShell.Commands.WebRequestSession
     Check ((Call-Api $qa POST '/api/auth/login' @{username=$testName;password=$firstPassword}).Status -eq 200) '新帳號可以登入'
-    Check ((Call-Api $qa GET '/api/admin/users').Status -eq 403) '檢視者不能取得管理員清單'
-    Check ((Call-Api $qa POST '/api/admin/users' $inputUser).Status -eq 403) '檢視者不能建立使用者'
+    Check ((Call-Api $qa GET '/api/admin/users').Status -eq 403) 'OPERATOR 不能取得管理員清單'
+    Check ((Call-Api $qa POST '/api/admin/users' $inputUser).Status -eq 403) 'OPERATOR 不能建立使用者'
     $reset=Call-Api $admin POST ('/api/admin/users/'+$account.id+'/password') @{version=$account.version;newPassword=$secondPassword}
     Check ($reset.Status -eq 200) '管理員重設指定帳號密碼'
     $account=$reset.Body
@@ -70,7 +72,7 @@ try {
     $oldVersion=$account.version
     $account=$changed.Body
     Check ((Call-Api $qa GET '/api/auth/me').Status -eq 401) '角色變更使舊登入失效'
-    Check ((Call-Api $admin PATCH ('/api/admin/users/'+$account.id) @{version=$oldVersion;role='VIEWER';enabled=$true}).Status -eq 409) '過期版本不可覆蓋新資料'
+    Check ((Call-Api $admin PATCH ('/api/admin/users/'+$account.id) @{version=$oldVersion;role='ENGINEER';enabled=$true}).Status -eq 409) '過期版本不可覆蓋新資料'
     $qa=New-Object Microsoft.PowerShell.Commands.WebRequestSession
     Check ((Call-Api $qa POST '/api/auth/login' @{username=$testName;password=$secondPassword}).Body.role -eq 'ENGINEER') '重新登入取得資料庫最新角色'
     $disabled=Call-Api $admin PATCH ('/api/admin/users/'+$account.id) @{version=$account.version;role='ENGINEER';enabled=$false}
@@ -91,7 +93,7 @@ try {
     $all=Call-Api $admin GET ('/api/admin/users?q='+$Username)
     $current=@($all.Body.items | Where-Object id -eq $adminId)[0]
     Check ((Call-Api $admin PATCH ('/api/admin/users/'+$adminId) @{version=$current.version;role='ADMIN';enabled=$false}).Status -eq 409) '管理員不能停用自己'
-    Check ((Call-Api $admin PATCH ('/api/admin/users/'+$adminId) @{version=$current.version;role='VIEWER';enabled=$true}).Status -eq 409) '管理員不能降低自己的權限'
+    Check ((Call-Api $admin PATCH ('/api/admin/users/'+$adminId) @{version=$current.version;role='OPERATOR';enabled=$true}).Status -eq 409) '管理員不能降低自己的權限'
     $listed=Call-Api $admin GET ('/api/admin/users?q='+$testName)
     $account=$listed.Body.items[0]
     $final=Call-Api $admin PATCH ('/api/admin/users/'+$account.id) @{version=$account.version;role='ENGINEER';enabled=$false}

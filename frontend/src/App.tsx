@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import { api, ApiError, AUTH_EXPIRED_EVENT } from "./api";
 import { Shell } from "./components/Shell";
 import { LoadingState } from "./components/LoadingState";
@@ -16,7 +16,6 @@ const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((page) => 
 const UsersPage = lazy(() => import("./pages/UsersPage").then((page) => ({ default: page.UsersPage })));
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then((page) => ({ default: page.WorkspacePage })));
 const WorkspaceHomePage = lazy(() => import("./pages/WorkspacePage").then((page) => ({ default: page.WorkspaceHomePage })));
-const ReportPage = lazy(() => import("./pages/WorkspaceReportPage").then((page) => ({ default: page.WorkspaceReportPage })));
 
 export function useCurrentUser() {
   const [user, setUser] = useState<User | null>(null);
@@ -53,10 +52,10 @@ export default function App() {
       <Route path="/login" element={auth.user ? <Navigate to={defaultRoute(auth.user)} replace /> : <LoginPage onLogin={auth.setUser} error={auth.error} />} />
       <Route element={auth.user ? <Shell user={auth.user} onLogout={async () => { await api.auth.logout().catch(() => undefined); auth.setUser(null); }} /> : <Navigate to="/login" replace state={{ from: location }} />}>
         <Route index element={<Navigate to={defaultRoute(auth.user)} replace />} />
-        <Route path="/workspace" element={<WorkspaceHomePage user={auth.user!} />} />
-        <Route path="/workspace/:incidentId" element={<WorkspacePage user={auth.user!} />} />
-        <Route path="/workspace/:incidentId/report" element={<ReportPage user={auth.user!} />} />
-        <Route path="/monitoring" element={<MonitoringPage />} />
+        <Route path="/workspace" element={isEngineer(auth.user) ? <WorkspaceHomePage user={auth.user!} /> : <Navigate to={auth.user?.role === "OPERATOR" ? "/maintenance?mine=1" : "/monitoring"} replace />} />
+        <Route path="/workspace/:incidentId" element={isEngineer(auth.user) ? <WorkspacePage user={auth.user!} /> : <OperatorIncidentRedirect />} />
+        <Route path="/workspace/:incidentId/report" element={isEngineer(auth.user) ? <ReportRedirect /> : <OperatorIncidentRedirect />} />
+        <Route path="/monitoring" element={<MonitoringPage user={auth.user!} />} />
         <Route path="/equipment/:code" element={<EquipmentPage user={auth.user!} />} />
         <Route path="/assistant" element={<AssistantPage user={auth.user!} />} />
         <Route path="/maintenance" element={<MaintenancePage user={auth.user!} />} />
@@ -73,7 +72,19 @@ export default function App() {
 
 function defaultRoute(user: User | null) {
   if (!user) return "/login";
-  return user.role !== "VIEWER" && window.matchMedia("(max-width: 1023px)").matches ? "/workspace" : "/monitoring";
+  return user.role === "ENGINEER" ? "/workspace" : "/monitoring";
+}
+
+function isEngineer(user: User | null): boolean { return user?.role === "ENGINEER" || user?.role === "ADMIN"; }
+
+function OperatorIncidentRedirect() {
+  const { incidentId = "" } = useParams();
+  return <Navigate to={`/maintenance/${encodeURIComponent(incidentId)}`} replace />;
+}
+
+function ReportRedirect() {
+  const { incidentId = "" } = useParams();
+  return <Navigate to={`/workspace/${encodeURIComponent(incidentId)}?panel=complete`} replace />;
 }
 
 function ForbiddenPage() {

@@ -327,3 +327,29 @@
 - UX FAIL：推送中斷後工作臺仍顯示運轉中／正常／已同步、恢復按鈕可用；直到結案才被最新資料檢查阻擋，訊息合併三種原因且只提供重試，無具體下一步。
 - UX FAIL：報告成功頁上方設備摘要仍顯示維修中，下方顯示待結案；舊 AI 排查文字在復機甚至結案後仍使用「目前停止／警報」措辭。復發警報未關聯原事件時，設備故障與「已解除告警」可同頁出現，未說明新舊 occurrence 差異。
 - 限制：以上為瀏覽器精確尺寸的遺漏項補測，非每種裝置重新完整跑一遍，也不代表真機觸控、音效或全部原計畫項目通過。
+
+## 2026-12-03 維修工作流 V3 整合進度
+
+- 按最新使用者要求在既有 `feature/maintenance-workflow-refinement` 分支、基準 commit `4ed5a30` 上續作；未建立分支／worktree，未 push、merge 或部署。保留 untracked V3 規格文件及 repo 原有資料。
+- 已先建立本機 DB 備份 `data/backups/smartline-pre-v10.dump`。舊 DB 遷移前基線：ADMIN 1、ENGINEER 14、VIEWER 1；帳號 16、事件 93、正式紀錄 106、草稿 30、活動 127、帳號稽核 48。既有密碼雜湊及帳號身份比對使用內部指紋，未將雜湊輸出到文件。
+- PASS：V10 在隔離資料庫 `smartline_v10_test_20261203` 還原測試；VIEWER 原位成 OPERATOR，16 個帳號、93 個事件、106 筆正式紀錄、30 份草稿、127 筆活動不變，帳號及密碼雜湊身份比對一致，新增 ROLE_MIGRATION audit event。現存主 DB 亦已由 backend Flyway 套用 V10；現為 ADMIN 1、ENGINEER 14、OPERATOR 1，總帳號／事件／紀錄／草稿／活動為 16／93／106／30／127，帳號事件 49，與遷移前隔離 DB 的帳號與密碼雜湊集合一致。
+- PASS：後端整合 `mvn test`，91 tests、0 failures/errors/skipped，Java 21.0.10／Spring Boot 4.2.0。修正聊天確認使用最新草稿版號後重跑通過；角色、MCP、警報服務、工業服務、維修及聊天測試均在該套件內。`CONTROL_PENDING` 摘要與新 occurrence 關聯前置保護已加入該版本。
+- 已完成的後端切片：三角色 allowlist 與舊 VIEWER 拒絕、V10 migration、受限報修／事件接手／工作流摘要／續修／交付 gate、回報活動 mine 篩選、一次確認維修報告、報告本次活動來源、模擬警報預覽／確認與恢復回執、Chat/MCP 結案旁路封鎖。新 occurrence 需先明列並由使用者明確確認同批關聯，預覽及控制命令以 occurrence/run/version 綁定。
+- PASS：`docker compose up -d --no-deps --build backend`；容器編譯 53 個 production source files，Flyway v10 套用成功，backend process started。只更新本機 backend；DB 與 industrial 未重建，data volumes 保留。
+- 文件與 smoke script 已同步 OPERATOR 角色、V3 API 契約及新流程。前端工作仍進行中；web rebuild/start、前後端整合、R01–R18 探索式任務與三個指定 viewport、Impeccable 最終檢查、30 題評估均尚未完成，均為 NOT_RUN（截至此筆記）。不得以先前 V2 測試結果替代。
+
+## 2026-12-03 維修工作流 V3 整合驗收續記
+
+- 分支仍為 `feature/maintenance-workflow-refinement`，本輪基準 `4ed5a30`；未建立 worktree／分支，未 push、merge 或部署。V3 規格文件是使用者提供的 untracked 文件，保留未納入程式碼提交。
+- PASS：後端完整 Maven 測試 `backend/./mvnw.cmd -q -DargLine=-javaagent:C:/Users/z0976/.m2/repository/org/mockito/mockito-core/5.24.0/mockito-core-5.24.0.jar test`，93 tests、0 failures/errors/skipped；Java 21.0.10／Spring Boot 4.2.0。新增 `MaintenanceConfirmationServiceTest` 覆蓋 `SAVE_ATTEMPT` 保存待確認成果、事件保持 `IN_REPAIR`、結果意圖不符時拒絕及同 requestId 冪等。
+- PASS：前端 `npm run build`（TypeScript + Vite 8.4.1，726 modules）。沿用既有 EquipmentPage 大 chunk 警告（538.87 kB）；未新增依賴。
+- PASS：`docker compose build backend web`、`docker compose up -d --no-deps backend web`；DB、backend、industrial、web 均保持運作，DB healthy；本機 `GET /api/auth/csrf` 回 HTTP 200。未重建／刪除 DB volume 或 industrial。
+- PASS：使用 backend Maven wrapper 執行 `synthetic-data/generator` 的 `validate`，fixture FK、時間、解析、manifest/hash、scenario 與 30 題 gold 結構檢查通過。原 `scripts/validate/validate.ps1` 依賴環境全域 `mvn` 並在此執行環境找不到 exec plugin；改用 repo wrapper 執行等效 validator 成功，未改動驗證資料。
+- PASS：`node scripts/validate/alarm-clear-flow.cjs`、`node scripts/validate/restore-guard-flow.cjs`、`git diff --check`。`impeccable detect frontend/src` 曾以 exit 0 結束但沒有文字輸出，因此不視為乾淨的自動視覺／無障礙報告；UI 仍以實際瀏覽器操作結果評估。
+- PASS：舊 DB V10 遷移的隔離還原、帳號 UUID／username／password hash 與歷史集合比對，及新登入 OPERATOR 證據依前一節保留。現行 DB `flyway_schema_history` version 10 success；測試後總帳號／事件／正式紀錄／草稿為 19／94／108／32。三個本機 `qa_v3_*` 合成帳號均已停用、auth_version 遞增並各留下 CREATE/UPDATE 稽核事件；未刪除帳號或歷史。
+- PASS：真實本機瀏覽器及 HTTP／DB 維修流程。OPERATOR 報修 `INC-20261203-29ae10be`，ENGINEER 接手並追加工作紀錄；先保存 `MR-20261203-2814112c`（UNKNOWN），事件維持 `IN_REPAIR`，HTTP 同 requestId 重試回同一紀錄且 count=1。使用者其後親自在瀏覽器完成第二次報告 `MR-20261203-2dbeb5ea`（RESOLVED）及交付結案；事件 `CLOSED`，原 UNKNOWN 報告未被修改，兩次處理各自保留紀錄。設備為本機模擬資料，驗收報告內容標示 TEST，未宣稱真實設備已維修。
+- UX 開發者探索驗收：從 OPERATOR 快速報修進入工程師工作台、直接追加紀錄與開啟完成面板，不需 AI 或排查清單；無警報且監控 RUNNING/新鮮時，保存 UNKNOWN 後可繼續維修；後續由使用者自行填寫並完成 RESOLVED／交付。維修紀錄深連結顯示報修人、接手者、報告結果與台灣時間；手機 390×844 工作台曾發現底部導覽遮擋主按鈕，已於本輪修正並確認按鈕可見。沒有獨立新手受試者或實體手機測試。
+- PASS（版面 smoke、非完整情境）：在完成面板以瀏覽器量測 390×844、1024×768、1440×900、360×800、500×844、768×900；各尺寸 document scrollWidth 與 clientWidth 相同，未見水平溢位。這不是每個尺寸獨立跑完 S04/S09，也不代表鍵盤／實體觸控全通過。
+- R01 PASS；R03 PASS（上述實際 OPERATOR 報修）；R05 PASS（使用者親自完成正常無警報／設備運轉中路徑）；R08 PASS（UNKNOWN 先保存，後續 RESOLVED 新紀錄、交付、結案）；R16 部分 PASS（兩次結果、角色、深連結與 UTC+8 時間可見；分頁／>100 筆及 CLOSED 唯讀矩陣未全跑）。R02、R06、R12、R13、R14 僅有本節列出的 boundary/unit／occurrence／冪等層級證據，其完整 HTTP/MCP 多入口矩陣仍 NOT_RUN。
+- NOT_RUN：完整 R04、R07、R09–R11、R15、R17；S04/S09 各自在 390×844、1024×768、1440×900 的獨立完整任務矩陣；360/500/768 的全部核心頁面；鍵盤焦點／實體手機觸控；獨立新手 UX 研究；30 題模型語義評分與 Gemini/RAG/MCP A/B 對照。既有 V2 的 S09 成績不當成本版 V3 PASS。
+- NOT_RUN：VPS 正式部署、commit 後 CI、外部 push/PR；使用者要求的範圍是本機實作與驗收，沒有遠端部署授權。本節記錄為續作狀態，不覆寫此前歷史紀錄。

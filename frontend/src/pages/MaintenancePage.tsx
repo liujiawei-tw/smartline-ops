@@ -11,11 +11,11 @@ type StatusGroup = IncidentStatusGroup;
 
 const PAGE_SIZE = 20;
 const STATUS_OPTIONS: Array<{ value: StatusGroup; label: string }> = [
-  { value: "ALL", label: "全部" }, { value: "ACTIVE", label: "進行中" },
-  { value: "PENDING_CLOSE", label: "待結案" }, { value: "CLOSED", label: "已結案" },
+  { value: "ALL", label: "全部" }, { value: "ACTIVE", label: "處理中" },
+  { value: "PENDING_CLOSE", label: "待交付" }, { value: "CLOSED", label: "已結案" },
 ];
 
-export function MaintenancePage({ user: _user }: { user: User }) {
+export function MaintenancePage(_props: { user: User }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(searchParams.get("q") || "");
@@ -36,13 +36,15 @@ export function MaintenancePage({ user: _user }: { user: User }) {
   const resolvingRef = useRef(false);
   const loadSequence = useRef(0);
   const [resolveAttempt, setResolveAttempt] = useState(0);
+  const mine = searchParams.get("mine") === "1" || searchParams.get("mine") === "true";
   const maxPage = Math.max(0, totalPages - 1);
   const returnToList = useMemo(() => {
     const params = new URLSearchParams({ page: String(page), status, sort: "updatedDesc" });
+    if (mine) params.set("mine", "1");
     if (equipmentCode) params.set("equipmentCode", equipmentCode);
     if (debouncedQuery) params.set("q", debouncedQuery);
     return `/maintenance?${params.toString()}`;
-  }, [page, status, equipmentCode, debouncedQuery]);
+  }, [page, status, equipmentCode, debouncedQuery, mine]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -57,8 +59,8 @@ export function MaintenancePage({ user: _user }: { user: User }) {
     if (background) setRefreshing(true); else setLoading(true);
     try {
       const [pageResult, countResult] = await Promise.all([
-        api.searchIncidents({ page, size: PAGE_SIZE, equipmentCode: equipmentCode || undefined, statusGroup: status, q: debouncedQuery || undefined, sort: "updatedDesc" }),
-        api.incidentSummaryCounts(),
+        api.searchIncidents({ page, size: PAGE_SIZE, equipmentCode: equipmentCode || undefined, statusGroup: status, q: debouncedQuery || undefined, sort: "updatedDesc", mine }),
+        api.incidentSummaryCounts(mine),
       ]);
       const result = pageResult as Page<IncidentSummary>;
       if (sequence !== loadSequence.current) return;
@@ -74,7 +76,7 @@ export function MaintenancePage({ user: _user }: { user: User }) {
     } finally {
       if (sequence === loadSequence.current) { setLoading(false); setRefreshing(false); }
     }
-  }, [page, equipmentCode, status, debouncedQuery]);
+  }, [page, equipmentCode, status, debouncedQuery, mine]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -113,15 +115,16 @@ export function MaintenancePage({ user: _user }: { user: User }) {
   if (loading && items.length === 0) return <main className="page maintenance-records-page"><LoadingState label="正在載入維修事件…" /></main>;
   return <main className="page maintenance-records-page">
     <header className="records-heading">
-      <div><h1>維修紀錄</h1><p>查閱事件歷程與已確認的維修報告</p></div>
+      <div><h1>{mine ? "我的報修" : "維修紀錄"}</h1><p>{mine ? "查看你提出或追加現場觀察的維修事件進度。" : "查閱可讀維修事件、歷程與正式報告。"}</p></div>
       <button type="button" className="button button-secondary records-refresh" onClick={() => void load(true)} disabled={refreshing} aria-label="更新維修事件">
         <Icon name="refresh" size={17} className={refreshing ? "records-refresh-icon is-refreshing" : "records-refresh-icon"} />{refreshing ? "更新中…" : "更新"}
       </button>
     </header>
+    <div className="records-scope-toggle"><Link className={!mine ? "is-selected" : ""} to="/maintenance">全部可讀事件</Link><Link className={mine ? "is-selected" : ""} to="/maintenance?mine=1">我的報修</Link></div>
 
     <section className="records-counts" aria-label="事件狀態統計">
       <button type="button" className={`records-count${status === "ACTIVE" ? " is-active" : ""}`} aria-pressed={status === "ACTIVE"} onClick={() => chooseStatus("ACTIVE")}><span>進行中</span><strong>{counts.active}</strong></button>
-      <button type="button" className={`records-count${status === "PENDING_CLOSE" ? " is-active" : ""}`} aria-pressed={status === "PENDING_CLOSE"} onClick={() => chooseStatus("PENDING_CLOSE")}><span>待結案</span><strong>{counts.pendingClose}</strong></button>
+      <button type="button" className={`records-count${status === "PENDING_CLOSE" ? " is-active" : ""}`} aria-pressed={status === "PENDING_CLOSE"} onClick={() => chooseStatus("PENDING_CLOSE")}><span>待交付</span><strong>{counts.pendingClose}</strong></button>
       <button type="button" className={`records-count${status === "CLOSED" ? " is-active" : ""}`} aria-pressed={status === "CLOSED"} onClick={() => chooseStatus("CLOSED")}><span>已結案</span><strong>{counts.closed}</strong></button>
     </section>
 
@@ -141,7 +144,7 @@ export function MaintenancePage({ user: _user }: { user: User }) {
 
     {error && <ErrorNotice message={error} onRetry={() => searchParams.has("incident") || searchParams.has("record") ? setResolveAttempt((value) => value + 1) : void load()} />}
     {resolving && <div className="records-resolving" role="status"><LoadingState label="正在開啟指定維修紀錄…" /></div>}
-    {!error && !resolving && items.length === 0 && <div className="records-no-results"><EmptyState title={debouncedQuery || equipmentCode || status !== "ALL" ? "找不到符合的維修事件" : "目前尚無維修事件"} detail={debouncedQuery || equipmentCode || status !== "ALL" ? "調整搜尋條件，或清除篩選查看全部事件。" : "工作台建立的維修事件會顯示在這裡。"} />{(debouncedQuery || equipmentCode || status !== "ALL") && <button type="button" className="button button-secondary records-clear-all" onClick={() => { setQuery(""); setDebouncedQuery(""); setEquipmentCode(""); setStatus("ALL"); setPage(0); }}>清除篩選</button>}</div>}
+    {!error && !resolving && items.length === 0 && <div className="records-no-results"><EmptyState title={debouncedQuery || equipmentCode || status !== "ALL" ? "找不到符合的維修事件" : mine ? "目前沒有你的報修" : "目前尚無維修事件"} detail={debouncedQuery || equipmentCode || status !== "ALL" ? "調整搜尋條件，或清除篩選查看全部事件。" : mine ? "你提出或追加觀察的維修事件會顯示在這裡。" : "報修與維修事件會顯示在這裡。"} />{(debouncedQuery || equipmentCode || status !== "ALL") && <button type="button" className="button button-secondary records-clear-all" onClick={() => { setQuery(""); setDebouncedQuery(""); setEquipmentCode(""); setStatus("ALL"); setPage(0); }}>清除篩選</button>}</div>}
 
     {items.length > 0 && <>
       <div className="records-list-meta"><span>{activeFilterLabel} · 共 {totalElements.toLocaleString("zh-TW")} 筆</span>{updatedAt && <span>{refreshing ? "正在更新" : `更新於 ${timeLabel(updatedAt)}`}</span>}</div>
@@ -172,9 +175,9 @@ function validStatus(value: string | null): StatusGroup { return value && STATUS
 function validPage(value: string | null): number { const page = Number(value); return Number.isSafeInteger(page) && page >= 0 ? page : 0; }
 
 export function incidentStatusLabel(status: Incident["status"]): string {
-  return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "待結案", CLOSED: "已結案" })[status];
+  return ({ OPEN: "待處理", DIAGNOSING: "處理中", IN_REPAIR: "處理中", RESOLVED: "維修完成・待交付", CLOSED: "已結案" })[status];
 }
 export function activityKindLabel(kind: string): string {
-  return ({ NOTE: "工作紀錄", CHECK_RESULT: "排查結果", AI_DIAGNOSIS: "AI 建議", STATE_CHANGE: "狀態更新", ALARM_LINK: "關聯警報", RECORD_CONFIRMED: "正式報告" })[kind as "NOTE"] || "事件更新";
+  return ({ NOTE: "工作紀錄", CHECK_RESULT: "排查結果", AI_DIAGNOSIS: "AI 建議", STATE_CHANGE: "狀態更新", ALARM_LINK: "關聯警報", RECORD_CONFIRMED: "正式報告", REPORT_REQUESTED: "報修／現場觀察", DELIVERY_VERIFIED: "交付確認", CONTROL_ACTION: "設備控制" } as Record<string, string>)[kind] || "事件更新";
 }
 function errorText(cause: unknown) { return cause instanceof Error ? cause.message : "無法載入指定的維修資料，請重試。"; }

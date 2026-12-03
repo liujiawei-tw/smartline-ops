@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @RequiredArgsConstructor
 public class UserManagementService {
-    private static final Set<String> ROLES = Set.of("ADMIN", "ENGINEER", "VIEWER");
+    private static final Set<String> ROLES = Set.of("ADMIN", "ENGINEER", "OPERATOR");
     private static final String COLUMNS = "id,username,role,enabled,auth_version,created_at,updated_at";
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
@@ -169,7 +169,7 @@ public class UserManagementService {
         if (authentication == null || !authentication.isAuthenticated() || authentication.getAuthorities().stream()
                 .noneMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"))) throw ApiException.forbidden("此操作僅限管理員。");
     }
-    private void validateRole(String role) { if (role == null || !ROLES.contains(role)) throw ApiException.invalid("角色必須為 ADMIN、ENGINEER 或 VIEWER。"); }
+    private void validateRole(String role) { if (role == null || !ROLES.contains(role)) throw ApiException.invalid("角色必須為 ADMIN、ENGINEER 或 OPERATOR。"); }
     private void validatePassword(String value) { if (!PasswordPolicy.accepts(value)) throw ApiException.invalid("密碼請輸入 1–4 個字元，不限字元種類。"); }
     private void checkVersion(ManagedUser current, long version) { if (version < 0 || current.version() != version) throw ApiException.conflict("帳號資料已更新，請重新載入。"); }
 }

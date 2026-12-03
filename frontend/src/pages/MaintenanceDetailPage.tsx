@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { api, ApiError } from "../api";
 import { EmptyState, ErrorNotice, LoadingState } from "../components/LoadingState";
 import { ActivityTimeline } from "../components/maintenance/ActivityTimeline";
+import { AlarmAssociationConfirm } from "../components/maintenance/AlarmAssociationConfirm";
 import { timeLabel } from "../lib/presentation";
-import type { Incident, IncidentActivity, IncidentAlarm, MaintenanceRecord, Page, User } from "../types";
+import { associationPromptFromError, type AlarmAssociationPrompt } from "../lib/alarmAssociation";
+import type { EquipmentDetails, Incident, IncidentActivity, IncidentAlarm, MaintenanceRecord, Page, User, WorkflowSnapshot } from "../types";
 import "./maintenance-records/maintenance-records.css";
 
 type Tab = "activity" | "reports" | "alarms";
@@ -20,7 +22,10 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
   const requestedTab = searchParams.get("tab");
   const [tab, setTab] = useState<Tab>(TAB_VALUES.includes(requestedTab as Tab) ? requestedTab as Tab : "activity");
   const [incident, setIncident] = useState<Incident | null>(null);
+  const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(null);
+  const [associationPrompt, setAssociationPrompt] = useState<AlarmAssociationPrompt | null>(null);
   const [equipmentName, setEquipmentName] = useState("");
+  const [currentEquipment, setCurrentEquipment] = useState<EquipmentDetails | null>(null);
   const [activities, setActivities] = useState<IncidentActivity[]>([]);
   const [activityPage, setActivityPage] = useState(0);
   const [activityPages, setActivityPages] = useState(0);
@@ -31,7 +36,14 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
   const [error, setError] = useState("");
   const [panelError, setPanelError] = useState("");
   const canContinue = (user.role === "ENGINEER" || user.role === "ADMIN") && incident?.status !== "CLOSED";
-  const isViewer = user.role === "VIEWER";
+  const isOperator = user.role === "OPERATOR";
+  const canReportObservation = isOperator && workflow?.allowedActions.includes("REPORT_OBSERVATION") === true;
+  const canViewHistory = !isOperator || workflow?.allowedActions.includes("VIEW_HISTORY") === true;
+  const [observation, setObservation] = useState("");
+  const [observationBusy, setObservationBusy] = useState(false);
+  const [observationError, setObservationError] = useState("");
+  const [observationNotice, setObservationNotice] = useState("");
+  const observationRequestId = useRef(crypto.randomUUID());
   const returnTo = typeof (location.state as { from?: unknown } | null)?.from === "string"
     ? (location.state as { from: string }).from : "/maintenance";
   const pinnedRecord = searchParams.get("record");
@@ -41,9 +53,11 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     try {
       const loadedIncident = await api.incident(incidentId);
       setIncident(loadedIncident);
-      const equipment = await api.lines().catch(() => null);
+      const [equipment, details, loadedWorkflow] = await Promise.all([api.lines().catch(() => null), api.equipment(loadedIncident.equipmentCode).catch(() => null), api.workflow(incidentId).catch(() => null)]);
       const matchingEquipment = equipment?.lines.flatMap((line) => line.equipment).find((item) => item.code === loadedIncident.equipmentCode);
       setEquipmentName(loadedIncident.equipmentName || matchingEquipment?.name || loadedIncident.equipmentCode);
+      setCurrentEquipment(details);
+      setWorkflow(loadedWorkflow);
       const latest = await api.incidentActivities(incidentId, 0, PAGE_SIZE, "desc");
       const latestActivities = latest as Page<IncidentActivity>;
       setActivities([...latestActivities.items].sort(activityOrder));
@@ -72,11 +86,14 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     } catch (cause) { setPanelError(errorText(cause)); }
   }, [incident, incidentId]);
 
-  useEffect(() => { setIncident(null); setActivities([]); setRecords([]); setAlarms([]); void load(); }, [incidentId, load]);
+  useEffect(() => { setIncident(null); setWorkflow(null); setAssociationPrompt(null); setActivities([]); setRecords([]); setAlarms([]); void load(); }, [incidentId, load]);
   useEffect(() => { void loadReportsAndAlarms(); }, [loadReportsAndAlarms]);
   useEffect(() => {
     if (requestedTab && TAB_VALUES.includes(requestedTab as Tab)) setTab(requestedTab as Tab);
   }, [requestedTab]);
+  useEffect(() => {
+    if (workflow && isOperator && !workflow.allowedActions.includes("VIEW_HISTORY") && tab === "activity") setTab("reports");
+  }, [workflow, isOperator, tab]);
   useEffect(() => {
     if (tab === "reports" && pinnedRecord) {
       const timer = window.setTimeout(() => document.getElementById(`maintenance-record-${pinnedRecord}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 0);
@@ -102,9 +119,39 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     finally { setLoadingOlder(false); }
   };
   const recordPath = (recordId: string) => `/maintenance/${encodeURIComponent(incidentId)}?tab=reports&record=${encodeURIComponent(recordId)}`;
+  const submitObservation = async (associationConfirmed = false) => {
+    const text = observation.trim();
+    if (!incident || !text || observationBusy || incident.status === "CLOSED") return;
+    if ((associationPrompt?.alarms.length || workflow?.newActiveAlarms.length) && !associationConfirmed) { setObservationError("請先核對上方新增警報，再確認是否關聯至此事件。"); return; }
+    setObservationBusy(true); setObservationError(""); setObservationNotice("");
+    try {
+      await api.requestMaintenance({ equipmentCode: incident.equipmentCode, incidentId, description: text, clientRequestId: observationRequestId.current });
+      setObservation(""); observationRequestId.current = crypto.randomUUID(); setAssociationPrompt(null); setObservationNotice("現場觀察已追加至維修歷程。"); await load();
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.code === "ALARM_ASSOCIATION_REQUIRED") {
+        const latest = await api.workflow(incidentId).catch(() => null);
+        if (latest) setWorkflow(latest);
+        const prompt = associationPromptFromError(cause, incident.equipmentCode, incidentId);
+        if (prompt) setAssociationPrompt(prompt);
+        setObservationError("事件出現新增警報，請核對更新後的清單，再次確認關聯。");
+      } else setObservationError(cause instanceof Error ? cause.message : "觀察尚未送出，請重試。");
+    }
+    finally { setObservationBusy(false); }
+  };
+  const addObservation = (event: FormEvent) => { event.preventDefault(); void submitObservation(Boolean(associationPrompt?.alarms.length || workflow?.newActiveAlarms.length)); };
 
   if (loading && !incident) return <main className="page maintenance-records-page"><LoadingState label="正在載入維修事件…" /></main>;
   if (!incident) return <main className="page maintenance-records-page"><ErrorNotice message={error || "找不到這筆維修事件。"} onRetry={() => void load()} /><Link className="button button-secondary" to={returnTo}>返回維修紀錄</Link></main>;
+
+  const hasReportRequest = activities.some((item) => item.kind === "REPORT_REQUESTED");
+  const newActiveAlarms = incident.status === "CLOSED" ? [] : associationPrompt?.alarms || workflow?.newActiveAlarms || [];
+  const progressItems = [
+    { label: hasReportRequest ? "已報修" : "報修來源未提供", done: hasReportRequest, unknown: !hasReportRequest },
+    { label: incident.assignedUserName ? "已接手" : incident.status === "OPEN" ? "等待接手" : "已接手（姓名未提供）", done: incident.status !== "OPEN", unknown: false },
+    { label: "處理中", done: ["DIAGNOSING", "IN_REPAIR", "RESOLVED", "CLOSED"].includes(incident.status), unknown: false },
+    { label: "等待交付", done: ["RESOLVED", "CLOSED"].includes(incident.status), unknown: false },
+    { label: "已結案", done: incident.status === "CLOSED", unknown: false },
+  ];
 
   return <main className="page maintenance-records-page maintenance-detail-page">
     <Link className="records-back-link" to={returnTo}>返回維修紀錄</Link>
@@ -113,17 +160,21 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
       <span className={`record-status status-${incident.status.toLowerCase()}`}><span className="record-status-dot" aria-hidden="true" />{incidentStatusLabel(incident.status)}</span>
     </header>
     <dl className="detail-facts">
-      <div><dt>事件建立</dt><dd>{timeLabel(incident.openedAt)}</dd></div>
-      <div><dt>開始維修</dt><dd>{incident.startedAt ? timeLabel(incident.startedAt) : "尚未開始"}</dd></div>
-      {incident.closedAt && <div><dt>結案時間</dt><dd>{timeLabel(incident.closedAt)}</dd></div>}
-      {incident.assignedUserName && <div><dt>指派人員</dt><dd>{incident.assignedUserName}</dd></div>}
+      <div><dt>事件建立</dt><dd>{timeLabel(incident.openedAt)}（台灣時間 UTC+8）</dd></div>
+      <div><dt>開始維修</dt><dd>{incident.startedAt ? `${timeLabel(incident.startedAt)}（台灣時間 UTC+8）` : "尚未接手"}</dd></div>
+      {incident.closedAt && <div><dt>結案時間</dt><dd>{timeLabel(incident.closedAt)}（台灣時間 UTC+8）</dd></div>}
+      <div><dt>報修人員</dt><dd>{activities.find((item) => item.kind === "REPORT_REQUESTED")?.actor || "來源未提供"}</dd></div>
+      <div><dt>維修接手者</dt><dd>{incident.assignedUserName || (incident.status === "OPEN" ? "尚未接手" : "姓名未提供")}</dd></div>
     </dl>
+    <section className="maintenance-progress" aria-label="維修進度"><h2>維修進度</h2><ol>{progressItems.map((item) => <li key={item.label} className={`${item.done ? "is-done" : ""}${item.unknown ? " is-unknown" : ""}`}><span aria-hidden="true" />{item.label}</li>)}</ol></section>
+    {incident.status === "CLOSED" && (currentEquipment?.activeAlarms.length || 0) > 0 && <section className="maintenance-new-equipment-alert" role="status"><div><strong>目前設備有新異常</strong><span>這筆歷史事件已結案，新警報不會併入原案件。</span></div><ul>{currentEquipment?.activeAlarms.map((alarm) => <li key={alarm.occurrenceId}>{alarm.code} · {alarm.title}</li>)}</ul><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(incident.equipmentCode)}`}>查看目前設備</Link></section>}
+    {canReportObservation && incident.status !== "CLOSED" && <form className="operator-observation-form" onSubmit={addObservation}><label htmlFor="operator-observation">追加現場觀察</label><textarea id="operator-observation" maxLength={4000} rows={3} value={observation} onChange={(event) => { setObservation(event.target.value); observationRequestId.current = crypto.randomUUID(); }} placeholder="補充新的現場情況，不必重複設備與告警資料…" />{newActiveAlarms.length > 0 && <AlarmAssociationConfirm incidentNo={associationPrompt?.incidentNo || incident.incidentNo} equipmentCode={associationPrompt?.equipmentCode || incident.equipmentCode} alarms={newActiveAlarms} busy={observationBusy} confirmDisabled={!observation.trim()} confirmLabel="確認關聯以上新警報並追加觀察" onConfirm={() => void submitObservation(true)} />}{!newActiveAlarms.length && <div><span>{observation.length} / 4000</span><button className="button button-primary" disabled={observationBusy || !observation.trim()}>{observationBusy ? "正在送出…" : "追加觀察"}</button></div>}{newActiveAlarms.length > 0 && <span>{observation.length} / 4000</span>}{observationError && <p role="alert">{observationError}</p>}{observationNotice && <p role="status">{observationNotice}</p>}</form>}
     {(error || panelError) && <ErrorNotice message={error || panelError} onRetry={() => error ? void load() : void loadReportsAndAlarms()} />}
     <div className="detail-tablist" role="tablist" aria-label="事件詳細資料">
-      {TAB_VALUES.map((value) => <button key={value} id={`maintenance-tab-${value}`} type="button" role="tab" aria-selected={tab === value} aria-controls={`maintenance-panel-${value}`} tabIndex={tab === value ? 0 : -1} className={tab === value ? "is-selected" : ""} onClick={() => setTabRoute(value)}>{TAB_LABELS[value]}{value === "reports" && <span>{records.length}</span>}{value === "alarms" && <span>{alarms.length}</span>}</button>)}
+      {TAB_VALUES.filter((value) => value !== "activity" || canViewHistory).map((value) => <button key={value} id={`maintenance-tab-${value}`} type="button" role="tab" aria-selected={tab === value} aria-controls={`maintenance-panel-${value}`} tabIndex={tab === value ? 0 : -1} className={tab === value ? "is-selected" : ""} onClick={() => setTabRoute(value)}>{TAB_LABELS[value]}{value === "reports" && <span>{records.length}</span>}{value === "alarms" && <span>{alarms.length}</span>}</button>)}
     </div>
     <section className="detail-panel" id={`maintenance-panel-${tab}`} role="tabpanel" aria-labelledby={`maintenance-tab-${tab}`}>
-      {tab === "activity" && <>
+      {tab === "activity" && canViewHistory && <>
         <div className="detail-panel-heading"><div><h2>維修歷程</h2><p>依時間排序，記錄每次實際更新</p></div><span>{incident.alarmOccurrenceIds.length} 組關聯警報</span></div>
         <ActivityTimeline activities={activities} hasMore={activityPage + 1 < activityPages} loadingMore={loadingOlder} onLoadMore={() => void loadOlder()} recordPath={recordPath} />
       </>}
@@ -150,8 +201,8 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
         </article>)}</div>}
       </>}
     </section>
-    {canContinue && <div className="detail-continue"><Link className="button button-primary" to={`/workspace/${encodeURIComponent(incident.id)}`}>{incident.status === "RESOLVED" ? "返回工作台確認恢復" : "返回工作台繼續維修"}</Link></div>}
-    {isViewer && <p className="detail-readonly-note">目前為唯讀檢視。維修紀錄僅能由授權工程師確認。</p>}
+    {canContinue && <div className="detail-continue"><Link className="button button-primary" to={incident.status === "RESOLVED" ? `/workspace/${encodeURIComponent(incident.id)}?panel=complete` : `/workspace/${encodeURIComponent(incident.id)}`}>{incident.status === "OPEN" ? "接手處理" : incident.status === "RESOLVED" ? "完成交付" : "繼續維修"}</Link></div>}
+    {isOperator && <p className="detail-readonly-note">此頁顯示維修進度與歷史報告；工程操作由維修人員處理。</p>}
   </main>;
 }
 
@@ -161,6 +212,6 @@ function mergeActivities(current: IncidentActivity[], incoming: IncidentActivity
   incoming.forEach((item) => byId.set(item.id, item));
   return [...byId.values()].sort(activityOrder);
 }
-function incidentStatusLabel(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "待結案", CLOSED: "已結案" })[status]; }
+function incidentStatusLabel(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "處理中", IN_REPAIR: "處理中", RESOLVED: "維修完成・待交付", CLOSED: "已結案" })[status]; }
 function resultLabel(result: MaintenanceRecord["result"]) { return ({ RESOLVED: "已排除", PARTIAL: "部分完成", FAILED: "未排除", UNKNOWN: "待確認" })[result]; }
 function errorText(cause: unknown) { return cause instanceof Error ? cause.message : "無法載入維修資料，請重試。"; }

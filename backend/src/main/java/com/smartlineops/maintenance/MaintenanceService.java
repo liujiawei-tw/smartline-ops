@@ -79,15 +79,16 @@ public class MaintenanceService {
     public ApiDtos.IncidentResponse advanceIncident(UUID id, String target, Authentication authentication) {
         if (!hasRole(authentication, "ENGINEER") && !hasRole(authentication, "ADMIN")) throw ApiException.forbidden("需要工程師權限。");
         if (target == null || !INCIDENT_STATES.contains(target)) throw ApiException.invalid("不支援的維修狀態。");
+        if ("RESOLVED".equals(target) || "CLOSED".equals(target)) {
+            throw ApiException.conflict("事件完成需先儲存正式維修成果；結案需通過最新設備交付確認。");
+        }
         return transactionTemplate.execute(tx -> {
             jdbcTemplate.queryForObject("SELECT version FROM maintenance_incidents WHERE id=? FOR UPDATE", Integer.class, id);
             ApiDtos.IncidentResponse current = incident(id);
             if (current.status().equals(target)) return current;
             List<String> order = List.of("OPEN", "DIAGNOSING", "IN_REPAIR", "RESOLVED", "CLOSED");
             if ("CLOSED".equals(current.status())) throw ApiException.conflict("已結案事件不可修改，復發請建立新報修單。");
-            if ("RESOLVED".equals(current.status()) && "IN_REPAIR".equals(target)) {
-                return patchIncident(id, new IncidentPatch(current.version(), target, null, null, null, null), authentication);
-            }
+            if ("RESOLVED".equals(current.status()) && "IN_REPAIR".equals(target)) throw ApiException.conflict("請使用「繼續維修」明確開始新一輪處理。");
             if (order.indexOf(target) < order.indexOf(current.status())) throw ApiException.conflict("此狀態無法回退。");
             while (!current.status().equals(target)) {
                 String next = order.get(order.indexOf(current.status()) + 1);
@@ -137,6 +138,11 @@ public class MaintenanceService {
 
     public ApiDtos.PageResponse<ApiDtos.IncidentSummaryResponse> searchIncidents(int page, int size, String equipmentCode,
             String statusGroup, String query) {
+        return searchIncidents(page, size, equipmentCode, statusGroup, query, null);
+    }
+
+    public ApiDtos.PageResponse<ApiDtos.IncidentSummaryResponse> searchIncidents(int page, int size, String equipmentCode,
+            String statusGroup, String query, UUID mineActorId) {
         validatePage(page, size);
         if (statusGroup == null) statusGroup = "ALL";
         if (!Set.of("ALL", "ACTIVE", "PENDING_CLOSE", "CLOSED").contains(statusGroup)) throw ApiException.invalid("statusGroup 格式不正確。");
@@ -145,12 +151,14 @@ public class MaintenanceService {
         String where = " WHERE (?::varchar IS NULL OR e.code=?)"
                 + " AND (?='ALL' OR (?='ACTIVE' AND i.status IN ('OPEN','DIAGNOSING','IN_REPAIR'))"
                 + " OR (?='PENDING_CLOSE' AND i.status='RESOLVED') OR (?='CLOSED' AND i.status='CLOSED'))"
+                + " AND (?::uuid IS NULL OR EXISTS (SELECT 1 FROM maintenance_activity mine WHERE mine.incident_id=i.id"
+                + " AND mine.actor_user_id=? AND mine.kind='REPORT_REQUESTED'))"
                 + " AND (?::varchar IS NULL OR strpos(lower(i.incident_no),?)>0 OR strpos(lower(e.code),?)>0"
                 + " OR strpos(lower(e.name),?)>0 OR strpos(lower(COALESCE(i.confirmed_cause,'')),?)>0"
                 + " OR EXISTS (SELECT 1 FROM maintenance_records r WHERE r.incident_id=i.id AND"
                 + " (strpos(lower(r.record_no),?)>0 OR strpos(lower(r.action_taken),?)>0 OR strpos(lower(COALESCE(r.confirmed_cause,'')),?)>0)))";
         Object[] filter = {equipmentCode, equipmentCode, statusGroup, statusGroup, statusGroup, statusGroup,
-                normalized, normalized, normalized, normalized, normalized, normalized, normalized, normalized};
+                mineActorId, mineActorId, normalized, normalized, normalized, normalized, normalized, normalized, normalized, normalized};
         Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id" + where,
                 Long.class, filter);
         String summarySql = """
@@ -185,13 +193,22 @@ public class MaintenanceService {
     }
 
     public ApiDtos.IncidentSummaryCounts incidentSummaryCounts() {
-        return jdbcTemplate.queryForObject("""
-                SELECT count(*) FILTER (WHERE status IN ('OPEN','DIAGNOSING','IN_REPAIR')) AS active,
-                       count(*) FILTER (WHERE status='RESOLVED') AS pending_close,
-                       count(*) FILTER (WHERE status='CLOSED') AS closed
-                  FROM maintenance_incidents
-                """, (rs, row) -> new ApiDtos.IncidentSummaryCounts(rs.getLong("active"), rs.getLong("pending_close"), rs.getLong("closed")));
+        return incidentSummaryCounts(null);
     }
+
+    public ApiDtos.IncidentSummaryCounts incidentSummaryCounts(UUID mineActorId) {
+        return jdbcTemplate.queryForObject("""
+                SELECT count(*) FILTER (WHERE i.status IN ('OPEN','DIAGNOSING','IN_REPAIR')) AS active,
+                       count(*) FILTER (WHERE i.status='RESOLVED') AS pending_close,
+                       count(*) FILTER (WHERE i.status='CLOSED') AS closed
+                  FROM maintenance_incidents i
+                 WHERE (?::uuid IS NULL OR EXISTS (SELECT 1 FROM maintenance_activity mine WHERE mine.incident_id=i.id
+                       AND mine.actor_user_id=? AND mine.kind='REPORT_REQUESTED'))
+                """, (rs, row) -> new ApiDtos.IncidentSummaryCounts(rs.getLong("active"), rs.getLong("pending_close"), rs.getLong("closed")),
+                mineActorId, mineActorId);
+    }
+
+    public UUID authenticatedUserId(Authentication authentication) { return userId(authentication.getName()); }
 
     public ApiDtos.MaintenanceResolveResponse resolveMaintenance(String incident, String record) {
         if ((incident == null) == (record == null)) throw ApiException.invalid("incident 與 record 必須且只能提供一個。");
@@ -256,6 +273,22 @@ public class MaintenanceService {
         return listActivities(incidentId, page, size, "asc");
     }
 
+    /** Only actual, same-incident work and user observations after the latest formal-record cursor. */
+    public List<ApiDtos.MaintenanceActivityResponse> reportSourceActivities(UUID incidentId) {
+        ensureIncidentExists(incidentId);
+        return jdbcTemplate.query("""
+                SELECT a.id,a.kind,COALESCE(u.username,a.actor_username_snapshot,'已刪除帳號') AS actor,
+                       a.occurred_at,a.payload,a.client_event_id
+                  FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id
+                 WHERE a.incident_id=? AND a.kind IN ('NOTE','CHECK_RESULT','REPORT_REQUESTED')
+                   AND (NOT EXISTS (SELECT 1 FROM maintenance_activity c WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED')
+                        OR (a.occurred_at,a.id) > (SELECT c.occurred_at,c.id FROM maintenance_activity c
+                              WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED'
+                              ORDER BY c.occurred_at DESC,c.id DESC LIMIT 1))
+                 ORDER BY a.occurred_at,a.id
+                """, activityMapper(), incidentId);
+    }
+
     public ActivitySave createActivity(UUID incidentId, ActivityCreate request, Authentication authentication) {
         if (request == null || request.clientEventId() == null) throw ApiException.invalid("clientEventId 必填。");
         if (request.kind() == null) throw ApiException.invalid("工作紀錄類型必填。");
@@ -309,6 +342,10 @@ public class MaintenanceService {
             if (incidents.isEmpty()) throw ApiException.notFound("找不到指定維修事件。");
             WorkspaceIncident incident = incidents.getFirst();
             if ("CLOSED".equals(incident.status())) throw ApiException.conflict("已結案事件不可建立工作草稿。");
+            if ("RESOLVED".equals(incident.status())) {
+                UUID latestRecord = latestRecordId(incidentId);
+                if (latestRecord != null && "RESOLVED".equals(record(latestRecord).result())) return null;
+            }
             UUID existing = jdbcTemplate.query("""
                     SELECT id FROM maintenance_drafts
                      WHERE user_id=? AND incident_id=? AND state='PENDING' AND is_current
@@ -323,13 +360,25 @@ public class MaintenanceService {
             payload.put("alarmOccurrenceIds", incidentAlarmIds(incidentId).stream().map(UUID::toString).toList());
             payload.put("causeStatus", incident.causeStatus());
             if (incident.confirmedCause() != null) payload.put("confirmedCause", incident.confirmedCause());
-            List<String> notes = jdbcTemplate.query("""
-                    SELECT payload->>'text'
-                      FROM maintenance_activity
-                     WHERE incident_id=? AND kind='NOTE' AND jsonb_exists(payload, 'text')
-                     ORDER BY occurred_at,id
-                    """, (rs, row) -> rs.getString(1), incidentId);
-            if (!notes.isEmpty()) payload.put("notes", String.join("\n", notes));
+            List<WorkspacePrefillActivity> activities = jdbcTemplate.query("""
+                    SELECT a.kind,COALESCE(a.payload->>'text',a.payload->>'description') AS content
+                      FROM maintenance_activity a
+                     WHERE a.incident_id=? AND a.kind IN ('NOTE','CHECK_RESULT','REPORT_REQUESTED')
+                       AND (NOT EXISTS (SELECT 1 FROM maintenance_activity c WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED')
+                            OR (a.occurred_at,a.id) > (SELECT c.occurred_at,c.id FROM maintenance_activity c
+                                  WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED'
+                                  ORDER BY c.occurred_at DESC,c.id DESC LIMIT 1))
+                       AND COALESCE(a.payload->>'text',a.payload->>'description','') <> ''
+                     ORDER BY a.occurred_at,a.id
+                    """, (rs, row) -> new WorkspacePrefillActivity(rs.getString("kind"),rs.getString("content")), incidentId);
+            List<String> actualWork = activities.stream().filter(value -> Set.of("NOTE", "CHECK_RESULT").contains(value.kind()))
+                    .map(WorkspacePrefillActivity::content).filter(value -> value != null && !value.isBlank()).toList();
+            List<String> observations = activities.stream().filter(value -> "REPORT_REQUESTED".equals(value.kind()))
+                    .map(WorkspacePrefillActivity::content).filter(value -> value != null && !value.isBlank())
+                    .map(value -> "現場觀察：" + value).toList();
+            if (!actualWork.isEmpty()) payload.put("actionTaken", String.join("\n", actualWork));
+            if (!observations.isEmpty()) payload.put("notes", String.join("\n", observations));
+            payload.put("result", "UNKNOWN");
             jdbcTemplate.update("""
                     INSERT INTO maintenance_drafts(id,user_id,incident_id,payload,version,state,expires_at,created_at,updated_at,origin,is_current)
                     VALUES (?,?,?,?::jsonb,0,'PENDING','9999-12-31T00:00:00Z',?,?, 'WORKSPACE',true)
@@ -347,8 +396,15 @@ public class MaintenanceService {
                     rs.getString("status"), rs.getString("cause_status"), rs.getString("confirmed_cause"),
                     rs.getObject("assigned_user_id", UUID.class), rs.getInt("version")) : null, id);
             if (current == null) throw ApiException.notFound("找不到指定維修事件。");
+            if ("CLOSED".equals(current.status())) throw ApiException.conflict("已結案事件為唯讀；設備再次異常時請建立新報修。");
             if (patch.version() == null || patch.version() != current.version()) throw ApiException.conflict("事件版本已更新，請重新載入。");
             String nextStatus = patch.status() == null ? current.status() : patch.status();
+            if (!current.status().equals(nextStatus) && Set.of("RESOLVED", "CLOSED").contains(nextStatus)) {
+                throw ApiException.conflict("事件完成需先儲存正式維修成果；結案需通過最新設備交付確認。");
+            }
+            if ("RESOLVED".equals(current.status()) && "IN_REPAIR".equals(nextStatus)) {
+                throw ApiException.conflict("請使用「繼續維修」明確開始新一輪處理。");
+            }
             String nextCauseStatus = patch.causeStatus() == null ? current.causeStatus() : patch.causeStatus();
             String cause = patch.confirmedCause() == null ? current.confirmedCause() : patch.confirmedCause().trim();
             if ("UNCONFIRMED".equals(nextCauseStatus) && patch.confirmedCause() == null) cause = null;
@@ -383,6 +439,46 @@ public class MaintenanceService {
             }
             return incident(id);
         });
+    }
+
+    /** 只有最新已確認且結果為 RESOLVED 的正式紀錄可將處理中事件移入待交付。 */
+    public ApiDtos.IncidentResponse resolveAfterConfirmedRecord(UUID incidentId, UUID recordId, Authentication authentication) {
+        if (!hasRole(authentication, "ENGINEER") && !hasRole(authentication, "ADMIN")) throw ApiException.forbidden("需要工程師權限。");
+        return transactionTemplate.execute(status -> {
+            IncidentCurrent current = jdbcTemplate.query("""
+                    SELECT i.equipment_id,e.code AS equipment_code,i.status,i.cause_status,i.confirmed_cause,i.assigned_user_id,i.version
+                      FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id
+                     WHERE i.id=? FOR UPDATE OF i
+                    """, rs -> rs.next() ? new IncidentCurrent(rs.getObject("equipment_id", UUID.class), rs.getString("equipment_code"),
+                    rs.getString("status"), rs.getString("cause_status"), rs.getString("confirmed_cause"),
+                    rs.getObject("assigned_user_id", UUID.class), rs.getInt("version")) : null, incidentId);
+            if (current == null) throw ApiException.notFound("找不到指定維修事件。");
+            UUID latest = latestRecordId(incidentId);
+            if (!recordId.equals(latest)) throw ApiException.conflict("此紀錄已不是最新維修成果，請重新載入事件。");
+            ApiDtos.MaintenanceRecordResponse record = record(recordId);
+            if (!incidentId.equals(record.incidentId()) || !"RESOLVED".equals(record.result()))
+                throw ApiException.conflict("只有本事件最新且已排除的正式維修成果可進入待交付。");
+            if ("RESOLVED".equals(current.status())) return incident(incidentId);
+            if (!"IN_REPAIR".equals(current.status())) throw ApiException.conflict("請先由工程師接手此事件，再確認維修成果。");
+            Instant now = Instant.now();
+            jdbcTemplate.update("UPDATE maintenance_incidents SET status='RESOLVED',resolved_at=?,version=version+1 WHERE id=? AND version=?",
+                    Timestamp.from(now), incidentId, current.version());
+            insertStateActivity(incidentId, userId(authentication.getName()), "IN_REPAIR", "RESOLVED", now);
+            return incident(incidentId);
+        });
+    }
+
+    /** Three-role event timeline; control previews/grants never leave the server for OPERATOR. */
+    public ApiDtos.PageResponse<ApiDtos.MaintenanceActivityResponse> listActivities(UUID incidentId, int page, int size,
+            String order, Authentication authentication) {
+        ApiDtos.PageResponse<ApiDtos.MaintenanceActivityResponse> result = listActivities(incidentId, page, size, order);
+        if (!hasRole(authentication, "OPERATOR")) return result;
+        List<ApiDtos.MaintenanceActivityResponse> redacted = result.items().stream().map(activity -> {
+            if (!"CONTROL_ACTION".equals(activity.kind())) return activity;
+            return new ApiDtos.MaintenanceActivityResponse(activity.id(), activity.kind(), activity.actor(), activity.occurredAt(),
+                    Map.of("summary", "模擬設備控制狀態有更新。"), null);
+        }).toList();
+        return new ApiDtos.PageResponse<>(redacted, result.page(), result.size(), result.totalElements(), result.totalPages());
     }
 
     public ApiDtos.PageResponse<ApiDtos.MaintenanceRecordResponse> listRecords(int page, int size, String equipmentCode,
@@ -1351,6 +1447,7 @@ public class MaintenanceService {
     private record DraftAlternateRow(UUID userId,UUID incidentId,UUID sessionId,int version,String state,UUID recordId,
                                      Map<String,Object> payload) { }
     private record WorkspaceIncident(String status,String equipmentCode,String causeStatus,String confirmedCause) { }
+    private record WorkspacePrefillActivity(String kind,String content) { }
     private record DraftPrepareResult(String token,boolean expired) { }
     private record DraftFull(UUID id,UUID userId,int version,String state,Instant expiresAt,String payload,
                              String confirmationHash,UUID recordId) { }

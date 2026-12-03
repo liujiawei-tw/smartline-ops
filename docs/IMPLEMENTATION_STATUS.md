@@ -381,3 +381,12 @@
 - PASS：此瀏覽器驗收使用唯一 `qa_ui_*` ENGINEER，測後 `enabled=false`、`auth_version=1`，CREATE/UPDATE 稽核各一筆；只讀已結案 QA 事件，沒有新建事件或發送控制命令。
 - PASS（實際 HTTP R02 限定矩陣）：另以唯一 `qa_role_*` OPERATOR 登入本機 Docker，事件與 workflow GET 200；私人工作草稿 GET、舊事件 PATCH、報告 compose POST、警報解除預覽 POST、復機 POST、管理帳號 GET 均 403；報修 POST 不帶 CSRF 為 403。停用後同一 session 再查事件為 401；QA 帳號保留 CREATE/UPDATE 稽核。這些是真實路由／session 驗證，非 mock ProbeController。
 - R09/R18 仍 PARTIAL：此輪實測的是已結案事件的完成面板與版面，未把 S04/S09 各自在三尺寸完整重跑，也未在作用中警報狀態點選前端預覽／確認或做實體觸控。30 題語義評分、fresh DB migration 與 R11 斷流情境仍 NOT_RUN。
+
+## 2026-12-03 V3 真實 S09 畫面閉環與單次結案修正
+
+- PASS（S09 實際 UI）：隔離 Chrome QA ENGINEER 啟動 S09 A 線相機離線，從工作台接手 `INC-20261203-f399f460`，於同頁完成面板選取指定 VS-E001 occurrence、預覽並確認模擬警報解除；命令先 PENDING，再由新設備快照確認解除。沒有透過 AI 指令操作設備。
+- FAIL→FIX→PASS：零警報且 VS-001 仍 STOPPED 時，原後端只在事件 RESOLVED 才提供／接受復機，造成完成面板沒有入口，與 V3 S09 驗收路徑衝突。調整 `MaintenanceWorkflowService` 及 `MaintenanceControlService`：IN_REPAIR 可明確確認復機，仍要求 ENGINEER/ADMIN、有效停機快照、零作用中警報、無待確認控制與獨立確認。更新後同一 QA 事件由畫面送出復機，等待回報後顯示 RUNNING／零警報；後續正式 MR `MR-20261203-0d58681f` 與交付完成，事件 CLOSED。
+- FAIL→FIX→PASS（正常一次確認）：初次 UI 測試在設備已 RUNNING／零警報時仍選 SAVE_REPAIR，要求再按一次交付。原因是新 MR 建立前 `delivery.canConfirmDelivery` 必為 false；前端改以有效監控、零警報、RUNNING、無新警報及無待確認控制判斷新報告的 COMPLETE_DELIVERY 意圖，後端仍在提交時重新驗全部 gate。新 QA 事件 `INC-20261203-177b0871` 在完成面板顯示「確認完成（含結案）」；按一次後 UI 直接 CLOSED，僅建立一筆 `MR-20261203-80fc281f`，並顯示交付確認。未復機時仍可先 SAVE_REPAIR，復機後只確認交付。
+- PASS：`mvn test -q`（Maven/Spring Boot 4.2.0；93 tests、0 failures/errors/skipped）；`frontend/npm run build`（TypeScript + Vite 8.4.1）；`docker compose build backend`、`docker compose build web`，各僅以 `up -d --no-deps --force-recreate` 重建對應容器，DB/industrial 未重啟。沙箱內第一次 Maven test 啟動停滯並中止；以本機權限重跑完整通過。
+- PASS（收尾唯讀 DB）：兩筆新 QA 事件皆 CLOSED、各一筆正式 MR；VS-001 為 RUNNING／0 active fault；唯一 `qa_screen_*` 帳號已停用，auth_version=2，CREATE 1 筆、UPDATE 2 筆稽核（第二次 UPDATE 為容器重建後臨時重新登入）。使用者自己的 `INC-20261203-29ae10be` 仍 CLOSED/version 3、兩筆原正式紀錄，未修改或冒認其 TEST。
+- R09 PASS（單一實際瀏覽器 S09 情境）；R05 PASS（單一正常設備一次確認情境）。三指定尺寸各自完整 S09/S04、實體觸控、完整鍵盤操作、R11 斷流、新鮮 DB 遷移與 30 題模型語義評分仍 NOT_RUN；不以本節 PASS 擴張為這些矩陣已通過。VPS/外部 push/PR 未執行。

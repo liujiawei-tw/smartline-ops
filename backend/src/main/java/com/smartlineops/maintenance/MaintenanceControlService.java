@@ -179,10 +179,14 @@ public class MaintenanceControlService {
         validateRequestId(request.clientRequestId());
         UUID actorId = actorId(authentication);
         ApiDtos.IncidentResponse incident = requireOpenIncident(incidentId);
-        if (!"RESOLVED".equals(incident.status())) throw ApiException.conflict("請先完成並保存本次維修結果，再恢復設備運轉。");
-        UUID latestRecordId = maintenance.latestRecordId(incidentId);
-        if (latestRecordId == null || !"RESOLVED".equals(maintenance.getRecord(latestRecordId).result())) {
-            throw ApiException.conflict("最新維修紀錄尚未確認故障排除，不能恢復運轉作為交付。");
+        if (!Set.of("IN_REPAIR", "RESOLVED").contains(incident.status())) {
+            throw ApiException.conflict("請先由工程師接手並開始處理，再恢復設備運轉。");
+        }
+        if ("RESOLVED".equals(incident.status())) {
+            UUID latestRecordId = maintenance.latestRecordId(incidentId);
+            if (latestRecordId == null || !"RESOLVED".equals(maintenance.getRecord(latestRecordId).result())) {
+                throw ApiException.conflict("最新維修紀錄尚未確認故障排除，不能恢復運轉作為交付。");
+            }
         }
         ControlEvent prior = eventByRequest(incidentId, request.clientRequestId());
         if (prior != null) {

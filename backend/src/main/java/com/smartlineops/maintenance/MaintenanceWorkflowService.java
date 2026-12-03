@@ -385,6 +385,7 @@ public class MaintenanceWorkflowService {
             else if ("IN_REPAIR".equals(full.status())) {
                 allowed.add("ADD_NOTE"); allowed.add("PREPARE_REPORT"); allowed.add("COMPLETE_REPAIR");
                 if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
+                if (!controlPending && newActive.isEmpty() && noAlarms && monitoringValid && !running) allowed.add("RESTORE_OPERATION");
             } else if ("RESOLVED".equals(full.status())) {
                 if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
                 if (!controlPending && newActive.isEmpty() && noAlarms && monitoringValid && !running) allowed.add("RESTORE_OPERATION");

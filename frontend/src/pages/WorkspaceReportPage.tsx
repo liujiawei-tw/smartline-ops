@@ -56,6 +56,8 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
   const activitiesForReport = activities.filter((activity) => activity.kind === "NOTE" || activity.kind === "CHECK_RESULT");
   const pendingActivityCount = activitiesForReport.filter((activity) => activity.payload.synced === false).length;
   const controlPending = Boolean(workflow && (workflow.allowedActions.includes("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING")));
+  const canCompleteNow = Boolean(workflow && !controlPending && workflow.delivery.monitoringValid
+    && workflow.delivery.noActiveAlarms && workflow.delivery.running && workflow.newActiveAlarms.length === 0);
   const canEditReport = Boolean(canWrite && incident?.status === "IN_REPAIR" && workflow?.allowedActions.includes("COMPLETE_REPAIR") && !submission && !terminal);
 
   const load = useCallback(async () => {
@@ -153,7 +155,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
     if (!payload.actionTaken?.trim() || payload.actionTaken.trim().length < 2) { setError("請填寫至少 2 個字的實際處理內容。"); return; }
     if (payload.actionTaken.length > 4000) { setError("實際處理內容超過 4000 字，請修正後再確認。"); return; }
     if (payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim()) { setError("原因已選為確認，請填寫已核實的原因或改選尚未確認。"); return; }
-    const intent = payload.result === "RESOLVED" ? workflow.delivery.canConfirmDelivery ? "COMPLETE_DELIVERY" : "SAVE_REPAIR" : "SAVE_ATTEMPT";
+    const intent = payload.result === "RESOLVED" ? canCompleteNow ? "COMPLETE_DELIVERY" : "SAVE_REPAIR" : "SAVE_ATTEMPT";
     const requestKey = `report:${latest.id}:${latest.version}:${intent}`;
     setBusy(true); setError(""); setNotice(""); setRecoveredSubmission(false);
     try {
@@ -211,7 +213,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
   const readOnly = !canEditReport || !draft || draft.state !== "PENDING" || Boolean(sync.conflictDraft);
   const submitLabel = payload.result !== "RESOLVED"
     ? "儲存本次處理紀錄"
-    : workflow.delivery.canConfirmDelivery
+    : canCompleteNow
       ? "確認完成（含結案）"
       : "儲存維修成果・等待交付";
   const rootClass = embedded ? "wrr-inline" : "page workspace-report-refined";

@@ -390,3 +390,12 @@
 - PASS：`mvn test -q`（Maven/Spring Boot 4.2.0；93 tests、0 failures/errors/skipped）；`frontend/npm run build`（TypeScript + Vite 8.4.1）；`docker compose build backend`、`docker compose build web`，各僅以 `up -d --no-deps --force-recreate` 重建對應容器，DB/industrial 未重啟。沙箱內第一次 Maven test 啟動停滯並中止；以本機權限重跑完整通過。
 - PASS（收尾唯讀 DB）：兩筆新 QA 事件皆 CLOSED、各一筆正式 MR；VS-001 為 RUNNING／0 active fault；唯一 `qa_screen_*` 帳號已停用，auth_version=2，CREATE 1 筆、UPDATE 2 筆稽核（第二次 UPDATE 為容器重建後臨時重新登入）。使用者自己的 `INC-20261203-29ae10be` 仍 CLOSED/version 3、兩筆原正式紀錄，未修改或冒認其 TEST。
 - R09 PASS（單一實際瀏覽器 S09 情境）；R05 PASS（單一正常設備一次確認情境）。三指定尺寸各自完整 S09/S04、實體觸控、完整鍵盤操作、R11 斷流、新鮮 DB 遷移與 30 題模型語義評分仍 NOT_RUN；不以本節 PASS 擴張為這些矩陣已通過。VPS/外部 push/PR 未執行。
+
+## 2026-12-03 S04 真實 Gemini 意圖檢查
+
+- BLOCKED：執行既有 `python scripts/validate/natural-maintenance-flow.py`，第一句真實 Gemini 呼叫由後端回 HTTP 503 `SERVICE_UNAVAILABLE`；沒有取得模型回覆，R07/S04 意圖回歸及 30 題模型語義評分不能列 PASS。這次不以模擬回覆替代。
+- PASS（失敗收尾）：腳本 finally 停用唯一 `qa_natural_*` 帳號，`auth_version=1`；DB 檢查該帳號只有一筆 chat session 且 incident_id 為空，沒有新增維修事件／正式報告。R05 無 AI 手動路徑的已通過結果不受此失敗影響。
+- PASS（限定隔離安全測試）：`node scripts/validate/alarm-clear-flow.cjs`、`node scripts/validate/restore-guard-flow.cjs` 均通過；限定 Maven 套件 `IndustrialServiceTest,AlarmClearServiceTest,MaintenanceConfirmationServiceTest,ChatServiceTest,MonitoringServiceTest` 共 39 tests、0 failures/errors/skipped。覆蓋 occurrence 範圍、復機 guard、Chat 不直接結案與既有監控 sequence 邊界；不等於 R11 真實 stale telemetry 或 R13 全入口共用 gate 已通過。兩者端到端仍 NOT_RUN，未暫停現行 industrial 推送。
+- PASS（登入頁限定 UX）：隔離 Chrome QA tab 在 360×844、500×844、768×844 的 `scrollWidth` 均等於 viewport 寬；768px Tab 依序聚焦帳號、密碼、登入鍵，控制項可見。此項不代表 R18 登入後工作台／完成面板鍵盤及各尺寸完整任務通過；因沒有另建 QA 帳號，本輪這些部分仍 NOT_RUN。
+- PASS（R01 fresh DB）：獨立 `smartline-ops-r01-fresh-20261203` PostgreSQL 容器上，Flyway 從空 schema 套用 V1–V10 共 10 個成功 migration，Hibernate schema validation 通過；role constraint 只允許 OPERATOR/ENGINEER/ADMIN，嘗試新增 VIEWER 得 check_violation。Spring context 隨後因獨立啟動設定欠 AuthenticationConfiguration bean 而停止；migration/資料庫檢查已先完成，不能視為完整 app 啟動 PASS。
+- PASS（R01 含 disabled 舊帳號 upgrade）：同一獨立容器的另一 DB 先套用 V1–V9，建立啟用與停用各一個 synthetic VIEWER、ENGINEER/ADMIN 及兩條舊帳號 CREATE audit，再套用 V10。兩個 VIEWER 原 UUID/username/hash/enabled 保留，改為 OPERATOR、auth_version 各 +1；ENGINEER/ADMIN 核對欄位不變；兩條舊 audit 不變，另增兩條 ROLE_MIGRATION audit；新 VIEWER 插入遭 constraint 拒絕。獨立容器已停止，未接觸既有 DB/industrial 或 repo 掛載；image 自帶 volume 宣告使容器有專屬匿名 volume，依不刪 volume 規則保留該已停止測試容器與 volume。

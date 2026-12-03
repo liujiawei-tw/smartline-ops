@@ -96,7 +96,6 @@ public class MaintenanceControlService {
         payload.put("action", "ALARM_CLEAR_PREVIEW");
         payload.put("status", "READY");
         payload.put("clientRequestId", request.clientRequestId().toString());
-        payload.put("previewId", UUID.randomUUID().toString());
         payload.put("equipmentCode", incident.equipmentCode());
         payload.put("requestedOccurrenceIds", stringIds(request.occurrenceIds()));
         payload.put("baselineOccurrenceIds", activeIds.stream().sorted().toList());
@@ -315,7 +314,9 @@ public class MaintenanceControlService {
     }
 
     private ControlEvent reserveEvent(UUID incidentId, UUID actorId, UUID requestId, Map<String, Object> payload) {
-        payload.put("eventId", UUID.randomUUID().toString());
+        String eventId = UUID.randomUUID().toString();
+        payload.put("eventId", eventId);
+        if ("ALARM_CLEAR_PREVIEW".equals(text(payload.get("action")))) payload.put("previewId", eventId);
         String json = json(payload);
         try {
             jdbc.update("""

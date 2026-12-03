@@ -365,3 +365,12 @@
 - R01 PARTIAL：V10 SQL source 將全部 VIEWER 更新為 OPERATOR，保留 user id、username、密碼 hash、enabled，遞增 auth_version 並寫系統稽核；既有 DB 遷移與前一節保留的 identity/history 比對已通過，但 fresh V1→V10 及 disabled VIEWER 專項未驗證。R02 PARTIAL：上述限定 33 tests 不等於實際路由／DB 授權閉環。
 - S09/R09 BLOCKED／NOT_RUN：獨立 QA API 控制流程尚未執行。`.env` 沒有應用程式管理員密碼，現存 `qa_v3_*` 帳號均停用；在沒有授權登入途徑下未建立／重設帳號、未修改 DB、未送控制命令。驗收前後唯讀檢查 VS-001 均為 RUNNING、0 active alarms、0 未結案事件；使用者事件 `INC-20261203-29ae10be` 與其本人 TEST 紀錄未觸碰。
 - NOT_RUN：本次 UI 修正後未操作使用者瀏覽器，亦未另跑 Playwright viewport／鍵盤測試；使用者先前的真實事件完成與 TEST 紀錄仍是使用者操作，不作為本次修改的重新驗收證據。新版 web 的完整登入後瀏覽器閉環仍待獨立 QA 帳號與視窗驗收。
+
+## 2026-12-03 V3 S09 API 驗收與警報預覽修正
+
+- S09 真實 API E2E 首輪發現並重現控制 bug：解除預覽回傳獨立隨機 `previewId`，持久化事件卻以另一 `maintenance_activity.id` 保存；confirm 用 previewId 查事件必定 404。修正 `MaintenanceControlService.reserveEvent`，讓 ALARM_CLEAR_PREVIEW 的 payload `previewId` 對應其持久事件 ID，確保重試與確認使用同一回執。
+- PASS：修正後完整 Maven suite **93 tests，0 failures/errors/skipped**；Docker backend image 重建並只重啟 backend，DB 與 industrial 未重啟；web/API CSRF readiness HTTP 200。
+- PASS：本機 Docker 真實 S09 API E2E。隔離唯一 QA ENGINEER、使用新建 QA incident `INC-20261203-04b910b9`；新預覽 ID、API 回應、activity primary key、payload previewId 完全相同。指定 VS-E001 occurrence `70d02796-c5a6-4b95-8c7e-bfe0bacdf914` 經事件範圍 preview/confirm，解除及 restore 均從 accepted 等至 OBSERVED，再建立正式紀錄 `MR-20261203-0cebb14b` 並完成交付，事件 CLOSED。
+- PASS：結束核對設備 VS-001 回到 RUNNING、0 active alarms、快照新鮮、同 simulator runId、PENDING 命令數 0；QA 帳號已停用、`auth_version=1` 並保有 SYSTEM CREATE/UPDATE audit。QA incident、控制與報告歷史保留，沒有刪除資料或 volume。
+- PASS：唯讀比對使用者事件 `INC-20261203-29ae10be` 仍為 CLOSED/version 3、0 active linked alarms，正式紀錄仍為使用者自己建立的 TEST 紀錄；本次 E2E 未修改該事件或使用者瀏覽器。
+- R09 PARTIAL：API 控制閉環與狀態回報通過，但 completion-panel 控制 UI 的登入後瀏覽器操作、三個指定 viewport／鍵盤焦點實測仍 NOT_RUN；本次不以 API PASS 代稱 UX PASS。R11 斷流／逾時任務及其它既有 NOT_RUN 矩陣維持原狀。

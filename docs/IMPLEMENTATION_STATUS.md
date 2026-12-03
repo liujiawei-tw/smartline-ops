@@ -373,4 +373,4 @@
 - PASS：本機 Docker 真實 S09 API E2E。隔離唯一 QA ENGINEER、使用新建 QA incident `INC-20261203-04b910b9`；新預覽 ID、API 回應、activity primary key、payload previewId 完全相同。指定 VS-E001 occurrence `70d02796-c5a6-4b95-8c7e-bfe0bacdf914` 經事件範圍 preview/confirm，解除及 restore 均從 accepted 等至 OBSERVED，再建立正式紀錄 `MR-20261203-0cebb14b` 並完成交付，事件 CLOSED。
 - PASS：結束核對設備 VS-001 回到 RUNNING、0 active alarms、快照新鮮、同 simulator runId、PENDING 命令數 0；QA 帳號已停用、`auth_version=1` 並保有 SYSTEM CREATE/UPDATE audit。QA incident、控制與報告歷史保留，沒有刪除資料或 volume。
 - PASS：唯讀比對使用者事件 `INC-20261203-29ae10be` 仍為 CLOSED/version 3、0 active linked alarms，正式紀錄仍為使用者自己建立的 TEST 紀錄；本次 E2E 未修改該事件或使用者瀏覽器。
-- R09 PARTIAL：API 控制閉環與狀態回報通過，但 completion-panel 控制 UI 的登入後瀏覽器操作、三個指定 viewport／鍵盤焦點實測仍 NOT_RUN；本次不以 API PASS 代稱 UX PASS。R11 斷流／逾時任務及其它既有 NOT_RUN 矩陣維持原狀。
+- R09 PARTIAL：API 控制閉環與狀態回報通過，但 completion-panel 控制 UI 的登入後瀏覽器操作、三個指定 viewport／鍵盤焦點實測仍 NOT_RUN；本次不以 API PASS 代稱 UX PASS。隔離瀏覽器建立受阻：CUA `iab` 回報 `Browser is not available: iab`，命名 Chrome 隱藏 session 回報 `Capability is not available: visibility`；因此沒有列舉、讀取或使用使用者既有瀏覽器／cookies，也未新增 QA 資料。R11 斷流／逾時任務及其它既有 NOT_RUN 矩陣維持原狀。

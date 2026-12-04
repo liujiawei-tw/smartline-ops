@@ -142,7 +142,11 @@ public final class ApiDtos {
                                     String freshness, String operatingState, String snapshotIdentity) { }
 
     public record AlarmSummary(UUID occurrenceId, String code, String title, String status,
-                               Instant raisedAt, Instant clearedAt) { }
+                               Instant raisedAt, Instant clearedAt, String severity, UUID incidentId) {
+        public AlarmSummary(UUID occurrenceId, String code, String title, String status, Instant raisedAt, Instant clearedAt) {
+            this(occurrenceId,code,title,status,raisedAt,clearedAt,null,null);
+        }
+    }
 
     public record DeliveryStatus(boolean monitoringValid, boolean noActiveAlarms, boolean running,
                                  boolean humanConfirmed, boolean canConfirmDelivery) { }

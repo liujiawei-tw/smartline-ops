@@ -319,6 +319,7 @@ export interface IncidentAlarm {
   status: "ACTIVE" | "CLEARED";
   raisedAt: string;
   clearedAt?: string | null;
+  incidentId?: string | null;
 }
 
 export interface MaintenanceRecord {

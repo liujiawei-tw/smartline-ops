@@ -163,3 +163,5 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - GET /api/chat/sessions/{id}/messages 增加選用 order=desc（預設 asc 保持相容）；頁面以最新訊息優先讀取，畫面依時間正序呈現，仍由後端驗證 session owner。
 
 - 多候選報修：POST /api/maintenance/requests 可回 HTTP 202（incident=null、pendingReportId），原始回報耐久保存。GET /api/maintenance/pending-reports 對 OPERATOR 僅本人，工程角色取得未歸屬回報及最新候選；POST .../{id}/resolve {incidentId,version} 僅工程角色，交易內保留原回報者及時間、建立唯一 REPORT_REQUESTED 並記錄歸屬人，重送不重複寫入。
+
+- POST /api/incidents/{id}/split-new-alarms：工程角色，{version,clientRequestId,occurrenceIds,expectedNewOccurrenceIds,targetIncidentId?,targetVersion?}，交易內核對完整未歸屬集合及選定子集，建立或轉入同設備合法事件；保留原案與 MR、雙向稽核。其他案件已歸屬的警報不再誤列未核對；控制只選本案 occurrence，整台設備的 pending、有效監控、所有警報清空、復機及交付 gate 保留。

@@ -69,6 +69,13 @@ public class MaintenanceWorkflowController {
         return workflow.reviewNewAlarms(id, request, authentication);
     }
 
+    @PostMapping("/api/incidents/{id}/split-new-alarms")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.IncidentWorkflow splitNewAlarms(@PathVariable UUID id,
+            @RequestBody MaintenanceWorkflowService.SplitRequest request, Authentication authentication) {
+        return workflow.splitNewAlarms(id,request,authentication);
+    }
+
     @PostMapping("/api/incidents/{id}/resume-repair")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ApiDtos.IncidentWorkflow resume(@PathVariable UUID id, @RequestBody MaintenanceWorkflowService.ResumeRequest request,

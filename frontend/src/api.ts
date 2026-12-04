@@ -181,6 +181,8 @@ export const api = {
     const groups = await Promise.all([fetchGroup("ACTIVE"), fetchGroup("PENDING_CLOSE")]);
     return [...new Map(groups.flat().map(item => [item.id, item])).values()];
   },
+  splitNewAlarms: (id: string, input: {version:number;clientRequestId:string;occurrenceIds:string[];expectedNewOccurrenceIds:string[];targetIncidentId?:string;targetVersion?:number}) =>
+    request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/split-new-alarms`, {method:"POST",body:json(input)}),
   reviewNewAlarms: (id: string, input: { version: number; clientRequestId: string; occurrenceIds: string[] }) =>
     request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/review-new-alarms`, { method: "POST", body: json(input) }),
   workflow: (id: string) => request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/workflow`),

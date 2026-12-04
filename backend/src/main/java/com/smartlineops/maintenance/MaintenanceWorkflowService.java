@@ -276,6 +276,8 @@ public class MaintenanceWorkflowService {
                        SELECT 1 FROM incident_fault_events x
                         WHERE x.incident_id=? AND x.fault_event_id=f.id
                    )
+                   AND NOT EXISTS (SELECT 1 FROM maintenance_incidents owner
+                                     WHERE owner.id=f.incident_id AND owner.status<>'CLOSED')
                  ORDER BY f.raised_at,f.occurrence_id
                 """, (rs, row) -> new RequestAlarm(rs.getObject("occurrence_id", UUID.class), rs.getString("code"),
                 rs.getString("title"), rs.getString("severity"), rs.getTimestamp("raised_at").toInstant()), equipmentId, incidentId);
@@ -410,9 +412,9 @@ public class MaintenanceWorkflowService {
                     rs -> rs.next() ? rs.getObject(1, UUID.class) : null, current.equipmentCode());
             if (equipmentId == null) throw ApiException.notFound("找不到設備。");
             List<AlarmReference> active = activeAlarms(equipmentId);
-            Set<UUID> existing = maintenance.incidentAlarms(incidentId).stream()
-                    .map(ApiDtos.AlarmResponse::occurrenceId).collect(java.util.stream.Collectors.toSet());
-            List<AlarmReference> newlyRaised = active.stream().filter(value -> !existing.contains(value.occurrenceId())).toList();
+            Set<UUID> unreviewed = newActiveAlarmDetails(equipmentId, incidentId).stream()
+                    .map(RequestAlarm::occurrenceId).collect(java.util.stream.Collectors.toSet());
+            List<AlarmReference> newlyRaised = active.stream().filter(value -> unreviewed.contains(value.occurrenceId())).toList();
             List<String> actual = newlyRaised.stream().map(value -> value.occurrenceId().toString()).sorted().toList();
             if (!requested.equals(actual)) throw associationRequired(incidentId);
             linkCurrentAlarms(incidentId, equipmentId, newlyRaised);
@@ -430,6 +432,78 @@ public class MaintenanceWorkflowService {
             insertStateActivity(incidentId, actor, current.status(), "IN_REPAIR", now, stableId, payload);
         });
         return workflow(incidentId, authentication);
+    }
+
+    /** 將精確選定的未歸屬警報轉派至另一案件；不更動原 MR 或設備控制狀態。 */
+    public ApiDtos.IncidentWorkflow splitNewAlarms(UUID sourceId, SplitRequest request, Authentication authentication) {
+        requireRole(authentication, "ENGINEER", "ADMIN");
+        validateMutationId(request == null ? null : request.clientRequestId());
+        if (request.version() == null || request.occurrenceIds() == null || request.occurrenceIds().isEmpty()
+                || request.expectedNewOccurrenceIds() == null || request.targetIncidentId() != null && request.targetVersion() == null
+                || request.occurrenceIds().stream().anyMatch(java.util.Objects::isNull)
+                || request.expectedNewOccurrenceIds().stream().anyMatch(java.util.Objects::isNull)
+                || request.occurrenceIds().stream().distinct().count() != request.occurrenceIds().size())
+            throw ApiException.invalid("請選擇要分流的獨立警報並核對範圍。");
+        UUID actor = userId(authentication);
+        UUID eventId = derivedRequestId(actor, request.clientRequestId(), "split-new-alarms");
+        List<String> selected = request.occurrenceIds().stream().map(UUID::toString).sorted().toList();
+        List<String> baseline = request.expectedNewOccurrenceIds().stream().map(UUID::toString).sorted().toList();
+        UUID targetId = transactions.execute(tx -> {
+            String equipmentCode = maintenance.getIncident(sourceId).equipmentCode();
+            UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=? FOR UPDATE",
+                    rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
+            if (equipmentId == null) throw ApiException.notFound("找不到設備。");
+            List<IncidentCandidate> candidates = activeIncidents(equipmentId);
+            String replay = jdbc.query("SELECT payload::text FROM maintenance_activity WHERE incident_id=? AND client_event_id=? AND kind='ALARM_LINK'",
+                    rs -> rs.next() ? rs.getString(1) : null, sourceId, eventId);
+            if (replay != null) {
+                Map<String,Object> saved = jsonMap(replay);
+                if (!selected.equals(saved.get("occurrenceIds")) || !baseline.equals(saved.get("baselineOccurrenceIds"))
+                        || !request.version().toString().equals(text(saved.get("sourceVersion")))
+                        || !java.util.Objects.equals(request.targetIncidentId() == null ? "" : request.targetIncidentId().toString(), saved.get("requestedTarget")))
+                    throw ApiException.conflict("相同請求已用於其他分流範圍。");
+                return UUID.fromString(text(saved.get("targetIncidentId")));
+            }
+            IncidentCandidate source = candidates.stream().filter(item -> item.id().equals(sourceId)).findFirst()
+                    .orElseThrow(() -> ApiException.conflict("原案件已結案，不能變更。"));
+            if (request.version() != source.version() || sourceId.equals(request.targetIncidentId()))
+                throw ApiException.conflict("案件已更新或目的案件不正確，請重新核對。");
+            if (controlService.refreshPendingForWorkflow(sourceId, equipmentCode))
+                throw ApiException.conflict("設備控制尚待回覆，請先等待。");
+            jdbc.queryForObject("SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE",
+                    (rs,row) -> rs.getObject("current_run_id",UUID.class));
+            List<AlarmReference> active = activeAlarms(equipmentId);
+            List<String> actual = newActiveAlarmDetails(equipmentId,sourceId).stream()
+                    .map(value -> value.occurrenceId().toString()).sorted().toList();
+            if (!actual.equals(baseline) || !actual.containsAll(selected)) throw associationRequired(sourceId);
+            List<AlarmReference> alarms = active.stream().filter(item -> request.occurrenceIds().contains(item.occurrenceId())).toList();
+            UUID target;
+            if (request.targetIncidentId() == null) target = createUnassignedIncident(equipmentId,equipmentCode,alarms,actor);
+            else {
+                IncidentCandidate destination = candidates.stream().filter(item -> item.id().equals(request.targetIncidentId())).findFirst()
+                        .orElseThrow(() -> ApiException.conflict("目的案件已結案或不屬於此設備。"));
+                if (request.targetVersion() != destination.version()) throw ApiException.conflict("目的案件已更新。");
+                linkCurrentAlarms(destination.id(),equipmentId,alarms);
+                jdbc.update("UPDATE maintenance_incidents SET version=version+1 WHERE id=? AND version=?",destination.id(),destination.version());
+                target = destination.id();
+            }
+            jdbc.update("UPDATE maintenance_incidents SET version=version+1 WHERE id=? AND version=?",sourceId,source.version());
+            Map<String,Object> payload = new LinkedHashMap<>();
+            payload.put("occurrenceIds",selected); payload.put("baselineOccurrenceIds",baseline);
+            payload.put("sourceVersion",request.version()); payload.put("requestedTarget",request.targetIncidentId()==null?"":request.targetIncidentId().toString());
+            payload.put("targetIncidentId",target.toString()); payload.put("text","獨立異常已分流至另一維修案件。");
+            jdbc.update("""
+                    INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,client_event_id,occurred_at,payload)
+                    VALUES (?,?,?,'ALARM_LINK',?,?,?::jsonb)
+                    """,UUID.randomUUID(),sourceId,actor,eventId,Timestamp.from(Instant.now()),json(payload));
+            jdbc.update("""
+                    INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
+                    VALUES (?,?,?,'ALARM_LINK',?,?::jsonb)
+                    """,UUID.randomUUID(),target,actor,Timestamp.from(Instant.now()),
+                    json(Map.of("occurrenceIds",selected,"sourceIncidentId",sourceId.toString(),"text","已接收獨立異常。")));
+            return target;
+        });
+        return workflow(targetId,authentication);
     }
 
     public ApiDtos.IncidentWorkflow resume(UUID incidentId, ResumeRequest request, Authentication authentication) {
@@ -526,11 +600,14 @@ public class MaintenanceWorkflowService {
         List<ApiDtos.AlarmResponse> active = evidence == null ? monitoring.equipment(full.equipmentCode()).activeAlarms() : evidence.activeAlarms();
         Set<UUID> linkedIds = linked.stream().map(ApiDtos.AlarmResponse::occurrenceId).collect(java.util.stream.Collectors.toSet());
         List<ApiDtos.AlarmSummary> linkedSummary = linked.stream().map(value -> new ApiDtos.AlarmSummary(value.occurrenceId(), value.code(), value.title(),
-                value.status(), value.raisedAt(), value.clearedAt())).toList();
+                value.status(), value.raisedAt(), value.clearedAt(), value.severity(), value.incidentId())).toList();
         List<ApiDtos.AlarmSummary> activeSummary = active.stream().map(value -> new ApiDtos.AlarmSummary(value.occurrenceId(), value.code(), value.title(),
-                value.status(), value.raisedAt(), value.clearedAt())).toList();
-        List<ApiDtos.AlarmSummary> newActive = active.stream().filter(value -> !linkedIds.contains(value.occurrenceId()))
-                .map(value -> new ApiDtos.AlarmSummary(value.occurrenceId(), value.code(), value.title(), value.status(), value.raisedAt(), value.clearedAt())).toList();
+                value.status(), value.raisedAt(), value.clearedAt(), value.severity(), value.incidentId())).toList();
+        UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=?", rs -> rs.next() ? rs.getObject(1,UUID.class) : null, full.equipmentCode());
+        Set<UUID> unreviewedIds = equipmentId == null ? Set.of() : newActiveAlarmDetails(equipmentId,incidentId).stream()
+                .map(RequestAlarm::occurrenceId).collect(java.util.stream.Collectors.toSet());
+        List<ApiDtos.AlarmSummary> newActive = activeSummary.stream().filter(value -> unreviewedIds.contains(value.occurrenceId())).toList();
+        boolean hasLinkedActive = active.stream().anyMatch(value -> linkedIds.contains(value.occurrenceId()));
         ApiDtos.MaintenanceRecordResponse latest = latestRecord(incidentId);
         boolean monitoringValid = evidence != null && evidence.available() && evidence.fresh();
         boolean noAlarms = active.isEmpty();
@@ -554,11 +631,11 @@ public class MaintenanceWorkflowService {
             if (("OPEN".equals(full.status()) || "DIAGNOSING".equals(full.status())) && newActive.isEmpty()) allowed.add("ACCEPT_INCIDENT");
             else if ("IN_REPAIR".equals(full.status())) {
                 allowed.add("ADD_NOTE"); allowed.add("PREPARE_REPORT"); allowed.add("COMPLETE_REPAIR");
-                if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
+                if (!controlPending && newActive.isEmpty() && hasLinkedActive && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
                 if (!controlPending && newActive.isEmpty() && noAlarms && monitoringValid && !running) allowed.add("RESTORE_OPERATION");
             } else if ("RESOLVED".equals(full.status())) {
                 allowed.add("ADD_NOTE");
-                if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
+                if (!controlPending && newActive.isEmpty() && hasLinkedActive && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
                 if (!controlPending && newActive.isEmpty() && noAlarms && monitoringValid && !running) allowed.add("RESTORE_OPERATION");
                 if (canConfirm) allowed.add("COMPLETE_DELIVERY");
                 if (!controlPending && newActive.isEmpty()) allowed.add("RESUME_REPAIR");
@@ -736,6 +813,8 @@ public class MaintenanceWorkflowService {
     public record AcceptFromEquipment(String equipmentCode, UUID clientRequestId, UUID incidentId) { }
     public record ResumeRequest(Integer version, UUID clientRequestId) { }
     public record ReviewRequest(Integer version, UUID clientRequestId, List<UUID> occurrenceIds) { }
+    public record SplitRequest(Integer version, UUID clientRequestId, List<UUID> occurrenceIds,
+            List<UUID> expectedNewOccurrenceIds, UUID targetIncidentId, Integer targetVersion) { }
     public record DeliveryRequest(UUID recordId, Integer version, UUID clientRequestId, DeliveryConfirmation deliveryConfirmation) { }
     public record DeliveryConfirmation(Boolean confirmed) { }
     public record RequestResponse(ApiDtos.IncidentResponse incident, boolean created, UUID requestActivityId,

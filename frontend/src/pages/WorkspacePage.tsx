@@ -157,6 +157,11 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   const [assistantMounted, setAssistantMounted] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
+  const [splitSelection, setSplitSelection] = useState<string[]>([]);
+  const [splitTargets, setSplitTargets] = useState<IncidentSummary[]>([]);
+  const [splitTarget, setSplitTarget] = useState("");
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitResult, setSplitResult] = useState<{id:string;no:string}|null>(null);
   const [alarmPreview, setAlarmPreview] = useState<AlarmPreviewState | null>(null);
   const [offline, setOffline] = useState(!navigator.onLine);
   const canWrite = user.role === "ENGINEER" || user.role === "ADMIN";
@@ -288,6 +293,18 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     }
     finally { setBusy(false); }
   };
+  const splitAlarms = async () => {
+    if (!workflow || busy || offline || !workflow.allowedActions.includes("REVIEW_NEW_ALARMS") || !splitSelection.length) return;
+    const baseline = workflow.newActiveAlarms.map(alarm => alarm.occurrenceId);
+    const target = splitTargets.find(item => item.id === splitTarget);
+    if (splitTarget && !target || !splitSelection.every(id => baseline.includes(id))) {setError("警報或案件已更新，請重新核對。");return;}
+    setBusy(true); setError("");
+    const key = `split:${workflow.incident.version}:${[...splitSelection].sort().join(",")}:${[...baseline].sort().join(",")}:${target?.id || ""}:${target?.version ?? ""}`;
+    try {
+      const result = await api.splitNewAlarms(incidentId,{version:workflow.incident.version,clientRequestId:mutationIdFor(key),occurrenceIds:splitSelection,expectedNewOccurrenceIds:baseline,targetIncidentId:target?.id,targetVersion:target?.version});
+      mutationIds.current.delete(key); setSplitResult({id:result.incident.id,no:result.incident.incidentNo}); setSplitOpen(false); setSplitSelection([]); await refresh();
+    } catch(cause){setError(errorText(cause));await refresh();} finally {setBusy(false);}
+  };
   const resumeRepair = async () => {
     if (!workflow || !canWrite || offline || busy || !workflow.allowedActions.includes("RESUME_REPAIR")) return;
     setBusy(true); setError("");
@@ -358,6 +375,8 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   const linked = workflow.linkedAlarms || [];
   const newAlarms = workflow.newActiveAlarms || [];
   const activeAlarms = workflow.activeAlarms || [];
+  const linkedActive = activeAlarms.filter(alarm => linked.some(item => item.occurrenceId === alarm.occurrenceId));
+  const otherActive = activeAlarms.filter(alarm => alarm.incidentId && alarm.incidentId !== incidentId && !newAlarms.some(item => item.occurrenceId === alarm.occurrenceId));
   const deliveryFreshnessLabel = !workflow.equipment.freshness || workflow.equipment.freshness === "UNAVAILABLE" ? "監控資料不可用" : !isFresh ? "最後已知狀態（資料逾時）" : "即時資料有效";
   const addTextNote = async (event: FormEvent) => { event.preventDefault(); const text = note.trim(); if (!text) return; if (await pushActivity({ text, source: "TEXT" })) { setNote(""); setNoteOpen(false); } };
 
@@ -372,6 +391,9 @@ export function WorkspacePage({ user }: WorkspaceProps) {
       <p className="workflow-observed">最後有效快照：{workflow.equipment.lastObservedAt ? `${timeLabel(workflow.equipment.lastObservedAt)}（台灣時間 UTC+8）` : "目前沒有有效快照"}</p>
       {!isClosed && !completePanel && workflow.blockers.some(blocker => ["MONITORING_UNAVAILABLE", "STALE_TELEMETRY", "CONTROL_PENDING", "NEW_ACTIVE_ALARMS"].includes(blocker.code)) && <ul className="workflow-blockers" aria-label="目前需要注意">{workflow.blockers.filter(blocker => ["MONITORING_UNAVAILABLE", "STALE_TELEMETRY", "CONTROL_PENDING", "NEW_ACTIVE_ALARMS"].includes(blocker.code)).map((blocker, index) => <li key={`${blocker.code}:${index}`}><strong>{blocker.message}</strong></li>)}</ul>}
       <div className="workflow-alarm-groups"><AlarmGroup title="原事件關聯警報" alarms={linked} emptyText="此事件未關聯警報。" />{!isClosed && newAlarms.length > 0 && <AlarmGroup title="新發警報（尚未核對）" alarms={newAlarms} emptyText="" tone="new" />}</div>
+      {!isClosed && otherActive.length > 0 && <div><h3>其他案件處理的設備警報</h3>{otherActive.map(alarm => <p key={alarm.occurrenceId}>{alarm.code} · {alarm.title} <Link to={`/workspace/${alarm.incidentId}`}>查看對應案件</Link></p>)}<p>所有警報解除前仍不能復機或結案。</p></div>}
+      {!isClosed && canWriteTask && newAlarms.length > 0 && can("REVIEW_NEW_ALARMS") && <div className="workflow-control-panel"><button type="button" className="button button-secondary" disabled={offline||busy} onClick={() => {setSplitOpen(value => !value);setSplitSelection([]);setSplitTarget("");void api.activeIncidents(equipmentCode).then(items=>setSplitTargets(items.filter(item=>item.id!==incidentId))).catch(cause=>setError(errorText(cause)));}}>分流獨立異常</button>{splitOpen && <div><fieldset className="workflow-alarm-selection"><legend>選擇確定為獨立異常的警報</legend>{newAlarms.map(alarm=><label key={alarm.occurrenceId}><input type="checkbox" checked={splitSelection.includes(alarm.occurrenceId)} onChange={event=>setSplitSelection(current=>event.target.checked?[...current,alarm.occurrenceId]:current.filter(id=>id!==alarm.occurrenceId))}/>{alarm.code} · {alarm.title} · {timeLabel(alarm.raisedAt)}</label>)}</fieldset><label>目的案件<select value={splitTarget} onChange={event=>setSplitTarget(event.target.value)}><option value="">建立獨立待接手案件</option>{splitTargets.map(item=><option key={item.id} value={item.id}>{item.incidentNo} · {statusLabel(item.status)}</option>)}</select></label><button className="button button-primary" disabled={!splitSelection.length||busy||offline} onClick={()=>void splitAlarms()}>確認分流所選警報</button></div>}</div>}
+      {splitResult && <p role="status">已分流至 <Link to={`/workspace/${splitResult.id}`}>{splitResult.no}</Link>，不代表設備已恢復。</p>}
       {!isClosed && canWriteTask && newAlarms.length > 0 && workflow.displayStatus !== "PENDING" && <button className="button button-primary" disabled={!can("REVIEW_NEW_ALARMS") || offline || busy || controlPending} onClick={() => void accept()}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "確認所列新警報並繼續維修" : "確認納入所列新警報"}</button>}
       {!isClosed && canWrite && <section id="workspace-equipment-controls" className="workflow-completion-controls" aria-label="設備控制與交付核對"><div><h3>設備與警報</h3><p>僅對模擬產線執行必要控制；送出後仍需等待最新設備回報。</p></div>
         {offline && <p className="workflow-control-blocker" role="status">目前離線，解除警報與恢復運轉已暫停。恢復連線後會重新核對最新設備狀態。</p>}
@@ -379,7 +401,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
         {!isFresh && <p className="workflow-control-blocker" role="status">{workflow.equipment.lastObservedAt ? `最後有效快照：${timeLabel(workflow.equipment.lastObservedAt)}（台灣時間 UTC+8）。` : "目前沒有有效設備快照。"} 監控資料已逾時或不可用，警報數量不是目前即時數量；解除、復機及結案已停用，收到新快照後可繼續。</p>}
         {!controlPending && activeAlarms.length > 0 && <section className="workflow-control-panel"><div><h4>{isFresh ? `目前有 ${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報`}</h4><p>只選擇已實際處理完成、且需要解除的警報。解除警報不代表設備已恢復。</p></div>
           {can("PREVIEW_ALARM_CLEAR") ? !clearOpen ? <button className="button button-secondary" disabled={!isFresh || offline || busy || controlPending} onClick={() => { setClearOpen(true); setAlarmPreview(null); }}>核對警報解除範圍</button> : <>
-            {!alarmPreview && <><fieldset className="workflow-alarm-selection"><legend>選擇已實際處理的警報（一次最多 5 組）</legend>{activeAlarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" disabled={!isFresh || offline || busy || controlPending} checked={selectedAlarmIds.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarmIds((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} /><span><strong>{alarm.code} · {alarm.title}</strong><small>{alarm.severity === "FAULT" ? "故障" : "警告"} · {alarm.occurrenceId.slice(0, 8)}</small></span></label>)}</fieldset><div className="workflow-control-actions"><button className="button button-secondary" disabled={busy} onClick={() => { setClearOpen(false); setSelectedAlarmIds([]); }}>取消</button><button className="button button-primary" disabled={!isFresh || offline || busy || controlPending || !selectedAlarmIds.length || selectedAlarmIds.length > 5} onClick={() => void previewClear()}>{busy ? "正在核對…" : "確認解除所選模擬警報"}</button></div></>}
+            {!alarmPreview && <><fieldset className="workflow-alarm-selection"><legend>選擇已實際處理的警報（一次最多 5 組）</legend>{linkedActive.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" disabled={!isFresh || offline || busy || controlPending} checked={selectedAlarmIds.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarmIds((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} /><span><strong>{alarm.code} · {alarm.title}</strong><small>{alarm.severity === "FAULT" ? "故障" : "警告"} · {alarm.occurrenceId.slice(0, 8)}</small></span></label>)}</fieldset><div className="workflow-control-actions"><button className="button button-secondary" disabled={busy} onClick={() => { setClearOpen(false); setSelectedAlarmIds([]); }}>取消</button><button className="button button-primary" disabled={!isFresh || offline || busy || controlPending || !selectedAlarmIds.length || selectedAlarmIds.length > 5} onClick={() => void previewClear()}>{busy ? "正在核對…" : "確認解除所選模擬警報"}</button></div></>}
             {alarmPreview && <div className="workflow-clear-preview"><h4>解除範圍已核對</h4><p>設備 {workflow.equipment.code} · 有效至 {timeLabel(alarmPreview.expiresAt)}（台灣時間 UTC+8）</p><ul>{alarmPreview.alarms.map((alarm) => <li key={alarm.occurrenceId}>{alarm.code} · {alarm.title} · {alarm.occurrenceId.slice(0, 8)}</li>)}</ul><div className="workflow-control-actions"><button className="button button-secondary" disabled={busy} onClick={() => setAlarmPreview(null)}>返回選擇</button><button className="button button-primary" disabled={!isFresh || offline || busy || controlPending} onClick={() => void confirmClear()}>{busy ? "正在送出…" : "確認解除所列模擬警報"}</button></div></div>}
           </> : <p className="workflow-control-blocker" role="status">目前條件尚不允許解除警報。請先接手、核對新增警報或等待有效設備資料。</p>}
         </section>}

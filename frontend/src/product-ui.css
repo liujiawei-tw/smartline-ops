@@ -1,0 +1,233 @@
+/* SmartLine product UI — semantic palette, compact industrial workspace.
+ * Route-specific selectors intentionally outrank lazy-loaded legacy styles.
+ * Do not hide safety notices or replace authoritative workflow state. */
+:root {
+  --ink:#172b37;--muted:#536675;--muted-light:#6e7f8c;--canvas:#f3f5f7;
+  --card:#fff;--line:#dce3e8;--navy:#132633;--navy-soft:#203b48;
+  --teal:#086a70;--teal-light:#e9f4f3;--green:#176a47;--amber:#936013;--red:#a83031;
+  --shadow:0 1px 2px rgb(18 43 56 / 4%);
+  font-family:"DM Sans","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+}
+body {font-size:14px;line-height:1.6;color:var(--ink);}
+.app-frame .topbar {height:60px;background:#fff;border-color:var(--line);backdrop-filter:none;}
+.app-frame .sidebar {background:var(--navy);border-right:1px solid #243c49;}
+.app-frame .nav-link {border-radius:6px;font-size:14px;min-height:44px;}
+.app-frame .nav-link.active {background:#24434d;color:#d4f4ee;border-color:#355864;box-shadow:inset 3px 0 #64c5b8;}
+.app-frame .nav-caption {color:#9bafb9;}
+.app-frame .simulation-notice {background:#f8fafb;color:#526675;border-color:var(--line);font-size:12px;min-height:32px;}
+.app-frame .route-content {max-width:1640px;padding-top:24px;padding-left:clamp(18px,2.5vw,36px);padding-right:clamp(18px,2.5vw,36px);}
+.route-content .page {gap:20px;}
+.route-content .page-heading {align-items:center;gap:16px;}
+.route-content .page-heading h1,.route-content .workspace-heading h1 {font-size:clamp(24px,2.1vw,31px);font-weight:700;letter-spacing:-.035em;line-height:1.25;color:var(--ink);}
+.route-content .page-heading p,.route-content .workspace-heading p {font-size:14px;color:var(--muted);}
+.route-content .eyebrow {font-size:11px;letter-spacing:.08em;color:var(--muted);}
+.route-content .section-heading h2,.route-content .workspace-section-title h2 {font-size:17px;font-weight:700;letter-spacing:-.025em;}
+.route-content .section-heading p {font-size:13px;color:var(--muted);}
+.route-content .button,.login-screen .button {min-height:40px;padding:9px 14px;border-radius:7px;font-size:13px;font-weight:650;line-height:1.35;white-space:normal;box-shadow:none;}
+.route-content .button-primary,.login-screen .button-primary {background:#086a70;border-color:#086a70;color:#fff;}
+.route-content .button-primary:hover:not(:disabled),.login-screen .button-primary:hover:not(:disabled) {background:#07575b;border-color:#07575b;}
+.route-content .button-secondary {background:#fff;color:#263c49;border-color:#cdd7de;}
+.route-content .button-secondary:hover:not(:disabled) {background:#edf5f4;border-color:#91b9b7;}
+.route-content button:disabled {opacity:.57;cursor:not-allowed;}
+.route-content .text-link {font-size:13px;color:#086a70;}
+.route-content input:not([type=checkbox]):not([type=radio]),.route-content textarea,.route-content select {max-width:100%;min-width:0;color:var(--ink);font-size:14px;border-color:#cbd6de;}
+.route-content textarea {line-height:1.65;}
+.route-content input[type=checkbox],.route-content input[type=radio] {accent-color:#086a70;flex-shrink:0;}
+.route-content :is(.card-section,.summary-card,.line-panel,.assistant-layout,.equipment-card) {border-radius:9px;border-color:var(--line);box-shadow:var(--shadow);}
+.route-content .empty-state {padding:18px 12px;min-height:0;box-shadow:none;background:transparent;}
+.route-content .empty-state :is(h2,h3,strong) {font-size:14px;color:var(--muted);}
+.route-content .empty-state p {font-size:13px;}
+.route-content .empty-state .empty-icon {width:28px;height:28px;font-size:14px;}
+/* Task queues: table-like cards rather than repeating giant full-width sections. */
+.route-content .workspace-home {max-width:none;gap:20px;}
+.workspace-home .workspace-summary {grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+.workspace-home .workspace-summary > div {position:relative;min-height:92px;gap:5px;border-radius:9px;padding:16px 18px;box-shadow:var(--shadow);}
+.workspace-home .workspace-summary > div:first-child {border-left:3px solid #b16a22;}
+.workspace-home .workspace-summary > div:nth-child(2) {border-left:3px solid #086a70;}
+.workspace-home .workspace-summary > div:nth-child(3) {border-left:3px solid #536d9a;}
+.workspace-home .workspace-summary strong {font-size:31px;letter-spacing:-.04em;}
+.workspace-home .task-queue-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:16px;}
+.workspace-home .workspace-section {border:1px solid var(--line);background:#fff;border-radius:9px;gap:0;overflow:hidden;box-shadow:var(--shadow);}
+.workspace-home .workspace-section-title,.workspace-home .workspace-section > summary {padding:14px 16px;border-bottom:1px solid var(--line);margin:0;min-height:54px;}
+.workspace-home .workspace-section > summary {cursor:pointer;font-weight:650;}
+.workspace-home .workspace-section > h2 {margin:0;padding:14px 16px;font-size:17px;border-bottom:1px solid var(--line);}
+.workspace-home .queue-urgent .workspace-section-title {border-top:3px solid #b16a22;background:#fffbf4;}
+.workspace-home .queue-review {border-left:3px solid #b16a22;}
+.workspace-home .queue-unreported {grid-column:1/-1;}
+.workspace-home .engineer-task-list,.workspace-home .pending-equipment-list {gap:0;}
+.workspace-home .engineer-task-row,.workspace-home .pending-equipment-row {border:0;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none;padding:14px 16px;gap:12px;align-items:center;}
+.workspace-home .engineer-task-row:last-child,.workspace-home .pending-equipment-row:last-child {border-bottom:0;}
+.workspace-home .engineer-task-row > div {gap:5px;min-width:0;}
+.workspace-home .engineer-task-row > div > strong {font-size:16px;color:var(--ink);overflow-wrap:anywhere;}
+.workspace-home .engineer-task-row .button {min-width:0;flex:0 0 auto;}
+.workspace-home .task-card-meta {display:flex;align-items:center;gap:9px;flex-wrap:wrap;}
+.workspace-home .task-card-meta .status-tag {font-size:12px;min-height:24px;padding:2px 8px;line-height:1.35;}
+.workspace-home .task-alarm-summary {font-size:13px;line-height:1.5;color:#394f5b;overflow-wrap:anywhere;}
+.workspace-home .task-reference {font-size:11px;color:var(--muted);}
+.workspace-home .equipment-overline {font-size:12px;font-weight:650;color:var(--muted);letter-spacing:0;}
+/* Case command center. Summary is independent of controls and work content. */
+.route-content .workflow-workspace {display:flex;flex-direction:column;gap:14px;max-width:none;padding-bottom:24px;}
+.workflow-workspace .workspace-back {font-size:13px;}
+.workflow-workspace .workspace-back a {min-height:32px;}
+.workflow-workspace .task-heading {align-items:center;}
+.workflow-workspace .task-heading-meta {display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;}
+.workflow-workspace .task-heading-meta .equipment-overline {font-size:13px;font-weight:700;letter-spacing:.035em;}
+.workflow-workspace .workflow-status {font-size:12px;min-height:27px;padding:4px 9px;border-radius:5px;max-width:none;white-space:normal;}
+.workflow-workspace .workspace-sync-status {font-size:12px;color:var(--muted);white-space:nowrap;}
+.workflow-workspace .workspace-sync-status.is-live {color:var(--green);}
+.workflow-workspace .workspace-sync-status.is-live::before {content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:6px;vertical-align:1px;}
+.workflow-workspace .task-status-strip {border:1px solid var(--line);border-radius:9px;background:#fff;overflow:hidden;}
+.workflow-workspace .workflow-equipment-state {gap:0;grid-template-columns:1fr 1fr 1.35fr;}
+.workflow-workspace .workflow-equipment-state > div {background:#fff;border-radius:0;padding:12px 16px;gap:3px;border-right:1px solid var(--line);}
+.workflow-workspace .workflow-equipment-state > div:last-child {border-right:0;grid-column:auto;}
+.workflow-workspace .workflow-equipment-state span {font-size:12px;color:var(--muted);}
+.workflow-workspace .workflow-equipment-state strong {font-size:21px;font-weight:700;letter-spacing:-.02em;line-height:1.35;overflow-wrap:anywhere;}
+.workflow-workspace .workflow-equipment-state > div:last-child strong {font-size:15px;letter-spacing:0;}
+.workflow-workspace .workflow-equipment-state strong small {font-size:13px;font-weight:500;color:var(--muted);}
+.workflow-workspace .task-equipment-state.state-running {color:var(--green);}
+.workflow-workspace .task-equipment-state.state-stopped,.workflow-workspace .task-alarm-count.has-alarms {color:var(--red);}
+.workflow-workspace .workflow-observed {background:#f8fafb;border-top:1px solid var(--line);padding:6px 16px;font-size:12px;color:var(--muted);}
+.workflow-workspace .task-command-bar {display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;padding:8px 0;}
+.workflow-workspace .workflow-main-action,.workflow-workspace .workflow-tool-links {display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.workflow-workspace .workflow-main-action .button,.workflow-workspace .workflow-tool-links .button {min-width:0;width:auto;}
+.workflow-workspace .task-workspace-grid {display:grid;grid-template-columns:minmax(300px,0.95fr) minmax(0,1.45fr);gap:16px;align-items:start;}
+.workflow-workspace .task-work-column {display:flex;flex-direction:column;gap:14px;min-width:0;}
+.workflow-workspace :is(.workflow-overview,.workflow-activity-section,.workflow-latest-record,.workflow-completion-panel,.workflow-tools,.task-ai-panel) {padding:16px;border:1px solid var(--line);border-radius:9px;background:#fff;box-shadow:var(--shadow);min-width:0;}
+.workflow-workspace .task-panel-heading {display:flex;justify-content:space-between;align-items:center;gap:8px;padding-bottom:10px;border-bottom:1px solid var(--line);}
+.workflow-workspace .task-panel-heading h2,.workflow-workspace .workflow-section-heading h2,.workflow-workspace .workflow-latest-record h2 {font-size:17px;line-height:1.4;margin:0;}
+.workflow-workspace .workflow-overview {gap:14px;}
+.workflow-workspace .workflow-alarm-group h3 {font-size:13px;color:var(--muted);font-weight:650;}
+.workflow-workspace .workflow-alarm-group li {padding:9px 0;min-height:48px;}
+.workflow-workspace .workflow-alarm-group li > span:first-child {display:flex;flex-wrap:wrap;gap:4px 8px;align-items:baseline;}
+.workflow-workspace .workflow-alarm-group li > span:first-child small {flex-basis:100%;font-size:12px;}
+.workflow-workspace .workflow-alarm-status {font-size:12px;flex-shrink:0;}
+.workflow-workspace .workflow-alarm-status.is-active {background:#faebeb;color:#a83031;padding:3px 7px;border-radius:4px;}
+.workflow-workspace .workflow-completion-controls {border-top:1px solid var(--line);padding-top:14px;gap:10px;}
+.workflow-workspace .workflow-control-panel {gap:10px;}
+.workflow-workspace .workflow-control-panel h4,.workflow-workspace .workflow-completion-controls h3 {font-size:15px;}
+.workflow-workspace .workflow-alarm-selection label {min-height:44px;padding:5px 0;}
+.workflow-workspace .workflow-alarm-selection input {width:20px;height:20px;}
+.workflow-workspace .workflow-control-actions {display:flex;flex-wrap:wrap;}
+.workflow-workspace .workflow-control-panel > .button {min-height:40px;}
+.workflow-workspace :is(.workflow-control-blocker,.workflow-blockers li,.workflow-pending-events) {background:#fff8e9;border:1px solid #eedebd;border-radius:6px;color:#67440b;padding:10px 12px;font-size:13px;}
+.workflow-workspace .workflow-note-form {padding:0;border:0;}
+.workflow-workspace .workflow-section-heading {align-items:start;}
+.workflow-workspace .workflow-section-heading p {font-size:12px;}
+.workflow-workspace .workflow-completion-panel {scroll-margin-top:76px;gap:14px;}
+.workflow-workspace .workflow-completion-heading h2 {font-size:20px;}
+.workflow-workspace .workflow-completion-heading p {font-size:13px;}
+.workflow-workspace .workflow-delivery-summary {padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:#f5f8fa;}
+.workflow-workspace .workflow-delivery-summary p,.workflow-workspace .workflow-delivery-summary span {font-size:13px;}
+.workflow-workspace .workflow-delivery-summary p {border-top:0;padding-top:0;}
+.workflow-workspace .report-section-kicker {font-weight:650;font-size:14px;color:var(--muted);}
+.workflow-workspace .wrr-report-context {align-items:center;justify-content:flex-start;font-size:12px;gap:8px;}
+.workflow-workspace .wrr-report-context .button {min-height:32px;font-size:12px;padding:5px 9px;}
+.workflow-workspace .report-confirm-form {min-width:0;}
+.workflow-workspace .rcf-result-options {grid-template-columns:repeat(2,minmax(0,1fr));}
+.workflow-workspace .rcf-choice {min-width:0;}
+.workflow-workspace .rcf-submit-bar {position:static;box-shadow:none;}
+.workflow-workspace :is(.rcf-field,.wrr-compose-preview,.wrr-conflict) {min-width:0;overflow-wrap:anywhere;}
+/* Contextual chat is a single panel, not a second nested application shell. */
+.workflow-workspace .task-ai-panel[hidden] {display:none!important;}
+.workflow-workspace .task-ai-panel {padding:0;overflow:hidden;}
+.workspace-inline-assistant .inline-ai-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);}
+.workspace-inline-assistant .inline-ai-heading h2 {font-size:17px;margin:0;}
+.workspace-inline-assistant .inline-ai-heading p {font-size:12px;color:var(--muted);margin:4px 0 0;}
+.workspace-inline-assistant .inline-ai-context {font-size:12px;font-weight:650;color:var(--muted);flex-shrink:0;}
+.workspace-inline-assistant .assistant-layout {display:block;min-height:0;border:0;border-radius:0;box-shadow:none;overflow:visible;}
+.workspace-inline-assistant .inline-ai-sessions {display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap;padding:10px 14px;border-bottom:1px solid var(--line);}
+.workspace-inline-assistant .inline-ai-sessions label {flex:1;display:grid;gap:3px;min-width:140px;font-size:12px;color:var(--muted);}
+.workspace-inline-assistant .inline-ai-sessions select {height:40px;border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:white;}
+.workspace-inline-assistant .chat-panel {min-height:0;}
+.workspace-inline-assistant .chat-messages {min-height:220px;max-height:450px;padding:16px;gap:12px;overflow:auto;}
+.workspace-inline-assistant .chat-welcome {padding:20px 8px;}
+.workspace-inline-assistant .chat-welcome h2 {font-size:18px;}
+.workspace-inline-assistant .chat-composer {position:static;padding:12px 14px;}
+.route-content .chat-alarm-context {padding:8px 14px;border-bottom:1px solid var(--line);color:var(--muted);font-size:13px;}
+.route-content .chat-alarm-context summary {cursor:pointer;font-weight:600;}
+.route-content .chat-alarm-context .alarm-selection {padding:10px 0 0;border:0;gap:8px;}
+.route-content .assistant-page .message-bubble {font-size:14px;line-height:1.65;overflow-wrap:anywhere;padding:11px 13px;}
+.route-content .assistant-page .chat-context-bar {padding:10px 14px;}
+.route-content .assistant-page .chat-context-bar label,.route-content .assistant-page .context-status {font-size:12px;}
+.route-content .assistant-page .chat-context-bar select {font-size:13px;}
+.route-content .assistant-page .message-time {font-size:11px;}
+.route-content .assistant-page .source-chip {font-size:12px;min-height:32px;flex-wrap:wrap;}
+.route-content .assistant-page .source-chip small {font-size:11px;max-width:100%;overflow-wrap:anywhere;}
+.route-content .assistant-page .source-disclosure summary,.route-content .assistant-page .more-source-list summary {font-size:12px;cursor:pointer;}
+.route-content .assistant-page .more-source-list {flex:1 0 100%;min-width:0;}
+.route-content .assistant-page .more-source-list > .source-list {display:flex;flex-direction:column;align-items:stretch;max-height:240px;overflow:auto;}
+.route-content .assistant-page .composer-input-row textarea {font-size:14px;line-height:1.6;}
+.route-content .assistant-page .composer-footnote {font-size:11px;line-height:1.5;}
+/* Plant overview: counts first, exception rows, readable topology. */
+.monitoring-dashboard .summary-card {min-height:98px;align-items:center;gap:12px;padding:16px;}
+.monitoring-dashboard .summary-card strong {font-size:29px;line-height:1.2;font-variant-numeric:tabular-nums;}
+.monitoring-dashboard .summary-card small {font-size:12px;color:var(--muted);}
+.monitoring-dashboard .management-exceptions .operator-alert-row {padding:12px 0;border:0;border-bottom:1px solid var(--line);background:transparent;border-radius:0;}
+.monitoring-dashboard .management-exceptions .operator-alert-row:last-child {border-bottom:0;}
+.monitoring-dashboard .management-exceptions .operator-alert-row p {margin:4px 0;font-size:13px;color:var(--muted);}
+.monitoring-dashboard .management-exceptions .operator-alert-rows {gap:0;}
+.monitoring-dashboard .equipment-node strong {font-size:15px;line-height:1.4;overflow-wrap:anywhere;}
+.monitoring-dashboard .equipment-node .node-code-label {font-size:12px;color:var(--muted);letter-spacing:0;overflow-wrap:anywhere;}
+.monitoring-dashboard .equipment-node {min-width:0;border-radius:7px;box-shadow:none;}
+.monitoring-dashboard .line-heading h3 {font-size:17px;}
+.monitoring-dashboard .node-alarm-count {font-size:12px;font-weight:650;}
+/* Mobile: no desktop columns compressed into a phone, preserve all controls. */
+@media(max-width:1180px) {
+ .workspace-home .engineer-task-row {flex-direction:column;align-items:stretch;}
+ .workspace-home .engineer-task-row > .button {align-self:flex-start;}
+ .workflow-workspace .task-workspace-grid {grid-template-columns:minmax(270px,.9fr) minmax(0,1.3fr);}
+}
+@media(max-width:900px) {
+ .workflow-workspace .task-workspace-grid {grid-template-columns:minmax(0,1fr);}
+ .workflow-workspace .task-work-column {gap:12px;}
+}
+@media(max-width:767px) {
+ .app-frame .topbar {height:56px;}
+ .app-frame .route-content {padding:16px 14px 32px;}
+ .route-content .page {gap:16px;}
+ .route-content .page-heading {align-items:flex-start;}
+ .route-content .page-heading h1,.route-content .workspace-heading h1 {font-size:25px;}
+ .route-content .button {min-height:44px;}
+ .route-content input:not([type=checkbox]):not([type=radio]),.route-content select,.route-content textarea {font-size:16px;}
+ .workspace-home .task-queue-grid {grid-template-columns:minmax(0,1fr);gap:12px;}
+ .workspace-home .workspace-summary {gap:8px;}
+ .workspace-home .workspace-summary > div {padding:10px 9px;min-height:76px;}
+ .workspace-home .workspace-summary span {font-size:12px;}
+ .workspace-home .workspace-summary strong {font-size:25px;}
+ .workspace-home .engineer-task-row {flex-direction:row;align-items:center;}
+ .workspace-home .engineer-task-row > .button {align-self:center;width:auto;}
+ .route-content .workflow-workspace {padding-bottom:20px!important;gap:12px;}
+ .workflow-workspace .task-heading {flex-direction:row;align-items:flex-start;gap:8px;}
+ .workflow-workspace .task-heading-meta {gap:6px;margin-bottom:5px;}
+ .workflow-workspace .workspace-sync-status {font-size:11px;}
+ .workflow-workspace .workflow-equipment-state {grid-template-columns:1fr 1fr;}
+ .workflow-workspace .workflow-equipment-state > div {padding:10px 12px;}
+ .workflow-workspace .workflow-equipment-state > div:nth-child(2) {border-right:0;}
+ .workflow-workspace .workflow-equipment-state > div:last-child {grid-column:1/-1;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;}
+ .workflow-workspace .workflow-equipment-state strong {font-size:20px;}
+ .workflow-workspace .task-command-bar {padding:0;display:grid;gap:8px;}
+ .workflow-workspace .workflow-main-action {display:flex;}
+ .workflow-workspace .workflow-main-action .button {flex:1;}
+ .workflow-workspace .workflow-tool-links {display:flex;}
+ .workflow-workspace .workflow-tool-links .button {flex:1;}
+ .workflow-workspace :is(.workflow-overview,.workflow-activity-section,.workflow-completion-panel,.workflow-latest-record,.workflow-tools) {padding:14px;}
+ .workflow-workspace .workflow-completion-panel {scroll-margin-top:65px;}
+ .workflow-workspace .workflow-completion-heading {gap:10px;}
+ .workflow-workspace .workflow-completion-heading .button {width:auto;align-self:flex-start;}
+ .workflow-workspace .workflow-control-actions .button {flex:1;width:auto;}
+ .workspace-inline-assistant .chat-messages {max-height:380px;padding:12px;}
+ .workspace-inline-assistant .inline-ai-sessions label {min-width:0;}
+ .workspace-inline-assistant .inline-ai-sessions .button {flex-shrink:0;}
+ .route-content .assistant-page .message-bubble {font-size:14px;}
+ .monitoring-dashboard .summary-card {min-height:84px;padding:12px;gap:8px;}
+ .monitoring-dashboard .summary-card strong {font-size:24px;}
+ .monitoring-dashboard .summary-card small {font-size:11px;}
+}
+@media(max-width:400px) {
+ .workspace-home .engineer-task-row {flex-direction:column;align-items:stretch;}
+ .workspace-home .engineer-task-row > .button {align-self:stretch;}
+ .workflow-workspace .task-heading {flex-wrap:wrap;}
+ .workflow-workspace .workflow-control-actions .button {flex-basis:100%;}
+ .workflow-workspace .workflow-tool-links .button {font-size:12px;}
+}
+@media(prefers-reduced-motion:reduce) {.route-content * {scroll-behavior:auto!important;transition:none!important;}}

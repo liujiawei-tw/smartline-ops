@@ -280,6 +280,7 @@ export interface IncidentSummary {
   activityCount: number;
   recordCount: number;
   latestActivity?: { id: string; kind: IncidentActivity["kind"]; summary: string; occurredAt: string; actor?: string | null } | null;
+  assignedUserName?: string | null;
 }
 
 export interface IncidentSummaryCounts {

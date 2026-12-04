@@ -9,13 +9,14 @@ import { timeLabel } from "../lib/presentation";
 import type { Incident, IncidentSummary, IncidentActivity, LinesResponse, MaintenanceRecord, MaintenanceRequestCandidate, User, WorkflowAction, WorkflowSnapshot } from "../types";
 import { addPending, clearPending, listPending, type PendingWorkspaceEvent } from "../lib/workspaceOutbox";
 import { WorkspaceReportPage } from "./WorkspaceReportPage";
+import { AssistantPage } from "./AssistantPage";
 import "./workflow-workspace.css";
 
 const activeStatuses = new Set<Incident["status"]>(["OPEN", "DIAGNOSING", "IN_REPAIR", "RESOLVED"]);
 type WorkspaceProps = { user: User };
 type AlarmPreviewState = { previewId: string; expiresAt: string; alarms: Array<{ occurrenceId: string; code: string; title: string; severity: "WARNING" | "FAULT" }> };
 
-export function WorkspaceHomePage(_props: WorkspaceProps) {
+export function WorkspaceHomePage({ user }: WorkspaceProps) {
   const navigate = useNavigate();
   const [lines, setLines] = useState<LinesResponse | null>(null);
   const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
@@ -55,6 +56,10 @@ export function WorkspaceHomePage(_props: WorkspaceProps) {
     severityRank(equipment.find(item => item.code === a.equipmentCode)?.alarmLevel || "") -
     severityRank(equipment.find(item => item.code === b.equipmentCode)?.alarmLevel || "") || a.openedAt.localeCompare(b.openedAt));
   const processing = active.filter((item) => item.status === "DIAGNOSING" || item.status === "IN_REPAIR");
+  const mine = processing.filter(item => item.assignedUserName === user.username);
+  const other = processing.filter(item => item.assignedUserName !== user.username);
+  const urgent = waiting.filter(item => equipment.some(eq => eq.code === item.equipmentCode && !eq.stale && (eq.operatingState === "STOPPED" || eq.alarmLevel === "FAULT")));
+  const ordinary = waiting.filter(item => !urgent.some(value => value.id === item.id));
   const awaitingDelivery = active.filter((item) => item.status === "RESOLVED");
   const knownEquipmentCases = new Map<string, IncidentSummary[]>();
   active.forEach((item) => knownEquipmentCases.set(item.equipmentCode, [...(knownEquipmentCases.get(item.equipmentCode) ?? []), item]));
@@ -113,7 +118,7 @@ export function WorkspaceHomePage(_props: WorkspaceProps) {
     const equipmentName = equipment.find((item) => item.code === incident.equipmentCode)?.name || incident.equipmentCode;
     const label = incident.status === "OPEN" ? "接手處理" : incident.status === "RESOLVED" ? "完成交付" : "繼續維修";
     const click = incident.status === "OPEN" ? () => void acceptExisting(incident) : () => openIncident(incident);
-    return <article className="engineer-task-row" key={incident.id}><div><span className="equipment-overline">{incident.equipmentCode} · {incident.incidentNo}</span><strong>{equipmentName}</strong><small>{incident.alarmPreview.map(alarm => alarm.code + " · " + alarm.title).join("／") || "現場回報"}</small>{incident.latestActivity && <small>最近更新：{timeLabel(incident.latestActivity.occurredAt)} · {incident.latestActivity.actor || "未提供人員"}</small>}<span className={`status-tag status-${incident.status.toLowerCase()}`}>{statusLabel(incident.status)}</span></div><button className="button button-primary" disabled={Boolean(busyCode)} onClick={click}>{busyCode === incident.id ? "正在接手…" : label}</button></article>;
+    return <article className="engineer-task-row" key={incident.id}><div><span className="equipment-overline">{incident.equipmentCode} · {incident.incidentNo}</span><strong>{equipmentName}</strong><small>負責人：{incident.assignedUserName || "尚未指派"} · 建立於 {timeLabel(incident.openedAt)}</small><small>{incident.alarmPreview.map(alarm => alarm.code + " · " + alarm.title).join("／") || "現場回報"}</small>{incident.latestActivity && <small>最近更新：{timeLabel(incident.latestActivity.occurredAt)} · {incident.latestActivity.actor || "未提供人員"}</small>}<span className={`status-tag status-${incident.status.toLowerCase()}`}>{statusLabel(incident.status)}</span></div><button className="button button-primary" disabled={Boolean(busyCode)} onClick={click}>{busyCode === incident.id ? "正在接手…" : label}</button></article>;
   };
 
   if (loading) return <main className="page"><LoadingState label="正在載入現場任務…" /></main>;
@@ -121,9 +126,11 @@ export function WorkspaceHomePage(_props: WorkspaceProps) {
     <header className="workspace-heading"><div><h1>現場工作台</h1><p>優先處理待接手事件、進行中維修與設備異常</p></div><Link className="button button-secondary" to="/monitoring">查看全部設備</Link></header>
     {error && <ErrorNotice message={error} onRetry={() => void load()} />}
     {requestCandidates.length > 0 && <ul className="workspace-incident-candidates" aria-label="選擇維修事件">{requestCandidates.map((candidate) => <li key={candidate.id}><span><strong>{candidate.incidentNo}</strong> · {statusLabel(candidate.status)} · {candidate.equipmentCode}</span><button type="button" className="button button-secondary" onClick={() => navigate(`/workspace/${candidate.id}`)}>查看並處理</button></li>)}</ul>}
-    <section className="workspace-summary" aria-label="維修任務摘要"><div><span>待接手</span><strong>{waiting.length}</strong></div><div><span>處理中</span><strong>{processing.length}</strong></div><div><span>待交付</span><strong>{awaitingDelivery.length}</strong></div></section>
-    <section className="workspace-section"><div className="workspace-section-title"><h2>待接手</h2><Link to="/maintenance?status=ACTIVE">查看維修紀錄</Link></div>{waiting.length ? <div className="engineer-task-list">{waiting.map(taskCard)}</div> : <EmptyState title="目前沒有待接手事件" detail="未報修的設備異常會列在下方。" />}</section>
-    <section className="workspace-section"><div className="workspace-section-title"><h2>處理中</h2><span>{processing.length} 件</span></div>{processing.length ? <div className="engineer-task-list">{processing.map(taskCard)}</div> : <EmptyState title="目前沒有處理中的維修" />}</section>
+    <section className="workspace-summary" aria-label="維修任務摘要"><div><span>需立即處理</span><strong>{urgent.length}</strong></div><div><span>我的維修</span><strong>{mine.length}</strong></div><div><span>待交付</span><strong>{awaitingDelivery.length}</strong></div></section>
+    <section className="workspace-section"><div className="workspace-section-title"><h2>需要立即處理</h2><span>{urgent.length} 件</span></div>{urgent.length ? <div className="engineer-task-list">{urgent.map(taskCard)}</div> : <EmptyState title="目前沒有已知緊急待接手案件" />}</section>
+    <section className="workspace-section"><div className="workspace-section-title"><h2>我的維修</h2><span>{mine.length} 件</span></div>{mine.length ? <div className="engineer-task-list">{mine.map(taskCard)}</div> : <EmptyState title="目前沒有自己接手的維修" />}</section>
+    <section className="workspace-section"><div className="workspace-section-title"><h2>其他待接手</h2><Link to="/maintenance?status=ACTIVE">查看維修紀錄</Link></div>{ordinary.length ? <div className="engineer-task-list">{ordinary.map(taskCard)}</div> : <EmptyState title="目前沒有其他待接手案件" />}</section>
+    {other.length > 0 && <details className="workspace-section"><summary>其他工程師／未指派的處理中案件（{other.length}）</summary><div className="engineer-task-list">{other.map(taskCard)}</div></details>}
     <section className="workspace-section"><div className="workspace-section-title"><h2>待交付</h2><span>{awaitingDelivery.length} 件</span></div>{awaitingDelivery.length ? <div className="engineer-task-list">{awaitingDelivery.map(taskCard)}</div> : <EmptyState title="目前沒有待交付事件" />}</section>
     <section className="workspace-section"><div className="workspace-section-title"><h2>尚未報修的設備異常</h2><span>{unreported.length} 台</span></div>{unreported.length ? <div className="pending-equipment-list">{unreported.map((item) => <article className="pending-equipment-row" key={item.code}><div className="pending-copy"><div className="equipment-overline">{item.lineCode} · {item.code}</div><strong>{item.name}</strong><div className="equipment-tags"><StatePill state={item.operatingState} stale={item.stale} /><AlarmPill level={item.alarmLevel} /><span>{item.activeAlarmCount} 組作用中警報</span></div></div><div className="pending-actions"><button className="button button-primary" disabled={Boolean(busyCode)} onClick={() => void acceptEquipment(item.code)}>{busyCode === item.code ? "正在接手…" : "接手處理"}</button></div></article>)}</div> : <EmptyState title="目前沒有新的設備異常" detail="狀態逾時或新的作用中警報會出現在這裡。" />}</section>
   </main>;
@@ -143,6 +150,8 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
   const [noteOpen, setNoteOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantMounted, setAssistantMounted] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
   const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
   const [alarmPreview, setAlarmPreview] = useState<AlarmPreviewState | null>(null);
@@ -384,11 +393,12 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     </div>
 
     {canWrite && !isClosed && <section className="workflow-tools" aria-label="現場工具">
-      <div className="workflow-tool-links">{can("PREPARE_REPORT") && <Link className="button button-secondary" to={`/assistant?incident=${encodeURIComponent(incidentId)}&equipment=${encodeURIComponent(equipmentCode)}`}>AI 排查（選用）</Link>}{can("ADD_NOTE") && <button className="button button-secondary" type="button" onClick={() => { setNoteOpen((value) => !value); setTimeout(() => noteInput.current?.focus(), 0); }}>＋ 新增紀錄</button>}</div>
+      <div className="workflow-tool-links">{can("PREPARE_REPORT") && <button type="button" className="button button-secondary" aria-expanded={assistantOpen} onClick={() => { setAssistantMounted(true); setAssistantOpen(value => !value); }}>{assistantOpen ? "收合 AI 助手" : "AI 排查（選用）"}</button>}{can("ADD_NOTE") && <button className="button button-secondary" type="button" onClick={() => { setNoteOpen((value) => !value); setTimeout(() => noteInput.current?.focus(), 0); }}>＋ 新增紀錄</button>}</div>
       {noteOpen && <form className="workspace-note-form workflow-note-form" onSubmit={(event) => void addTextNote(event)}><label htmlFor="workspace-note">現場觀察或處理紀錄</label><textarea ref={noteInput} id="workspace-note" maxLength={4000} rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="輸入已實際觀察或完成的內容…" disabled={!canWriteTask} /><div className="note-actions"><span>{note.length} / 4000</span><VoiceInput remaining={4000 - note.length - (note ? 1 : 0)} disabled={!canWriteTask} onText={(text) => setNote((value) => value ? `${value}\n${text}` : text)} /><button className="button button-primary" disabled={!canWriteTask || busy || !note.trim()}>{busy ? "正在保存…" : "保存紀錄"}</button><button type="button" className="button button-secondary" onClick={() => setNoteOpen(false)}>取消</button></div></form>}
       {offline && <p className="workflow-control-blocker" role="status">目前裝置離線；工作紀錄可暫存，設備控制及正式確認會在連線恢復後重新核對。</p>}
     </section>}
 
+    {assistantMounted && !isClosed && <section hidden={!assistantOpen} aria-label="本次維修 AI 助手"><AssistantPage key={incidentId} user={user} embeddedContext={{ incidentId, equipmentCode }} onSaveWorkNote={async text => pushActivity({ text, source: "TEXT" })} /></section>}
     <section className="workflow-activity-section"><div className="workflow-section-heading"><div><h2 ref={activityHeading} tabIndex={-1}>工作紀錄</h2><p>已保存的現場觀察、狀態更新、控制結果與正式報告</p></div><span>{activities.length + pendingEvents.length} 筆</span></div>{pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>正式確認前請先恢復連線並同步。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}<ActivityTimeline activities={activities} hasMore={false} loadingMore={false} onLoadMore={() => undefined} recordPath={(recordId) => `/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(recordId)}`} />{activities.length === 0 && pendingEvents.length === 0 && <EmptyState title="目前尚無工作紀錄" detail="接手後可直接新增紀錄，也可以完成時一次補充。" />}</section>
     {workflow.latestRecord && <section className="workflow-latest-record"><div><h2>最近正式紀錄</h2><p>{workflow.latestRecord.recordNo} · {resultLabel(workflow.latestRecord.result)} · {timeLabel(workflow.latestRecord.confirmedAt)}</p><p>{workflow.latestRecord.actionTaken}</p></div><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(workflow.latestRecord.id)}`}>查看正式紀錄</Link></section>}
     {completePanel && <section className="workflow-completion-panel" aria-labelledby="workspace-completion-heading"><div className="workflow-completion-heading"><div><h2 ref={completionHeading} id="workspace-completion-heading" tabIndex={-1}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "完成交付" : "完成本次維修"}</h2><p>處理內容、結果和設備交付狀態都在這裡核對。</p></div><button type="button" className="button button-secondary" onClick={() => updatePanel(false)}>返回工作內容</button></div><div className="workflow-delivery-summary"><strong>設備交付狀態：{deliveryFreshnessLabel}</strong><span>{isFresh ? stateLabelText : `最後已知${stateLabelText}`} · {isFresh ? `${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報（非目前數量）`}</span>{workflow.blockers.map((blocker, index) => <p key={`${blocker.code}:${index}`}>{blocker.message}</p>)}{isFresh && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p>監控符合交付條件。送出最終確認會同時核對本次報告與現場恢復結果。</p>}</div>

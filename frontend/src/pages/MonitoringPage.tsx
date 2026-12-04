@@ -54,6 +54,10 @@ export function MonitoringPage({ user }: { user: User }) {
   const stoppedCount = equipment.filter((item) => item.operatingState === "STOPPED").length;
   const offlineCount = equipment.filter((item) => item.operatingState === "OFFLINE" || item.stale).length;
   const isOperator = user.role === "OPERATOR";
+  const isAdmin = user.role === "ADMIN";
+  const pendingCases = activeCases.filter(item => item.status === "OPEN").sort((a,b) => a.openedAt.localeCompare(b.openedAt));
+  const deliveryCases = activeCases.filter(item => item.status === "RESOLVED");
+  const staleEquipment = equipment.filter(item => item.stale || item.operatingState === "OFFLINE");
   const reportEquipment = async (code: string, incidentId?: string, _associationConfirmed = false, newRequest = false) => {
     if (busyCode) return;
     if (newRequest) requestIds.current.delete(code);
@@ -75,8 +79,9 @@ export function MonitoringPage({ user }: { user: User }) {
 
   return (
     <main className="page">
-      <PageHeading eyebrow={isOperator ? "設備" : "產線概況"} title={isOperator ? "產線設備" : "產線監控"} detail={isOperator ? "查看目前設備狀態與異常。報修時設備與作用中告警會自動帶入。" : "查看異常設備、待處理事件與監控資料狀態。"} action={<button className="button button-secondary" onClick={() => void load()}><span aria-hidden="true">↻</span> 更新資料</button>} />
+      <PageHeading eyebrow={isOperator ? "設備" : "產線概況"} title={isOperator ? "產線設備" : isAdmin ? "管理總覽" : "產線監控"} detail={isOperator ? "查看目前設備狀態與異常。報修時設備與作用中告警會自動帶入。" : "查看異常設備、待處理事件與監控資料狀態。"} action={<button className="button button-secondary" onClick={() => void load()}><span aria-hidden="true">↻</span> 更新資料</button>} />
       {(lineError || alarmError) && <ErrorNotice message={lineError || alarmError} onRetry={() => void load()} />}
+      {isAdmin && <section className="section-block card-section" aria-label="需關注的例外"><div className="section-heading"><div><h2>需要關注</h2><p>依實際設備狀態與案件進度管理例外，不增加維修審批。</p></div><Link to="/workspace" className="text-link">開啟工作台</Link></div><div className="operator-alert-rows">{pendingCases.map(item => <article className="operator-alert-row" key={item.id}><div><strong>{item.equipmentName} · 尚未接手</strong><p>建立於 {timeLabel(item.openedAt)} · {item.assignedUserName || "尚未指派"}</p></div><Link className="button button-secondary" to={`/workspace/${item.id}`}>查看案件</Link></article>)}{deliveryCases.map(item => <article className="operator-alert-row" key={item.id}><div><strong>{item.equipmentName} · 待交付</strong><p>負責人：{item.assignedUserName || "尚未指派"} · {timeLabel(item.updatedAt)}</p></div><Link className="button button-secondary" to={`/workspace/${item.id}?panel=complete`}>查看進度</Link></article>)}{staleEquipment.map(item => <article className="operator-alert-row" key={item.code}><div><strong>{item.name} · 監控逾時／離線</strong><p>{item.code} · 最後已知狀態</p></div><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(item.code)}`}>查看設備</Link></article>)}{!pendingCases.length && !deliveryCases.length && !staleEquipment.length && <p>目前已取得的資料沒有上述例外。</p>}</div></section>}
       <section className="overview-strip" aria-label="產線摘要">
         <SummaryCard label="連線設備" value={`${equipment.length} / 6`} detail="設備狀態同步" icon="devices" accent="blue" />
         <SummaryCard label="運轉中" value={`${equipment.filter((item) => item.operatingState === "RUNNING").length}`} detail="目前設備" icon="trend" accent="green" />

@@ -164,6 +164,9 @@ public class MaintenanceService {
         String summarySql = """
                 SELECT i.id,i.incident_no,e.code AS equipment_code,e.name AS equipment_name,em.code AS model_code,
                        i.status,i.opened_at,i.started_at,i.closed_at,i.version,
+                       COALESCE((SELECT u.username FROM app_users u WHERE u.id=i.assigned_user_id),
+                         (SELECT d.username FROM deleted_user_references ref JOIN deleted_user_accounts d ON d.id=ref.deleted_user_id
+                           WHERE ref.table_name='maintenance_incidents' AND ref.column_name='assigned_user_id' AND ref.row_id=i.id LIMIT 1)) AS assigned_user_name,
                        GREATEST(i.opened_at,COALESCE(i.started_at,i.opened_at),
                          COALESCE((SELECT max(a.occurred_at) FROM maintenance_activity a WHERE a.incident_id=i.id),i.opened_at),
                          COALESCE((SELECT max(r.confirmed_at) FROM maintenance_records r WHERE r.incident_id=i.id),i.opened_at)) AS updated_at,
@@ -187,7 +190,7 @@ public class MaintenanceService {
                         rs.getString("equipment_code"), rs.getString("equipment_name"), rs.getString("model_code"), rs.getString("status"),
                         instant(rs, "opened_at"), instant(rs, "started_at"), instant(rs, "closed_at"), instant(rs, "updated_at"),
                         rs.getInt("version"), rs.getInt("alarm_count"), readListOfMaps(rs.getString("alarm_preview")),
-                        rs.getInt("activity_count"), rs.getInt("record_count"), readOptionalMap(rs.getString("latest_activity"))),
+                        rs.getInt("activity_count"), rs.getInt("record_count"), readOptionalMap(rs.getString("latest_activity")), rs.getString("assigned_user_name")),
                 append(filter, size, page * size));
         return page(items, page, size, total == null ? 0 : total);
     }

@@ -122,7 +122,15 @@ public final class ApiDtos {
                                           String modelCode, String status, Instant openedAt, Instant startedAt,
                                           Instant closedAt, Instant updatedAt, int version, int alarmCount,
                                           List<Map<String, Object>> alarmPreview, int activityCount, int recordCount,
-                                          Map<String, Object> latestActivity) { }
+                                          Map<String, Object> latestActivity, String assignedUserName) {
+        public IncidentSummaryResponse(UUID id, String incidentNo, String equipmentCode, String equipmentName,
+                String modelCode, String status, Instant openedAt, Instant startedAt, Instant closedAt,
+                Instant updatedAt, int version, int alarmCount, List<Map<String, Object>> alarmPreview,
+                int activityCount, int recordCount, Map<String, Object> latestActivity) {
+            this(id, incidentNo, equipmentCode, equipmentName, modelCode, status, openedAt, startedAt, closedAt,
+                    updatedAt, version, alarmCount, alarmPreview, activityCount, recordCount, latestActivity, null);
+        }
+    }
 
     public record IncidentSummaryCounts(long active, long pendingClose, long closed) { }
 

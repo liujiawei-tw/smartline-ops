@@ -23,31 +23,30 @@ export function MonitoringPage({ user }: { user: User }) {
   const [requestMessage, setRequestMessage] = useState<{ text: string; incidentId?: string; incidentNo?: string; candidates?: MaintenanceRequestCandidate[]; equipmentCode?: string; association?: AlarmAssociationPrompt | null; isError?: boolean } | null>(null);
   const requestIds = useRef(new Map<string, string>());
 
-  const load = useCallback(async () => {
-    const results = await Promise.allSettled([api.lines(), api.alarms()]);
-    if (results[0].status === "fulfilled") { setLines(results[0].value); setLineError(""); }
-    else setLineError(errorText(results[0].reason));
-    if (results[1].status === "fulfilled") { setAlarms(results[1].value.items); setAlarmError(""); }
-    else setAlarmError(errorText(results[1].reason));
-    setLoading(false);
+  const inFlight = useRef(new Set<string>());
+  const load = useCallback(async (scope: "all"|"equipment"|"alarms"|"cases" = "all") => {
+    const jobs: Promise<void>[]=[];
+    const run=(key:string,job:()=>Promise<void>)=>{
+      if(inFlight.current.has(key))return;
+      inFlight.current.add(key);jobs.push(job().finally(()=>inFlight.current.delete(key)));
+    };
+    if(scope==="all"||scope==="equipment")run("equipment",async()=>{try{setLines(await api.lines());setLineError("");}catch(cause){setLineError(errorText(cause));}});
+    if(scope==="all"||scope==="alarms")run("alarms",async()=>{try{setAlarms((await api.alarms()).items);setAlarmError("");}catch(cause){setAlarmError(errorText(cause));}});
+    if(scope==="all"||scope==="cases")run("cases",async()=>{try{setActiveCases(await api.activeIncidents());}catch{/* 保留最後有效案件。 */}});
+    await Promise.allSettled(jobs);setLoading(false);
   }, []);
-
-  useEffect(() => {
-    void load();
-    const close = openMonitoringStream(() => {
-      window.clearTimeout((load as typeof load & { timer?: number }).timer);
-      (load as typeof load & { timer?: number }).timer = window.setTimeout(() => void load(), 450);
-    }, setConnected);
-    return close;
-  }, [load]);
-
-  useEffect(() => {
-    let alive = true;
-    const update = async () => { try { const items = await api.activeIncidents(); if (alive) setActiveCases(items); } catch { /* 保留最後有效案件資料。 */ } };
-    void update();
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void update(); }, 15000);
-    return () => { alive = false; window.clearInterval(timer); };
-  }, []);
+  useEffect(()=>{
+    void load();let timer:number|undefined;let live=false,lastReconcile=Date.now();
+    const dirty=new Set<"equipment"|"alarms"|"cases">();
+    const close=openMonitoringStream(event=>{
+      if(event.type==="snapshot"){dirty.add("equipment");dirty.add("alarms");dirty.add("cases");}
+      else dirty.add(event.type==="maintenance.changed"?"cases":event.type==="alarm.changed"?"alarms":"equipment");
+      if(timer===undefined)timer=window.setTimeout(()=>{timer=undefined;if(document.visibilityState==="visible"){const scopes=[...dirty];dirty.clear();for(const scope of scopes)void load(scope);}},450);
+    },value=>{live=value;setConnected(value);});
+    const poll=window.setInterval(()=>{if(document.visibilityState==="visible"&&(!live||Date.now()-lastReconcile>15000)){lastReconcile=Date.now();void load();}},5000);
+    const focus=()=>{if(document.visibilityState==="visible")void load();};document.addEventListener("visibilitychange",focus);
+    return()=>{close();window.clearTimeout(timer);window.clearInterval(poll);document.removeEventListener("visibilitychange",focus);};
+  },[load]);
   if (loading) return <main className="page"><LoadingState label="正在同步產線狀態…" /></main>;
   const equipment = lines?.lines.flatMap((line) => line.equipment) ?? [];
   const activeCount = equipment.reduce((count, item) => count + item.activeAlarmCount, 0);

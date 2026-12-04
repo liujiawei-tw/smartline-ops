@@ -16,7 +16,8 @@ public class IndustrialEventListener {
     @Async("monitoringEventExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccepted(IndustrialSnapshotAccepted event) {
-        eventHub.publish("equipment.updated", event);
-        eventHub.publish("alarm.changed", event);
+        eventHub.publish("equipment.updated", java.util.Map.of("eventId",event.eventId(),"sequence",event.sequence(),"equipmentCodes",event.equipmentCodes()));
+        if (!event.alarmChangedCodes().isEmpty()) eventHub.publish("alarm.changed",
+                java.util.Map.of("eventId",event.eventId(),"sequence",event.sequence(),"equipmentCodes",event.alarmChangedCodes()));
     }
 }

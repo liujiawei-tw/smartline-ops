@@ -22,6 +22,7 @@ public class MonitoringEventHub {
 
     private final JdbcTemplate jdbcTemplate;
     private final Map<SseEmitter, DatabaseUserDetails> clients = new ConcurrentHashMap<>();
+    private Map<String,String> maintenanceStamps = Map.of();
 
     public SseEmitter subscribe(Object snapshot, Authentication authentication) {
         if (authentication == null || !(authentication.getPrincipal() instanceof DatabaseUserDetails principal)) {
@@ -46,6 +47,31 @@ public class MonitoringEventHub {
     public void heartbeat() {
         for (SseEmitter client : clients.keySet()) {
             send(client, "heartbeat", Map.of("observedAt", Instant.now()));
+        }
+    }
+
+    /** 以已提交的 DB 摘要偵測 REST/Chat/MCP 共用工作流變化；不廣播草稿或活動正文。 */
+    @Scheduled(fixedDelay=3000)
+    public synchronized void maintenanceChanges() {
+        if (clients.isEmpty()) { maintenanceStamps = Map.of(); return; }
+        try {
+            Map<String,String> current = new java.util.LinkedHashMap<>();
+            jdbcTemplate.query("""
+                    SELECT e.code,
+                        COALESCE((SELECT string_agg(i.id::text||':'||i.version||':'||i.status||':'||
+                            (SELECT count(*) FROM maintenance_activity a WHERE a.incident_id=i.id)||':'||
+                            (SELECT count(*) FROM maintenance_activity a WHERE a.incident_id=i.id AND a.kind='CONTROL_ACTION' AND a.payload->>'status'='PENDING'),
+                            ',' ORDER BY i.id) FROM maintenance_incidents i WHERE i.equipment_id=e.id AND i.status<>'CLOSED'),'')||
+                        ':'||(SELECT count(*) FROM pending_equipment_reports p WHERE p.equipment_id=e.id AND p.resolved_incident_id IS NULL) AS stamp
+                     FROM equipment e
+                    """, rs -> { current.put(rs.getString("code"),rs.getString("stamp")); });
+            var changed = current.entrySet().stream().filter(entry -> !entry.getValue().equals(maintenanceStamps.get(entry.getKey())))
+                    .map(Map.Entry::getKey).toList();
+            maintenanceStamps = Map.copyOf(current);
+            if (!changed.isEmpty()) publish("maintenance.changed",Map.of("equipmentCodes",changed));
+        } catch (RuntimeException cause) {
+            // 保留上次摘要，下次再對帳；不影響設備監控及安全驗證。
+            log.debug("維修摘要同步暫時失敗",cause);
         }
     }
 

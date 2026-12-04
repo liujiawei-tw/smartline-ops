@@ -72,6 +72,8 @@ public class IndustrialService {
         }
         boolean runSequenceGap = snapshot.sequence() - current.lastSequence() > 1;
 
+        List<String> changedEquipment = new ArrayList<>();
+        List<String> changedAlarms = new ArrayList<>();
         for (ApiDtos.EquipmentSnapshot equipment : snapshot.equipment()) {
             EquipmentRef ref = equipmentRef(equipment.equipmentCode());
             validateOperatingState(equipment.operatingState());
@@ -99,6 +101,8 @@ public class IndustrialService {
                     throw ApiException.invalid("同一設備快照不可重複包含相同故障代碼。");
                 }
             }
+            changedEquipment.add(equipment.equipmentCode());
+            if (!existing.keySet().equals(incoming.keySet())) changedAlarms.add(equipment.equipmentCode());
             // 快照是完整 active 集合；省略代表解除，清除時間只採本次觀測時間，不推估缺口內的時間。
             for (Map.Entry<String, ExistingAlarm> entry : existing.entrySet()) {
                 if (!incoming.containsKey(entry.getKey())) {
@@ -136,7 +140,7 @@ public class IndustrialService {
                 snapshot.sequence());
         jdbcTemplate.update("INSERT INTO industrial_event_receipts(event_id,run_id,received_at) VALUES (?,?,now())",
                 snapshot.eventId(), snapshot.runId());
-        eventPublisher.publishEvent(new IndustrialSnapshotAccepted(snapshot.eventId(), snapshot.sequence()));
+        eventPublisher.publishEvent(new IndustrialSnapshotAccepted(snapshot.eventId(), snapshot.sequence(), List.copyOf(changedEquipment), List.copyOf(changedAlarms)));
         return new ApiDtos.SnapshotAck(snapshot.eventId(), true, false);
     }
 

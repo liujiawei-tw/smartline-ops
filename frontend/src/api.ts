@@ -277,13 +277,17 @@ export const api = {
   },
 };
 
-export function openMonitoringStream(onUpdate: () => void, onState: (connected: boolean) => void): () => void {
+export type MonitoringUpdate = { type: "snapshot" | "equipment.updated" | "alarm.changed" | "maintenance.changed"; equipmentCodes?: string[] };
+export function openMonitoringStream(onUpdate: (event: MonitoringUpdate) => void, onState: (connected: boolean) => void): () => void {
   const source = new EventSource("/api/monitoring/stream", { withCredentials: true });
-  const refresh = () => onUpdate();
   source.addEventListener("open", () => onState(true));
-  source.addEventListener("snapshot", refresh);
-  source.addEventListener("equipment.updated", refresh);
-  source.addEventListener("alarm.changed", refresh);
+  for (const type of ["snapshot","equipment.updated","alarm.changed","maintenance.changed"] as const) {
+    source.addEventListener(type, (event: MessageEvent) => {
+      let equipmentCodes: string[] | undefined;
+      if (type !== "snapshot") { try { const data=JSON.parse(event.data); if (Array.isArray(data.equipmentCodes)) equipmentCodes=data.equipmentCodes; } catch { /* 舊版事件保守重讀。 */ } }
+      onUpdate({type,equipmentCodes});
+    });
+  }
   source.addEventListener("heartbeat", () => onState(true));
   source.addEventListener("error", () => onState(false));
   return () => source.close();

@@ -74,10 +74,13 @@ export function EquipmentPage({ user }: { user: User }) {
     };
     setEquipment(null); setSamples([]); setActiveCases([]); setRequestedIncident(null); setPendingReportNotice("");
     void load(); void refreshCases();
-    const close = openMonitoringStream(() => {
+    let live=false,lastReconcile=Date.now();
+    const close = openMonitoringStream(event => {
+      if(event.equipmentCodes?.length&&!event.equipmentCodes.includes(code))return;
+      if(event.type==="maintenance.changed"){void refreshCases();return;}
       if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; void refresh(); }, 500);
-    }, () => undefined);
-    const poll = window.setInterval(() => { void refresh(); if (document.visibilityState === "visible") void refreshCases(); }, 10000);
+    }, value=>{live=value;});
+    const poll = window.setInterval(() => { if(document.visibilityState==="visible"&&(!live||Date.now()-lastReconcile>15000)){lastReconcile=Date.now();void refresh();void refreshCases();} }, 5000);
     return () => { alive = false; close(); window.clearTimeout(timer); window.clearInterval(poll); };
   }, [code]);
 

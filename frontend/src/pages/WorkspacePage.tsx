@@ -33,24 +33,42 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
     requestIds.current.set(key, next);
     return next;
   };
-  const load = useCallback(async () => {
-    const results = await Promise.allSettled([api.lines(), api.activeIncidents(), api.pendingReports()]);
-    if (results[0].status === "fulfilled") setLines(results[0].value);
-    if (results[1].status === "fulfilled") setIncidents(results[1].value);
-    if (results[2].status === "fulfilled") setPendingReports(results[2].value);
-    const failure = results.find((item) => item.status === "rejected");
-    setError(failure?.status === "rejected" ? errorText(failure.reason) : "");
+  const loadingScopes = useRef(new Set<string>());
+  const load = useCallback(async (scope: "all"|"equipment"|"cases" = "all") => {
+    const jobs: Promise<void>[] = [];
+    const run = (key:string, task:()=>Promise<void>) => {
+      if (loadingScopes.current.has(key)) return;
+      loadingScopes.current.add(key);
+      jobs.push(task().finally(()=>loadingScopes.current.delete(key)));
+    };
+    if (scope !== "cases") run("equipment",async()=>setLines(await api.lines()));
+    if (scope !== "equipment") run("cases",async()=>{
+      const [items,reports]=await Promise.all([api.activeIncidents(),api.pendingReports()]);
+      setIncidents(items);setPendingReports(reports);
+    });
+    const results=await Promise.allSettled(jobs);
+    const failure=results.find(item=>item.status==="rejected");
+    if(failure?.status==="rejected")setError(errorText(failure.reason));
+    else if(scope==="all"||scope==="cases")setError("");
     setLoading(false);
   }, []);
   useEffect(() => {
     void load();
     let timer: number | undefined;
-    const close = openMonitoringStream(() => {
-      if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; void load(); }, 800);
-    }, () => undefined);
-    const poll = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 15000);
-    return () => { close(); window.clearTimeout(timer); window.clearInterval(poll); };
-  }, [load]);
+    let casesDirty=false, equipmentDirty=false, live=false, lastReconcile=Date.now();
+    const close = openMonitoringStream(event => {
+      if(event.type==="snapshot"||event.type==="maintenance.changed") casesDirty=true;
+      if(event.type!=="maintenance.changed") equipmentDirty=true;
+      if(timer===undefined)timer=window.setTimeout(()=>{
+        timer=undefined;
+        if(document.visibilityState!=="visible")return;
+        const scope=casesDirty&&equipmentDirty?"all":casesDirty?"cases":"equipment";
+        casesDirty=false;equipmentDirty=false;void load(scope);
+      },500);
+    },connected=>{live=connected;});
+    const poll=window.setInterval(()=>{if(document.visibilityState==="visible"&&(!live||Date.now()-lastReconcile>15000)){lastReconcile=Date.now();void load();}},5000);
+    return()=>{close();window.clearTimeout(timer);window.clearInterval(poll);};
+  },[load]);
 
   const equipment = lines?.lines.flatMap((line) => line.equipment) ?? [];
   const active = incidents.filter((item) => activeStatuses.has(item.status));
@@ -186,9 +204,11 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     setSearch(next, { replace: false });
   };
 
-  const refresh = useCallback(async () => {
+  const currentEquipment = useRef("");
+  currentEquipment.current = workflow?.equipment.code || "";
+  const refresh = useCallback(async (includeActivities = true) => {
     const sequence = ++loadSequence.current;
-    const results = await Promise.allSettled([api.workflow(incidentId), api.incidentActivities(incidentId, 0, 50, "desc")]);
+    const results = await Promise.allSettled([api.workflow(incidentId), includeActivities ? api.incidentActivities(incidentId, 0, 50, "desc") : Promise.resolve(null)]);
     if (sequence !== loadSequence.current) return;
     if (results[0].status === "rejected") {
       setWorkflowUnavailable(true);
@@ -199,8 +219,8 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     }
     setWorkflowUnavailable(false);
     setWorkflow(results[0].value);
-    if (results[1].status === "fulfilled") setActivities([...results[1].value.items].reverse());
-    else setError(errorText(results[1].reason));
+    if (results[1].status === "fulfilled" && results[1].value) setActivities([...results[1].value.items].reverse());
+    else if (results[1].status === "rejected") setError(errorText(results[1].reason));
     setLoading(false);
   }, [incidentId]);
 
@@ -217,15 +237,20 @@ export function WorkspacePage({ user }: WorkspaceProps) {
 
   useEffect(() => {
     void refresh();
-    const close = openMonitoringStream(() => {
-      window.clearTimeout(refreshTimer.current);
-      refreshTimer.current = window.setTimeout(() => void refresh(), 400);
-    }, setConnected);
-    const polling = window.setInterval(() => { if (document.visibilityState === "visible") void refresh(); }, 5000);
+    let live=false, needsActivities=false, lastReconcile=Date.now();
+    const close = openMonitoringStream(event => {
+      if(event.equipmentCodes?.length && currentEquipment.current && !event.equipmentCodes.includes(currentEquipment.current)) return;
+      if(event.type==="snapshot"||event.type==="maintenance.changed")needsActivities=true;
+      if(refreshTimer.current===undefined)refreshTimer.current=window.setTimeout(()=>{
+        refreshTimer.current=undefined;
+        if(document.visibilityState==="visible"){const include=needsActivities;needsActivities=false;void refresh(include);}
+      },400);
+    }, connected=>{live=connected;setConnected(connected);});
+    const polling = window.setInterval(() => { if (document.visibilityState === "visible" && (!live||Date.now()-lastReconcile>15000)) {lastReconcile=Date.now();void refresh();} }, 5000);
     const sync = () => { setOffline(!navigator.onLine); if (navigator.onLine) void replayOutbox(); };
     const focus = () => { if (document.visibilityState === "visible") void refresh(); };
     window.addEventListener("online", sync); window.addEventListener("offline", sync); document.addEventListener("visibilitychange", focus);
-    return () => { close(); window.clearInterval(polling); window.clearTimeout(refreshTimer.current); window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
+    return () => { close(); window.clearInterval(polling); window.clearTimeout(refreshTimer.current); refreshTimer.current=undefined; ++loadSequence.current; window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
   }, [refresh, replayOutbox]);
   useEffect(() => { void updateOutbox(); }, [updateOutbox]);
   useEffect(() => { if (!offline) void replayOutbox(); }, [offline, replayOutbox]);

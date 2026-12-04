@@ -50,9 +50,8 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     try {
       const loadedIncident = await api.incident(incidentId);
       setIncident(loadedIncident);
-      const [equipment, details, loadedWorkflow] = await Promise.all([api.lines().catch(() => null), api.equipment(loadedIncident.equipmentCode).catch(() => null), api.workflow(incidentId).catch(() => null)]);
-      const matchingEquipment = equipment?.lines.flatMap((line) => line.equipment).find((item) => item.code === loadedIncident.equipmentCode);
-      setEquipmentName(loadedIncident.equipmentName || matchingEquipment?.name || loadedIncident.equipmentCode);
+      const [details, loadedWorkflow] = await Promise.all([api.equipment(loadedIncident.equipmentCode).catch(() => null), api.workflow(incidentId).catch(() => null)]);
+      setEquipmentName(loadedIncident.equipmentName || details?.name || loadedIncident.equipmentCode);
       setCurrentEquipment(details);
       setWorkflow(loadedWorkflow);
       const latest = await api.incidentActivities(incidentId, 0, PAGE_SIZE, "desc");

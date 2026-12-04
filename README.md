@@ -77,3 +77,16 @@ docker compose restart backend
 成果核對時由本輪紀錄預填實際維修內容，可直接修改。AI 整理（選用）只處理目前編輯正文，採用候選替換同一份正文；明確原因可擷取後由工程師核對，不需重複敘述。未排除可保存本次嘗試，排除與交付仍依設備狀態判定。舊 `POST /api/maintenance/records` 直接寫入入口已移除，歷史查詢與資料保留。工作台語音以麥克風／停止圖示操作。
 
 工作台「恢復運轉」經人工確認後使用私有 MCP 恢復單一無警報的模擬設備。管理者可在使用者編輯區永久刪除帳號，需輸入帳號再確認；歷史維修與稽核資料保留。
+
+## 本機 V11 checksum 不一致（僅限已知 2026-12-05 問題）
+
+當 Flyway 日誌同時顯示 V11 applied -1525832317、resolved -1932596972，更新指定分支後，在本機專案根目錄執行：
+
+```powershell
+pwsh -NoProfile -File scripts/repair-v11-checksum.ps1
+docker compose up -d --build backend
+docker compose restart web
+docker compose logs --tail=100 backend
+```
+
+修復會先停止 backend 並備份 PostgreSQL 到 Git 忽略的 data/repair-backups，再比較實際表與 Git canonical V11 結構。只有一致才修正 V11 checksum；不修改維修資料、其他 migration 或其他歷史列。不通過時保持 backend 停止並回滾，保留完整輸出供後續處理。不要執行全域 Flyway repair、刪資料或關閉 Flyway 驗證。本機修復腳本不適用正式 VPS；正式端另行經授權與備份處理。

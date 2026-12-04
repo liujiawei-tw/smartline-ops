@@ -513,3 +513,8 @@
 - 已核對 run 47404607154：後端 package、前端 npm ci/build/正文回歸測試/audit、合成資料及工業語法檢查所在 verify job 全數 success；Backend、Industrial、Web 私有 GHCR 發布 job success。並非實機驗收。
 - 更新 AGENTS、README、執行契約、交接、API、展示手冊、依賴／部署、現行 UI/UX 規格及歷史原型標示；不修改程式與資料庫。舊規格保留為歷史，不再指示代理重新實作過時 UI。
 - 本輪文檔提交未改動功能或依賴；新提交若觸發 CI，以該提交的 Actions 結果為準，不借用 7c2bdf1 的成功狀態。真實操作與視覺驗收仍 NOT_RUN。
+
+## 2026-12-05 本機 V11 啟動故障修復
+- 使用者 Docker 日誌：Flyway V11 applied checksum -1525832317、resolved -1932596972，DB 連線正常，但 Flyway 初始化失敗連帶阻止 JdbcTemplate、MCP registry/filter 與 Tomcat 啟動。Git V11 路徑歷史只有 15b24f0，逐行 UTF-8 CRC32 實算 -1932596972；舊本機 migration 原文未取得，不猜測其 SQL。
+- 保留 canonical V11，不停用 Flyway 驗證、不清空資料、不使用全域 repair。新增本機 repair-v11-checksum.ps1：停止 backend、pg_dump 並保留備份、交易內建立 canonical 比較表、核對欄位/約束/索引與其他結構，僅已知 checksum 且結構一致時更新 V11 單一歷史列；不一致或未知 checksum 直接回滾。正式端不自動執行。
+- 新增隔離 PostgreSQL 17 CI 驗證：已知 checksum、重跑、資料保留、schema drift/未知 checksum 拒絕。提交時 CI 與使用者本機重啟尚未驗證，勿宣稱後端已恢復。

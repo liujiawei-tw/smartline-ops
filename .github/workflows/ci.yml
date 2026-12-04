@@ -53,9 +53,29 @@ jobs:
         shell: pwsh
         run: node --check industrial/fuxa/start.cjs
 
+  migration-recovery:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: smartline_ops
+          POSTGRES_PASSWORD: ci-isolated-only
+          POSTGRES_DB: smartline_ops
+        options: >-
+          --health-cmd "pg_isready -U smartline_ops -d smartline_ops"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: 驗證 V11 本機修復的資料保留與拒絕條件
+        shell: bash
+        run: bash scripts/validate/v11-checksum-recovery.sh "${{ job.services.postgres.id }}"
+
   publish-images:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')
-    needs: verify
+    needs: [verify, migration-recovery]
     runs-on: ubuntu-latest
     permissions:
       contents: read

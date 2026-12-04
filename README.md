@@ -78,15 +78,23 @@ docker compose restart backend
 
 工作台「恢復運轉」經人工確認後使用私有 MCP 恢復單一無警報的模擬設備。管理者可在使用者編輯區永久刪除帳號，需輸入帳號再確認；歷史維修與稽核資料保留。
 
-## 本機 V11 checksum 不一致（僅限已知 2026-12-05 問題）
+## 本機 Flyway Migration 歷史不一致（2026-12-05）
 
-當 Flyway 日誌同時顯示 V11 applied -1525832317、resolved -1932596972，更新指定分支後，在本機專案根目錄執行：
+本機已執行 V11 equipment_maintenance_requests、V12 chat_message_requests、V13 pending_equipment_reports；遠端錯將最後一項編為 V11 並缺少原始 V11/V12。這不是相同 migration 內容被修改，**禁止執行 Flyway repair 或改寫歷史 checksum**。上一版 repair-v11-checksum 已撤除。
+
+在乾淨的指定本機分支（保留所有 stash、舊 Docker 映像與 JAR）：
 
 ```powershell
-pwsh -NoProfile -File scripts/repair-v11-checksum.ps1
+git pull --ff-only origin feature/maintenance-workflow-refinement
+python scripts/restore-migration-history.py --publish
+```
+
+腳本從本機 Git 歷史、stash、Maven 建置產物和本專案 backend 容器／映像尋找原文；只有 V1–V13 檔名與 checksum 全數符合時才還原、提交並正常推送指定分支。找不到原文則停止，不重建或猜測 SQL，不修改 DB。完成後再執行：
+
+```powershell
 docker compose up -d --build backend
 docker compose restart web
 docker compose logs --tail=100 backend
 ```
 
-修復會先停止 backend 並備份 PostgreSQL 到 Git 忽略的 data/repair-backups，再比較實際表與 Git canonical V11 結構。只有一致才修正 V11 checksum；不修改維修資料、其他 migration 或其他歷史列。不通過時保持 backend 停止並回滾，保留完整輸出供後續處理。不要執行全域 Flyway repair、刪資料或關閉 Flyway 驗證。本機修復腳本不適用正式 VPS；正式端另行經授權與備份處理。
+CI 在原文尚未找回前會阻止映像發布，恢復後才可通過 migration-history gate。對於已經執行遠端錯誤 V11 的其他環境，不得套用本機流程後直接啟動，須先各自核對其 Flyway 歷史。

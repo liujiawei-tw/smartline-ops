@@ -518,3 +518,9 @@
 - 使用者 Docker 日誌：Flyway V11 applied checksum -1525832317、resolved -1932596972，DB 連線正常，但 Flyway 初始化失敗連帶阻止 JdbcTemplate、MCP registry/filter 與 Tomcat 啟動。Git V11 路徑歷史只有 15b24f0，逐行 UTF-8 CRC32 實算 -1932596972；舊本機 migration 原文未取得，不猜測其 SQL。
 - 保留 canonical V11，不停用 Flyway 驗證、不清空資料、不使用全域 repair。新增本機 repair-v11-checksum.ps1：停止 backend、pg_dump 並保留備份、交易內建立 canonical 比較表、核對欄位/約束/索引與其他結構，僅已知 checksum 且結構一致時更新 V11 單一歷史列；不一致或未知 checksum 直接回滾。正式端不自動執行。
 - 新增隔離 PostgreSQL 17 CI 驗證：已知 checksum、重跑、資料保留、schema drift/未知 checksum 拒絕。提交時 CI 與使用者本機重啟尚未驗證，勿宣稱後端已恢復。
+
+## 2026-12-05 Migration 根因更正（BLOCKED：本機原文尚未取得）
+- 先前修復腳本已成功備份本機 DB，前置檢查拒絕並回滾，未修改資料。
+- 使用者提供真實 Flyway 歷史：V11 equipment_maintenance_requests -1525832317；V12 chat_message_requests -994557346；V13 pending_equipment_reports -1932596972。遠端缺少前兩份，最後一份錯編為 V11。此為兩套 migration 編排未整合，不適用 checksum reconciliation。
+- GitHub 現有分支、相關舊提交／PR 與可取得的附件均未找到原始 V11/V12。已撤除錯誤 repair 腳本及其隔離測試。新增本機原文還原程序與 CI migration-history gate：驗證既有 V1–V13 檔名與 checksum，缺原文時拒絕發布。未找回原始檔前不移動遠端 migration，避免提交不完整歷史。
+- 尚未執行本機原文還原或實際 Flyway 啟動。既有 DB 歷史不需變更，其他環境須獨立核對。

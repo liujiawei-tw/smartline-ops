@@ -858,3 +858,59 @@
   .operator-view .operator-alert-copy strong { font-size:20px; }
   .operator-summary .stat-card strong { font-size:30px; }
 }
+
+/* Fluid Workspace：設備物件、產線畫布、現場單一設備清單。 */
+.fluid-monitor { gap:24px; }
+.fluid-summary { display:flex; justify-content:space-between; align-items:flex-end; gap:24px; padding:8px 0; }
+.fluid-summary small,.fluid-summary p { color:var(--muted); margin:0; font-size:var(--text-small); }
+.fluid-summary h2 { font-size:clamp(26px,3vw,38px); line-height:1.25; margin:4px 0; letter-spacing:-.04em; }
+.fluid-summary-links { display:flex; gap:28px; }
+.fluid-summary-links a { display:grid; gap:2px; text-align:left; }
+.fluid-summary-links strong { font-size:32px; line-height:1.2; color:var(--teal); }
+.fluid-plant-layout { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(270px,1fr); gap:20px; align-items:start; scroll-margin-top:88px; }
+.fluid-plant,.fluid-inspector,.fluid-exceptions { background:var(--card); padding:24px; border-radius:var(--radius); min-width:0; }
+.fluid-plant { display:grid; gap:24px; }
+.fluid-line { display:grid; gap:10px; }
+.fluid-line header { display:flex; gap:10px; align-items:center; }
+.fluid-line header small { color:var(--muted); }
+.fluid-line-devices { display:flex; gap:5px; }
+.fluid-line-unit { display:flex; flex:1; min-width:0; align-items:center; gap:6px; }
+.fluid-machine { background:var(--canvas); border:1px solid var(--line); border-radius:14px; padding:12px; display:grid; gap:4px; text-align:left; min-width:0; width:100%; color:var(--ink); cursor:pointer; }
+.fluid-machine.is-selected { border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal); background:var(--teal-light); }
+.fluid-machine strong { font-size:14px; overflow-wrap:anywhere; }
+.fluid-machine small { font-size:12px; color:var(--muted); }
+.fluid-device-glyph { width:100%; max-height:106px; display:block; }
+.fluid-flow-arrow { font-size:18px; color:var(--muted-light); }
+.fluid-machine-status { display:inline-flex; align-items:center; gap:6px; font-size:var(--text-small); font-weight:650; }
+.fluid-machine-status::before,.fluid-signal { content:""; width:8px; height:8px; flex-shrink:0; border-radius:50%; background:currentColor; }
+.fluid-machine-status.fault,.fluid-signal.fault { color:var(--red); }.fluid-machine-status.normal { color:var(--green); }.fluid-machine-status.unknown,.fluid-signal.unknown { color:var(--amber); }
+.fluid-inspector { display:grid; gap:10px; }
+.fluid-inspector h2,.fluid-inspector h3,.fluid-inspector p { margin:0; }
+.fluid-inspector h2 { font-size:23px; line-height:1.3; }.fluid-inspector h3 { padding-top:12px; border-top:1px solid var(--line); font-size:15px; }
+.fluid-inspector > small,.fluid-inspector p { color:var(--muted); }
+.fluid-inspector-visual { background:var(--canvas); padding:16px; border-radius:14px; }
+.fluid-inspector-visual .fluid-device-glyph { height:130px; max-height:130px; }
+.fluid-inspector-alarm,.fluid-case-link { display:flex; gap:8px; align-items:center; color:var(--ink); }
+.fluid-case-link { border-bottom:1px solid var(--line); padding:8px 0; justify-content:space-between; }
+.fluid-case-link span { display:grid; min-width:0; }.fluid-case-link small { color:var(--muted); }
+.fluid-exceptions { display:grid; gap:8px; }
+.fluid-exception-row { display:flex; align-items:center; gap:12px; border:0; border-top:1px solid var(--line); background:transparent; width:100%; text-align:left; color:var(--ink); padding:14px 0; min-height:54px; }
+button.fluid-exception-row { cursor:pointer; }.fluid-exception-row > span:nth-child(2) { flex:1; display:grid; gap:3px; }.fluid-exception-row small { color:var(--muted); }
+.fluid-filter { display:flex; width:fit-content; max-width:100%; gap:4px; padding:4px; border-radius:14px; background:#E2E8E9; }
+.fluid-filter button { min-height:48px; border:0; border-radius:11px; padding:9px 17px; background:transparent; color:var(--muted); font-weight:650; cursor:pointer; }
+.fluid-filter button[aria-pressed=true] { background:var(--card); color:var(--teal); }
+.fluid-device-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; align-items:start; }
+.fluid-field-device { background:var(--card); border-radius:var(--radius); padding:18px; display:grid; gap:12px; min-width:0; }
+.fluid-field-identity { display:flex; align-items:center; gap:16px; color:var(--ink); }
+.fluid-field-identity > .fluid-device-glyph { width:76px; flex-shrink:0; }
+.fluid-field-identity > div { flex:1; min-width:0; }.fluid-field-identity h2 { font-size:18px; line-height:1.3; margin:4px 0; overflow-wrap:anywhere; }.fluid-field-identity small { color:var(--muted); font-size:13px; }
+.fluid-field-device.needs-attention .fluid-field-identity { flex-wrap:wrap; }
+.fluid-field-device.needs-attention .fluid-field-identity > .fluid-device-glyph { width:100%; height:112px; max-height:none; background:var(--canvas); border-radius:12px; padding:12px; }
+.fluid-field-device.needs-attention .fluid-field-identity h2 { font-size:24px; }
+.fluid-field-body p { margin:3px 0; }.fluid-field-body small { color:var(--muted); }
+.fluid-field-actions { display:grid; gap:6px; }.fluid-field-actions .button { width:100%; min-height:var(--primary-height); }.fluid-field-actions .text-link { text-align:center; min-height:44px; display:grid; place-items:center; }
+.fluid-topology-disclosure { border:1px solid var(--line); border-radius:var(--radius); padding:14px 18px; background:var(--card); }.fluid-topology-disclosure > summary { font-weight:650; cursor:pointer; min-height:36px; }.fluid-topology-disclosure .fluid-plant-layout { margin-top:12px; }
+@media(max-width:1100px) { .fluid-plant-layout { grid-template-columns:minmax(0,1fr); }.fluid-inspector-visual { display:none; } }
+@media(max-width:767px) { .fluid-monitor { gap:16px; }.fluid-summary { flex-direction:column; align-items:start; gap:10px; }.fluid-summary-links { gap:22px; }.fluid-plant,.fluid-inspector,.fluid-exceptions { padding:16px; }.fluid-line-devices { flex-direction:column; gap:8px; }.fluid-machine { grid-template-columns:72px 1fr; align-items:center; }.fluid-machine .fluid-device-glyph { grid-row:span 3; }.fluid-flow-arrow { display:none; }.fluid-device-list { grid-template-columns:minmax(0,1fr); }.fluid-field-device { padding:16px; }.fluid-filter { width:100%; }.fluid-filter button { flex:1; padding:9px 6px; }.fluid-field-device.needs-attention .fluid-field-identity > .fluid-device-glyph { height:135px; } }
+
+.fluid-device-detail-visual { width:min(200px,100%); background:#fff; padding:10px 18px; border-radius:var(--radius); }

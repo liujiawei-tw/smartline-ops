@@ -757,3 +757,9 @@ body { margin:0; min-width:320px; min-height:100vh; background:var(--canvas); co
   input:not([type=checkbox]):not([type=radio]),textarea,select { font-size:16px; }
   .button { min-width:0; }
 }
+
+/* 精密工業：以文字層級、留白與不透明表面呈現資訊。 */
+.route-content :is(.page-heading,.workspace-heading) h1 { font-size:clamp(28px,3vw,34px); line-height:1.25; font-weight:730; letter-spacing:-.035em; }
+:where(button,input,textarea,select) { font:inherit; }
+.card-section,.line-panel,.equipment-card { box-shadow:none; }
+@media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition-duration:0s !important; animation-duration:0s !important; } }

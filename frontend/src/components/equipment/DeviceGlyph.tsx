@@ -1,0 +1,7 @@
+// 設備類型辨識圖；不以假裝真實的 3D 模型表示設備位置或故障位置。
+export function DeviceGlyph({ modelCode, fault = false }: { modelCode: string; fault?: boolean }) {
+  return <svg className="fluid-device-glyph" viewBox="0 0 160 90" aria-hidden="true" fill="none">
+    {modelCode.startsWith("CV-") ? <><path d="M19 35L102 15L143 39L60 59Z" fill="#E0E7E8" stroke="#8CA4A9"/>{Array.from({length:8},(_,i)=><path key={i} d={`M${27+i*10} ${33-i*2.4}l37 23`} stroke="#A3B8BD" strokeWidth="4" strokeLinecap="round"/>)}<path d="M19 35v14l41 23V59Z" fill="#839DA5"/><path d="M60 59l83-20v14L60 72Z" fill="#C1D0D3" stroke="#8CA4A9"/><path d="M26 52v20M60 72v15M105 62v17M137 55v16" stroke="#627F87" strokeWidth="4"/><rect x="90" y="56" width="26" height="16" rx="4" fill="#8EA5AB" stroke="#627F87"/></> : modelCode.startsWith("RB-") ? <><path d="M31 70h98l-15 13H17Z" fill="#849DA4"/><path d="M68 69L47 37L90 18L112 42" stroke="#97AFB3" strokeWidth="15" strokeLinecap="round" strokeLinejoin="round"/><circle cx="47" cy="37" r="8" fill="#E2EBEC" stroke="#78949C"/><circle cx="90" cy="18" r="8" fill="#E2EBEC" stroke="#78949C"/><path d="M105 44v15m15-15v15" stroke="#627F87" strokeWidth="5"/></> : <><path d="M20 19h120v60H20Z" fill="#DCE6E7" stroke="#829CA3"/><rect x="31" y="30" width="98" height="38" rx="4" fill="#A4BBC1"/><rect x="59" y="8" width="42" height="20" rx="4" fill="#536F78"/><circle cx="80" cy="18" r="7" fill="#A7D3CF"/><path d="M20 79v7m120-7v7" stroke="#627F87" strokeWidth="4"/></>}
+    <circle cx="146" cy="10" r="5" fill={fault ? "var(--red)" : "var(--muted-light)"} />
+  </svg>;
+}

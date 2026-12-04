@@ -569,3 +569,28 @@
   .mobile-nav-item { min-height:48px; font-size:13px; }
   .mobile-nav-item small { font-size:11px; }
 }
+
+/* Fluid Workspace：日常精簡導覽；案件不占用全域導覽空間。 */
+@media(min-width:768px) {
+ .app-frame:not(.app-frame-task) .sidebar { width:88px; padding:20px 8px; align-items:center; }
+ .app-frame:not(.app-frame-task) .main-column { margin-left:88px; width:calc(100% - 88px); }
+ .app-frame:not(.app-frame-task) .sidebar .brand { padding:0; }
+ .app-frame:not(.app-frame-task) .sidebar .brand > div:last-child,.app-frame:not(.app-frame-task) .environment-tag,.app-frame:not(.app-frame-task) .nav-caption,.app-frame:not(.app-frame-task) .sidebar-footer { display:none; }
+ .app-frame:not(.app-frame-task) .side-nav { margin-top:28px; width:100%; gap:10px; }
+ .app-frame:not(.app-frame-task) .nav-link { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:5px; min-height:58px; padding:6px 2px; font-size:11px; line-height:1.2; text-align:center; }
+ .app-frame:not(.app-frame-task) .nav-link > span:last-child { display:block; }
+ .app-frame:not(.app-frame-task) .nav-link .nav-icon svg { width:22px; height:22px; }
+ .app-frame-task .main-column { margin:0; width:100%; }
+}
+.app-frame .topbar { background:#fff; border-bottom:1px solid var(--line); }
+.app-frame-task .route-content { max-width:1800px; margin-inline:auto; }
+.app-frame-task .topbar-context { display:flex; }
+.fluid-task-back { font-weight:650; color:var(--teal); }
+.app-frame .simulation-notice { font-size:12px; }
+@media(max-width:767px) {
+ .app-frame .mobile-nav { margin:0 12px calc(8px + env(safe-area-inset-bottom,0px)); border:1px solid var(--line); border-radius:20px; background:#fff; box-shadow:0 8px 28px rgb(23 44 52 / 9%); padding:5px; }
+ .app-frame .mobile-nav-item { border-radius:14px; }
+ .app-frame-task .mobile-brand { display:none; }
+ .app-frame-task .topbar { min-height:56px; }
+ .app-frame-task .main-column { padding-bottom:0; }
+}

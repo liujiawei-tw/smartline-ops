@@ -2,8 +2,8 @@ import type { UserRole } from "../types";
 import type { IconName } from "../components/Icon";
 
 export type NavigationItem = { to: string; label: string; short: string; icon: IconName };
-const overview: NavigationItem = { to: "/overview", label: "管理總覽", short: "總覽", icon: "monitor" };
-const workbench: NavigationItem = { to: "/workspace", label: "工作台", short: "工作台", icon: "maintenance" };
+const overview: NavigationItem = { to: "/overview", label: "工廠總覽", short: "總覽", icon: "monitor" };
+const workbench: NavigationItem = { to: "/workspace", label: "我的工作", short: "工作", icon: "maintenance" };
 const management: NavigationItem = { ...workbench, label: "維修管理", short: "維修" };
 const equipment: NavigationItem = { to: "/monitoring", label: "產線設備", short: "設備", icon: "devices" };
 const assistant: NavigationItem = { to: "/assistant", label: "AI 助手", short: "AI 助手", icon: "assistant" };

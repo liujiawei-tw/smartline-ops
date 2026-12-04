@@ -14,7 +14,7 @@ from http.cookiejar import CookieJar
 BASE = "http://localhost:18080"
 actor = str(uuid.uuid4())
 username = "qa_natural_" + uuid.uuid4().hex[:10]
-password = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(4))
+password = "".join(secrets.choice("abcdefghjkmnpqrstuvwxyz23456789") for _ in range(12))
 password_hash = bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 def sql(statement):

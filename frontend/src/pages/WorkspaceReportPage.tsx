@@ -5,11 +5,11 @@ import { ErrorNotice, LoadingState } from "../components/LoadingState";
 import { ReportConfirmForm } from "../components/maintenance/ReportConfirmForm";
 import { listPending } from "../lib/workspaceOutbox";
 import { useReportDraft, type DraftAcknowledgements } from "../lib/useReportDraft";
-import { applyReportCandidate, extractExplicitCause } from "../lib/reportContent";
+import { applyReportCandidate, extractExplicitCause, appendReportText } from "../lib/reportContent";
 import { timeLabel } from "../lib/presentation";
 import type { DraftPayload, Incident, IncidentActivity, MaintenanceDraft, MaintenanceRecord, User, WorkflowSnapshot } from "../types";
 
-type Props = { user: User; embedded?: boolean; workflow?: WorkflowSnapshot; workflowUnavailable?: boolean; onWorkflowRefresh?: () => void };
+type Props = { user: User; embedded?: boolean; active?: boolean; newWork?: {id:string;text:string}[]; workflow?: WorkflowSnapshot; workflowUnavailable?: boolean; onAttemptSaved?: () => void; onWorkflowRefresh?: () => void };
 type ConfirmationStatus = {
   phase: "NOT_SUBMITTED" | "INCOMPLETE" | "COMPLETE" | "REVIEW_REQUIRED";
   record: MaintenanceRecord | null;
@@ -24,7 +24,7 @@ type ComposeResult = { actionTaken: string; suggestedCause?: string | null; acti
 const emptyPayload: DraftPayload = { causeStatus: "UNCONFIRMED", confirmedCause: "", actionTaken: "", result: "UNKNOWN", notes: "" };
 const emptyAcknowledgements: DraftAcknowledgements = { resultAcknowledged: false, causeAcknowledged: false };
 
-export function WorkspaceReportPage({ user, embedded = false, workflow: suppliedWorkflow, workflowUnavailable = false, onWorkflowRefresh }: Props) {
+export function WorkspaceReportPage({ user, embedded = false, active = true, newWork, workflow: suppliedWorkflow, workflowUnavailable = false, onAttemptSaved, onWorkflowRefresh }: Props) {
   const { incidentId = "" } = useParams();
   const [incident, setIncident] = useState<Incident | null>(null);
   const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(suppliedWorkflow || null);
@@ -45,6 +45,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
   const [notice, setNotice] = useState("");
   const [actionSource, setActionSource] = useState<"AI 已整理，請核對" | "由工作紀錄帶入" | "由你的回報帶入" | "手動填寫">("由工作紀錄帶入");
   const [composePreview, setComposePreview] = useState<ComposeResult | null>(null);
+  const seenWork = useRef(new Set<string>());
   const [previousAction, setPreviousAction] = useState<string | null>(null);
   const [suggestedCause, setSuggestedCause] = useState<string | null>(null);
   const composeSource = useRef("");
@@ -109,7 +110,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
     finally { if (activeIncident.current === incidentId) setSourcesLoading(false); }
   }, [incidentId]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => { if (canWrite && workflow?.incident.status === "IN_REPAIR") void loadSources(); }, [canWrite, workflow?.incident.status, workflow?.latestRecord?.id, loadSources]);
+  useEffect(() => { if (active && canWrite && workflow?.incident.status === "IN_REPAIR") void loadSources(); }, [active, canWrite, workflow?.incident.status, workflow?.latestRecord?.id, loadSources]);
   useEffect(() => {
     if (!suppliedWorkflow) return;
     setWorkflow(suppliedWorkflow);
@@ -138,6 +139,13 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
     onPayload: applyPayload,
     onAcknowledgements: applyAcknowledgements,
   });
+
+  useEffect(() => {
+    if (!draft || !canEditReport || sync.recovering || sync.conflictDraft || busy || !newWork?.length) return;
+    let body = payloadRef.current.actionTaken || "";
+    for (const item of newWork) { if (seenWork.current.has(item.id)) continue; seenWork.current.add(item.id); if (!body.includes(item.text.trim())) body = appendReportText(body, item.text); }
+    if (body !== payloadRef.current.actionTaken) { const next = { ...payloadRef.current, actionTaken: body }; payloadRef.current = next; setPayload(next); setComposePreview(null); setSuggestedCause(null); setActionSource("由工作紀錄帶入"); setNotice("已帶入剛新增的工作紀錄。"); }
+  }, [newWork, draft, canEditReport, sync.recovering, sync.conflictDraft, busy]);
 
   // 初次核對時呈現正文中的原因；已明確選擇尚未確認時不重新帶入。
   useEffect(() => {
@@ -219,6 +227,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
       if (next) setWorkflow(next);
       setNotice(intent === "COMPLETE_DELIVERY" ? next?.incident.status === "CLOSED" ? "本次維修成果與現場恢復已確認，事件已完成交付。" : "維修成果已保存，請核對最新交付狀態。" : intent === "SAVE_REPAIR" ? `已保存維修成果 ${saved.recordNo}，目前等待設備交付。` : `已保存本次處理紀錄 ${saved.recordNo}，維修仍可繼續。`);
       onWorkflowRefresh?.();
+      if (intent === "SAVE_ATTEMPT") onAttemptSaved?.();
     } catch (cause) {
       const confirmationStatus = latest ? await api.confirmation(latest.id).catch(() => null) : null;
       if (confirmationStatus?.record) {
@@ -269,7 +278,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
     {sync.recovering && <p className="wrr-warning" role="status">正在恢復此裝置尚未同步的內容…</p>}
     {sync.state === "conflict" && sync.conflictDraft && <section className="wrr-conflict"><h3>草稿版本需要核對</h3><p>只有真正衝突或缺少可靠共同基準的內容需要人工核對。比較差異後再選擇，不會自動改變確認結果。</p><details open><summary>比較本機與伺服器內容</summary>{Array.from(new Set([...Object.keys(payload), ...Object.keys(sync.conflictDraft.payload)])).filter(key => JSON.stringify(payload[key as keyof DraftPayload]) !== JSON.stringify(sync.conflictDraft!.payload[key as keyof DraftPayload])).map(key => <div key={key}><strong>{({actionTaken:"實際處理",notes:"備註",result:"結果",causeStatus:"原因確認狀態",confirmedCause:"確認原因"} as Record<string,string>)[key] || key}</strong><p>本機：{JSON.stringify(payload[key as keyof DraftPayload]) || "未填寫"}</p><p>伺服器：{JSON.stringify(sync.conflictDraft!.payload[key as keyof DraftPayload]) || "未填寫"}</p></div>)}</details><div className="wrr-preview-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void sync.chooseRemote()}>保留伺服器版本</button><button type="button" className="button button-primary" disabled={busy || !online} onClick={() => void sync.chooseLocal()}>保留本機版本並同步</button></div></section>}
 
-    {latestRecord && (isResolved || isClosed) && <section className="wrr-delivery-result" role="status"><div><strong>{isClosed ? "維修已完成・已結案" : "維修完成・待交付"}</strong><span>{latestRecord.recordNo} · {resultLabel(latestRecord.result)} · {timeLabel(latestRecord.confirmedAt)}（台灣時間 UTC+8）</span></div><p>{latestRecord.actionTaken}</p>{!embedded && !isClosed && workflow.blockers.length > 0 && <ul>{workflow.blockers.map((blocker, index) => <li key={`${blocker.code}:${index}`}>{blocker.message}</li>)}</ul>}{!isClosed && <button type="button" className="button button-primary" disabled={workflowUnavailable || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || busy || !online} onClick={() => void confirmDelivery()}>{busy ? "正在確認交付…" : "確認交付並結案"}</button>}{isClosed && <Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link>}{recoveredSubmission && <p>已核對伺服器提交結果，沒有重複建立紀錄。</p>}</section>}
+    {latestRecord && (isResolved || isClosed) && <section className="wrr-delivery-result" role="status"><div><strong>{isClosed ? "維修已完成・已結案" : "維修完成・待交付"}</strong><span>{latestRecord.recordNo} · {resultLabel(latestRecord.result)} · {timeLabel(latestRecord.confirmedAt)}（台灣時間 UTC+8）</span></div><p>{latestRecord.actionTaken}</p>{latestRecord.confirmedCause && <p><strong>已確認原因：</strong>{latestRecord.confirmedCause}</p>}{!embedded && !isClosed && workflow.blockers.length > 0 && <ul>{workflow.blockers.map((blocker, index) => <li key={`${blocker.code}:${index}`}>{blocker.message}</li>)}</ul>}{!isClosed && <button type="button" className="button button-primary" disabled={workflowUnavailable || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || busy || !online} onClick={() => void confirmDelivery()}>{busy ? "正在確認交付…" : "確認交付並結案"}</button>}{isClosed && <Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link>}{recoveredSubmission && <p>已核對伺服器提交結果，沒有重複建立紀錄。</p>}</section>}
 
     {latestRecord && !isResolved && !isClosed && <section className="wrr-saved-attempt" role="status"><strong>已保存 {latestRecord.recordNo}</strong><span>{resultLabel(latestRecord.result)} · {latestRecord.result === "RESOLVED" ? "等待設備交付" : "維修仍可繼續"}</span><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link></section>}
 
@@ -280,7 +289,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
       {pendingActivityCount > 0 && <p className="wrr-warning" role="status">有工作紀錄尚未同步。可繼續編輯及保存草稿，正式確認前請返回工作台完成同步。</p>}
       {controlPending && <p className="wrr-warning" role="status">控制命令仍在等待設備回覆。你可以繼續編輯並保存草稿；收到回覆前無法正式確認維修或交付。</p>}
       {activitiesForReport.length > 0 && <details className="wrr-work-log"><summary>查看已帶入的工作紀錄（{activitiesForReport.length}）</summary><ol>{activitiesForReport.map((activity) => <li key={activity.id}><span>{activity.kind === "CHECK_RESULT" ? "排查結果" : "工作紀錄"} · {activity.actor || "未提供操作者"} · {timeLabel(activity.occurredAt)}（台灣時間 UTC+8）</span><p>{activityText(activity)}</p></li>)}</ol></details>}
-      <ReportConfirmForm payload={payload} acknowledgements={acknowledgements} actionSource={actionSource} suggestedCause={extractExplicitCause(payload.actionTaken) || suggestedCause} actionTools={<div className="report-action-tools">{workflow.allowedActions.includes("PREPARE_REPORT") && <div className="wrr-ai-row"><button type="button" className="button button-secondary" disabled={readOnly || !online || busy || workflowUnavailable || (payload.actionTaken || "").trim().length < 2} onClick={() => void compose()}>{busy && !composePreview ? "處理中…" : "AI 整理（選用）"}</button><span>只整理上方目前正文，不改變實際結果。</span></div>}{composePreview && <section className="wrr-compose-preview"><h3>核對整理內容</h3><p>採用後會替換上方正文，不會自動儲存正式紀錄。</p><textarea readOnly rows={5} aria-label="AI 整理候選" value={composePreview.actionTaken} />{composePreview.suggestedCause && <p>原因候選：{composePreview.suggestedCause}（由工程師確認）</p>}<div className="wrr-preview-actions"><button type="button" className="button button-secondary" onClick={() => setComposePreview(null)}>不採用</button><button type="button" className="button button-primary" disabled={readOnly || busy} onClick={adoptSuggestion}>採用核對後內容（替換目前文字）</button></div></section>}{previousAction !== null && <button type="button" className="button button-secondary" disabled={busy || readOnly} onClick={() => { const next = applyReportCandidate(payloadRef.current, previousAction); payloadRef.current = next; setPayload(next); setSuggestedCause(null); setComposePreview(null); setPreviousAction(null); setActionSource("手動填寫"); setNotice("已還原採用前正文。"); }}>還原採用前正文</button>}</div>} previousCause={incident.confirmedCause} startedAt={incident.startedAt} readOnly={readOnly} busy={busy} onChange={(next) => { if (operation.current || sync.recovering) return; const previous = payloadRef.current; if (next.actionTaken !== previous.actionTaken) { const derived = applyReportCandidate(previous, next.actionTaken || ""); if (derived.causeStatus !== previous.causeStatus) { next = { ...next, causeStatus: derived.causeStatus, confirmedCause: derived.confirmedCause }; setAcknowledgements(current => ({ ...current, causeAcknowledged: false })); } setComposePreview(null); setSuggestedCause(null); setActionSource("手動填寫"); } payloadRef.current = next; setPayload(next); }} onAcknowledgements={setAcknowledgements} onSubmit={(event) => void submit(event)} syncLabel={sync.syncLabel} syncError={sync.state === "failed" || sync.state === "memory" ? sync.syncError : ""} submitLabel={controlPending ? "等待設備回覆" : submitLabel} submitDisabled={controlPending || workflowUnavailable || Boolean(composePreview) || !online} />
+      <ReportConfirmForm payload={payload} acknowledgements={acknowledgements} actionSource={actionSource} active={active} suggestedCause={extractExplicitCause(payload.actionTaken) || suggestedCause} actionTools={<div className="report-action-tools">{workflow.allowedActions.includes("PREPARE_REPORT") && <div className="wrr-ai-row"><button type="button" className="button button-secondary" disabled={readOnly || !online || busy || workflowUnavailable || (payload.actionTaken || "").trim().length < 2} onClick={() => void compose()}>{busy && !composePreview ? "處理中…" : "AI 整理（選用）"}</button><span>只整理上方目前正文，不改變實際結果。</span></div>}{composePreview && <section className="wrr-compose-preview"><h3>核對整理內容</h3><p>採用後會替換上方正文，不會自動儲存正式紀錄。</p><textarea readOnly rows={5} aria-label="AI 整理候選" value={composePreview.actionTaken} />{composePreview.suggestedCause && <p>原因候選：{composePreview.suggestedCause}（由工程師確認）</p>}<div className="wrr-preview-actions"><button type="button" className="button button-secondary" onClick={() => setComposePreview(null)}>不採用</button><button type="button" className="button button-primary" disabled={readOnly || busy} onClick={adoptSuggestion}>採用核對後內容（替換目前文字）</button></div></section>}{previousAction !== null && <button type="button" className="button button-secondary" disabled={busy || readOnly} onClick={() => { const next = applyReportCandidate(payloadRef.current, previousAction); payloadRef.current = next; setPayload(next); setSuggestedCause(null); setComposePreview(null); setPreviousAction(null); setActionSource("手動填寫"); setNotice("已還原採用前正文。"); }}>還原採用前正文</button>}</div>} previousCause={incident.confirmedCause} startedAt={incident.startedAt} readOnly={readOnly} busy={busy} onChange={(next) => { if (operation.current || sync.recovering) return; const previous = payloadRef.current; if (next.actionTaken !== previous.actionTaken) { const derived = applyReportCandidate(previous, next.actionTaken || ""); if (derived.causeStatus !== previous.causeStatus) { next = { ...next, causeStatus: derived.causeStatus, confirmedCause: derived.confirmedCause }; setAcknowledgements(current => ({ ...current, causeAcknowledged: false })); } setComposePreview(null); setSuggestedCause(null); setActionSource("手動填寫"); } payloadRef.current = next; setPayload(next); }} onAcknowledgements={setAcknowledgements} onSubmit={(event) => void submit(event)} syncLabel={sync.syncLabel} syncError={sync.state === "failed" || sync.state === "memory" ? sync.syncError : ""} submitLabel={controlPending ? "等待設備回覆" : submitLabel} submitDisabled={controlPending || workflowUnavailable || Boolean(composePreview) || !online} />
       {sync.state === "memory" && <p className="wrr-warning" role="status">內容僅暫存在此頁，重新整理可能遺失。請複製尚未同步的文字並保持頁面。</p>}
     </>}
 

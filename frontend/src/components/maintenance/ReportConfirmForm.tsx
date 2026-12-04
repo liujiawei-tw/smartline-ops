@@ -11,6 +11,7 @@ type Props = {
   actionSource: "AI 已整理，請核對" | "由工作紀錄帶入" | "由你的回報帶入" | "手動填寫";
   suggestedCause?: string | null;
   actionTools?: ReactNode;
+  active?: boolean;
   previousCause?: string | null;
   startedAt?: string | null;
   readOnly: boolean;
@@ -31,7 +32,7 @@ const results = [
   { value: "UNKNOWN", title: "待確認", detail: "尚未完成確認或測試。" },
 ] as const;
 
-export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, actionTools, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
+export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, actionTools, active = true, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
   const [editCause, setEditCause] = useState(false);
   const currentPayload = useRef(payload); currentPayload.current = payload;
   const [notesOpen, setNotesOpen] = useState(Boolean(payload.notes?.trim()));
@@ -45,7 +46,7 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
   const missing = actionMissing || causeMissing;
   const readOnlyReason = readOnly ? "此事件目前唯讀，請返回工作台查看狀態。" : "";
   const addVoice = (key: "actionTaken" | "confirmedCause" | "notes", text: string) => {
-    if (readOnly || busy) return;
+    if (readOnly || busy || !active) return;
     const current = currentPayload.current;
     const next = { ...current, [key]: appendReportText(current[key], text) };
     currentPayload.current = next; onChange(next);
@@ -56,23 +57,23 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     {readOnlyReason && <p className="rcf-readonly" role="status">{readOnlyReason}</p>}
     <section className="rcf-field" aria-labelledby="rcf-action-title">
       <div className="rcf-field-heading"><label id="rcf-action-title" htmlFor="rcf-action">實際維修內容 <span aria-hidden="true">*</span></label><span className="rcf-source">{actionSource}</span></div>
-      <textarea id="rcf-action" rows={5} maxLength={4000} value={payload.actionTaken || ""} disabled={readOnly || busy} aria-describedby="rcf-action-help rcf-action-error" onChange={(event) => patch("actionTaken", event.target.value)} placeholder="描述本次實際完成的檢查或處理" />
+      <textarea id="rcf-action" rows={5} maxLength={4000} value={payload.actionTaken || ""} disabled={readOnly || busy || !active} aria-describedby="rcf-action-help rcf-action-error" onChange={(event) => patch("actionTaken", event.target.value)} placeholder="描述本次實際完成的檢查或處理" />
       <div className="rcf-field-foot"><span id="rcf-action-help">至少 2 個字，最多 4000 字。只記錄本次實際完成的內容。</span><span>{actionLength} 字</span></div>
       {actionInvalid && <p className="rcf-error" id="rcf-action-error">{actionLength > 4000 ? "內容超過 4000 字，請修正後再儲存。" : "請至少輸入 2 個字。"}</p>}
       {actionTools}
-      <VoiceInput remaining={Math.max(0, 4000 - actionLength - (actionLength ? 1 : 0))} disabled={readOnly || busy || actionLength >= 4000} onText={(text) => addVoice("actionTaken", text)} />
+      <VoiceInput remaining={Math.max(0, 4000 - actionLength - (actionLength ? 1 : 0))} disabled={readOnly || busy || !active || actionLength >= 4000} onText={(text) => addVoice("actionTaken", text)} />
     </section>
 
-    <fieldset className="rcf-field rcf-cause fluid-cause" disabled={readOnly || busy}>
+    <fieldset className="rcf-field rcf-cause fluid-cause" disabled={readOnly || busy || !active}>
       <legend>故障原因</legend>
-      <div className="fluid-cause-summary"><div><small>{payload.causeStatus === "CONFIRMED" ? "工程師確認的原因" : candidateCause ? "從正文擷取的候選（尚未確認）" : "目前尚未確認"}</small><strong>{payload.causeStatus === "CONFIRMED" ? payload.confirmedCause || "請補充已確認原因" : candidateCause || "尚未確認"}</strong></div>
+      <div className="fluid-cause-summary"><div><small>{payload.causeStatus === "CONFIRMED" ? (acknowledgements.causeAcknowledged ? "工程師確認的原因" : "從正文帶入 · 最終確認時核對") : candidateCause ? "從正文擷取的候選（尚未確認）" : "目前尚未確認"}</small><strong>{payload.causeStatus === "CONFIRMED" ? payload.confirmedCause || "請補充已確認原因" : candidateCause || "尚未確認"}</strong></div>
       {payload.causeStatus !== "CONFIRMED" && candidateCause && <button type="button" className="button button-secondary" onClick={() => { onChange({ ...payload, causeStatus: "CONFIRMED", confirmedCause: candidateCause }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>確認此原因</button>}
       <button type="button" className="text-button" onClick={() => { if (!editCause && payload.causeStatus !== "CONFIRMED") onChange({ ...payload, causeStatus: "CONFIRMED", confirmedCause: candidateCause }); setEditCause(value => !value); }}>{editCause ? "收合" : "修改／補充"}</button></div>
-      {(editCause || causeMissing) && <div className="rcf-confirmed-cause"><label htmlFor="rcf-cause-text">已核實原因</label><textarea id="rcf-cause-text" rows={2} maxLength={4000} value={payload.confirmedCause || ""} onChange={event => patch("confirmedCause", event.target.value)} placeholder="只填寫已核實的原因"/><VoiceInput remaining={Math.max(0,4000-causeLength-(causeLength?1:0))} disabled={readOnly || busy} onText={text => addVoice("confirmedCause",text)}/></div>}
+      {(editCause || causeMissing) && <div className="rcf-confirmed-cause"><label htmlFor="rcf-cause-text">已核實原因</label><textarea id="rcf-cause-text" rows={2} maxLength={4000} value={payload.confirmedCause || ""} onChange={event => patch("confirmedCause", event.target.value)} placeholder="只填寫已核實的原因"/><VoiceInput remaining={Math.max(0,4000-causeLength-(causeLength?1:0))} disabled={readOnly || busy || !active} onText={text => addVoice("confirmedCause",text)}/></div>}
       {previousCause && previousCause !== payload.confirmedCause && <p className="rcf-info">先前確認：{previousCause}（本次仍需核對）</p>}
       <button className="text-button" type="button" aria-pressed={payload.causeStatus !== "CONFIRMED" && acknowledgements.causeAcknowledged} onClick={() => { onChange({ ...payload, causeStatus: "UNCONFIRMED", confirmedCause: "" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); setEditCause(false); }}>原因尚未確認</button>
     </fieldset>
-    <fieldset className="rcf-field rcf-result" disabled={readOnly || busy}>
+    <fieldset className="rcf-field rcf-result" disabled={readOnly || busy || !active}>
       <legend>本次處理結果 <span aria-hidden="true">*</span></legend>
       
       <div className="rcf-result-options">
@@ -87,8 +88,8 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     <details className="rcf-optional" open={notesOpen} onToggle={(event) => setNotesOpen(event.currentTarget.open)}>
       <summary>補充紀錄（選填）{payload.notes?.trim() && <span>已有內容</span>}</summary>
       <label htmlFor="rcf-notes">補充紀錄</label>
-      <textarea id="rcf-notes" rows={3} value={payload.notes || ""} disabled={readOnly || busy} onChange={(event) => patch("notes", event.target.value)} placeholder="補充本次處理的其他資訊" />
-      <VoiceInput remaining={Math.max(0, 4000 - (payload.notes?.length ?? 0))} disabled={readOnly || busy || (payload.notes?.length ?? 0) >= 4000} onText={(text) => addVoice("notes", text)} />
+      <textarea id="rcf-notes" rows={3} value={payload.notes || ""} disabled={readOnly || busy || !active} onChange={(event) => patch("notes", event.target.value)} placeholder="補充本次處理的其他資訊" />
+      <VoiceInput remaining={Math.max(0, 4000 - (payload.notes?.length ?? 0))} disabled={readOnly || busy || !active || (payload.notes?.length ?? 0) >= 4000} onText={(text) => addVoice("notes", text)} />
       {(payload.startedAt || payload.finishedAt || payload.downtimeMinutes != null || payload.feedback) && <details className="rcf-other"><summary>其他資訊（選填）</summary><dl>
         {payload.startedAt && <div><dt>實際開始</dt><dd>{timeLabel(payload.startedAt)}</dd></div>}{payload.finishedAt && <div><dt>實際結束</dt><dd>{timeLabel(payload.finishedAt)}</dd></div>}{payload.downtimeMinutes != null && <div><dt>停機時間</dt><dd>{payload.downtimeMinutes} 分鐘</dd></div>}{payload.feedback && <div><dt>回饋</dt><dd>{typeof payload.feedback === "string" ? payload.feedback : JSON.stringify(payload.feedback)}</dd></div>}
       </dl></details>}

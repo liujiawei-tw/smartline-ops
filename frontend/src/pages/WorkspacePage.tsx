@@ -34,6 +34,13 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
+  const noteSubmitting = useRef(false);
+  const replaying = useRef(false);
+  const [mobileView, setMobileView] = useState<"work" | "device">("work");
+  const [reportMounted, setReportMounted] = useState(search.get("panel") === "complete");
+  const [newWork, setNewWork] = useState<{ id: string; text: string }[]>([]);
+  const reportMountedRef = useRef(reportMounted); reportMountedRef.current = reportMounted;
+  const rememberWork = (id: string, payload: Record<string, unknown>) => { if (reportMountedRef.current && typeof payload.text === "string") { const text = payload.text; setNewWork(current => current.some(item=>item.id===id) ? current : [...current,{id,text}]); } };
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantMounted, setAssistantMounted] = useState(false);
   const [clearOpen, setClearOpen] = useState(false);
@@ -63,7 +70,8 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   const completePanel = search.get("panel") === "complete";
   const updatePanel = (open: boolean) => {
     const next = new URLSearchParams(search);
-    if (open) next.set("panel", "complete"); else next.delete("panel");
+    if (open) { setReportMounted(true); next.set("panel", "complete"); } else next.delete("panel");
+    setMobileView("work");
     setSearch(next, { replace: false });
   };
 
@@ -94,6 +102,9 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
 
   const updateOutbox = useCallback(async () => setPendingEvents(await listPending(user.id, incidentId)), [user.id, incidentId]);
   const replayOutbox = useCallback(async () => {
+    if (replaying.current) return;
+    replaying.current = true;
+    try {
     const pending = await listPending(user.id, incidentId);
     for (const item of pending) {
       try { await api.createIncidentActivity(incidentId, item); await clearPending(item.id); }
@@ -101,7 +112,8 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
     }
     await updateOutbox();
     if (pending.length) await refresh();
-  }, [incidentId, refresh, updateOutbox]);
+    } finally { replaying.current = false; }
+  }, [incidentId, refresh, updateOutbox, user.id]);
 
   useEffect(() => {
     void refresh();
@@ -122,6 +134,7 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   }, [refresh, replayOutbox]);
   useEffect(() => { void updateOutbox(); }, [updateOutbox]);
   useEffect(() => { if (!offline) void replayOutbox(); }, [offline, replayOutbox]);
+  useEffect(() => { if (completePanel) { setReportMounted(true); setMobileView("work"); } }, [completePanel]);
   useEffect(() => {
     if (!completePanel || loading || !workflow) return;
     const heading = completionHeading.current;
@@ -151,14 +164,14 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
     if (!workflow || !canWrite || workflow.incident.status === "CLOSED" || !workflow.allowedActions.includes("ADD_NOTE")) return false;
     const item: PendingWorkspaceEvent = { id: crypto.randomUUID(), incidentId, kind: "NOTE", payload, clientEventId: crypto.randomUUID(), userId: user.id, createdAt: new Date().toISOString() };
     if (!navigator.onLine) {
-      try { await addPending(item); setNotice("已保存在此裝置，連線後會重新同步。請在正式確認前同步完成。"); await updateOutbox().catch(() => undefined); return true; }
+      try { await addPending(item); rememberWork(item.id, payload); setNotice("已保存在此裝置，連線後會重新同步。請在正式確認前同步完成。"); await updateOutbox().catch(() => undefined); return true; }
       catch { setError("此裝置暫存空間不足；請先複製紀錄文字，恢復連線後再送出。"); return false; }
     }
     setBusy(true); setError(""); setNotice("");
-    try { await api.createIncidentActivity(incidentId, item); setNotice("紀錄已保存至維修事件。"); await refresh(); return true; }
+    try { await api.createIncidentActivity(incidentId, item); rememberWork(item.id, payload); setNotice("紀錄已保存至維修事件。"); await refresh(); return true; }
     catch (cause) {
       if (!(cause instanceof ApiError) || cause.status >= 500) {
-        try { await addPending(item); setNotice("伺服器連線中斷，紀錄已暫存在此裝置。"); await updateOutbox().catch(() => undefined); return true; }
+        try { await addPending(item); rememberWork(item.id, payload); setNotice("伺服器連線中斷，紀錄已暫存在此裝置。"); await updateOutbox().catch(() => undefined); return true; }
         catch { setError("紀錄未能送達且裝置暫存空間已滿，請複製內容並重試。"); return false; }
       } else { setError(errorText(cause)); return false; }
     } finally { setBusy(false); }
@@ -271,27 +284,29 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   const linkedActive = activeAlarms.filter(alarm => linked.some(item => item.occurrenceId === alarm.occurrenceId));
   const otherActive = activeAlarms.filter(alarm => alarm.incidentId && alarm.incidentId !== incidentId && !newAlarms.some(item => item.occurrenceId === alarm.occurrenceId));
   const deliveryFreshnessLabel = !workflow.equipment.freshness || workflow.equipment.freshness === "UNAVAILABLE" ? "監控資料不可用" : !isFresh ? "最後已知狀態（資料逾時）" : "即時資料有效";
-  const addTextNote = async (event: FormEvent) => { event.preventDefault(); const text = note.trim(); if (!text) return; if (await pushActivity({ text, source: "TEXT" })) { setNote(""); } };
+  const saveNote = async () => { const text = note.trim(); if (!text) return true; if (busy || noteSubmitting.current) return false; noteSubmitting.current = true; try { const saved = await pushActivity({ text, source: "TEXT" }); if (saved) setNote(current => current.trim() === text ? "" : current); return saved; } finally { noteSubmitting.current = false; } };
+  const addTextNote = async (event: FormEvent) => { event.preventDefault(); await saveNote(); };
+  const reviewResults = async () => { if (busy || noteSubmitting.current) return; if (note.trim() && !await saveNote()) return; updatePanel(true); };
 
-  const focusNote = () => { noteInput.current?.focus(); noteInput.current?.scrollIntoView({ block: "center", behavior: "smooth" }); };
+  const focusNote = () => { updatePanel(false); setMobileView("work"); window.requestAnimationFrame(() => { noteInput.current?.focus(); noteInput.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }); };
   const toggleAssistant = () => { setAssistantMounted(true); setAssistantOpen(value => !value); };
-  return <main className={`page field-workspace workflow-workspace${assistantOpen && !isClosed ? " task-with-ai" : ""}${completePanel ? " task-completing" : ""}${isClosed ? " task-closed" : ""}`}>
-    <div className="workspace-back"><Link to="/workspace">← 工作台</Link><span className="workspace-sync-status">{workflow.incident.assignedUserName || "尚未指派"}</span></div>
+  return <main className={`page field-workspace workflow-workspace fluid-desk view-${mobileView}${assistantOpen && !isClosed ? " task-with-ai" : ""}${completePanel ? " task-completing" : ""}${isClosed ? " task-closed" : ""}`}>
+    <div className="workspace-back"><span className="workspace-sync-status">{workflow.incident.assignedUserName || "尚未指派"}</span></div>
     <header className="workspace-heading task-heading"><div><div className="task-heading-meta"><span className="equipment-overline">{equipmentCode}</span><span className={`workflow-status status-${workflow.displayStatus.toLowerCase()}`}>{displayStatusLabel(workflow.displayStatus)}</span></div><h1>{workflow.equipment.name || equipmentCode}</h1><p>{incident.incidentNo}</p></div><span className={`workspace-sync-status${connected ? " is-live" : ""}`} role="status">{connected ? "即時串流" : "串流未連線"}</span></header>
     {error && <ErrorNotice message={error} onRetry={() => { setError(""); void refresh(); }} />}{notice && <div className="success-notice" role="status">{notice}</div>}
 
-    <section className="task-status-strip" aria-label="設備狀態摘要">
+    {!isClosed && <section className="task-status-strip" aria-label="設備狀態摘要">
       <div className="workflow-equipment-state"><div><span>設備狀態</span><strong className={`task-equipment-state state-${(workflow.equipment.operatingState || "UNKNOWN").toLowerCase()}`}>{isFresh ? stateLabelText : `最後已知${stateLabelText}`}</strong></div><div><span>{isFresh ? "作用中警報" : "最後快照警報"}</span><strong className={activeAlarms.length ? "task-alarm-count has-alarms" : "task-alarm-count"}>{activeAlarms.length} <small>組</small></strong>{!isFresh && <small>不是目前即時數量</small>}</div><div><span>監控資料</span><strong className={!isFresh ? "is-stale" : ""}>{deliveryFreshnessLabel}</strong></div></div>
       <p className="workflow-observed">最後有效快照：{workflow.equipment.lastObservedAt ? `${timeLabel(workflow.equipment.lastObservedAt)}（UTC+8）` : "目前沒有有效快照"}</p>
-    </section>
-    <div className="task-command-bar"><div className="workflow-main-action">
+    </section>}
+    <div className="task-command-bar fluid-command"><div className="workflow-main-action">
       {workflow.displayStatus === "PENDING" && <button className="button button-primary" disabled={!canWriteTask || (!can("ACCEPT_INCIDENT") && !(newAlarms.length > 0 && can("REVIEW_NEW_ALARMS"))) || offline || busy} onClick={() => void accept()}>{busy ? "正在接手…" : newAlarms.length ? "確認關聯新警報並接手" : "接手處理"}</button>}
-      {workflow.displayStatus === "PROCESSING" && !controlPending && <button className="button button-primary" disabled={!canWriteTask} onClick={() => updatePanel(!completePanel)}>{completePanel ? "返回工作" : "完成維修"}</button>}
-      {workflow.displayStatus === "AWAITING_DELIVERY" && !controlPending && <><button className="button button-primary" disabled={!canWriteTask} onClick={() => updatePanel(!completePanel)}>{completePanel ? "返回工作" : "完成交付"}</button>{can("RESUME_REPAIR") && <button className="button button-secondary" disabled={!canWriteTask || offline || busy} onClick={() => void resumeRepair()}>繼續維修</button>}</>}
+      {workflow.displayStatus === "PROCESSING" && <button className="button button-primary fluid-desktop-review" disabled={!canWriteTask || busy || !can("COMPLETE_REPAIR")} onClick={() => completePanel ? updatePanel(false) : void reviewResults()}>{completePanel ? "返回工作" : "核對維修成果"}</button>}
+      {workflow.displayStatus === "AWAITING_DELIVERY" && !controlPending && <><button className="button button-primary fluid-desktop-review" disabled={!canWriteTask || busy} onClick={() => completePanel ? updatePanel(false) : void reviewResults()}>{completePanel ? "返回工作" : "核對交付"}</button>{can("RESUME_REPAIR") && <button className="button button-secondary" disabled={!canWriteTask || offline || busy} onClick={() => void resumeRepair()}>繼續維修</button>}</>}
       {isClosed && <span className="workflow-closed-summary">維修已完成・已結案</span>}
     </div>{canWrite && !isClosed && <div className="workflow-tool-links">{can("PREPARE_REPORT") && <button type="button" className="button button-secondary" aria-expanded={assistantOpen} onClick={toggleAssistant}><Icon name="assistant" />{assistantOpen ? "收合 AI 助手" : "詢問 AI"}</button>}{can("ADD_NOTE") && <button className="button button-secondary" type="button" onClick={focusNote}><Icon name="plus" />新增紀錄</button>}</div>}</div>
     <div className="task-workspace-grid">
-    <section className="workflow-overview" aria-label="設備與警報">
+    <section className="workflow-overview fluid-equipment-pane" aria-label="設備與警報">
       <div className="task-panel-heading"><h2>設備與警報</h2><Link className="text-link" to={`/equipment/${encodeURIComponent(equipmentCode)}`}>設備明細</Link></div>
       {!isClosed && <WorkspaceEquipmentReadout key={equipmentCode} code={equipmentCode} workflowValid={isFresh && !workflowUnavailable} />}
       {isClosed && <p className="data-time-note">此案已結案；目前設備狀況不屬於歷史維修成果。</p>}
@@ -315,22 +330,30 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
         {!controlPending && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p className="workflow-control-ready" role="status">設備目前運轉中且沒有作用中警報；不需要再次送出恢復命令。</p>}
       </section>}
     </section>
-    <div className="task-work-column">
+    <div className="task-work-column fluid-work-pane">
+    <div className="fluid-work-content" hidden={completePanel}>
     {canWrite && !isClosed && (can("ADD_NOTE") || offline) && <section className="workflow-tools" aria-label="現場紀錄"><div className="task-panel-heading"><h2>本次工作</h2><span className="equipment-overline">文字／語音</span></div>
 
-      {can("ADD_NOTE") && <form className="workspace-note-form workflow-note-form" onSubmit={(event) => void addTextNote(event)}><label htmlFor="workspace-note">現場觀察或處理紀錄</label><textarea ref={noteInput} id="workspace-note" maxLength={4000} rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="輸入已實際觀察或完成的內容…" disabled={!canWriteTask} /><div className="note-actions"><span>{note.length} / 4000</span><VoiceInput remaining={4000 - note.length - (note ? 1 : 0)} disabled={!canWriteTask} onText={(text) => setNote((value) => value ? `${value}\n${text}` : text)} /><button className="button button-primary" disabled={!canWriteTask || busy || !note.trim()}>{busy ? "正在保存…" : "保存紀錄"}</button></div></form>}
+      {can("ADD_NOTE") && <form className="workspace-note-form workflow-note-form" onSubmit={(event) => void addTextNote(event)}><label htmlFor="workspace-note">現場觀察或處理紀錄</label><textarea ref={noteInput} id="workspace-note" maxLength={4000} rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="記錄剛才觀察到什麼、做了什麼…" disabled={!canWriteTask || busy} /><div className="note-actions"><span>{note.length} / 4000</span><VoiceInput remaining={4000 - note.length - (note ? 1 : 0)} disabled={!canWriteTask || busy || completePanel || mobileView === "device"} onText={(text) => setNote((value) => value ? `${value}\n${text}` : text)} /><button className="button button-primary" disabled={!canWriteTask || busy || !note.trim()}>{busy ? "正在保存…" : "保存紀錄"}</button></div></form>}
       {offline && <p className="workflow-control-blocker" role="status">目前裝置離線；工作紀錄可暫存，設備控制及正式確認會在連線恢復後重新核對。</p>}
     </section>}
 
-    {completePanel && <section className="workflow-completion-panel" aria-labelledby="workspace-completion-heading"><div className="workflow-completion-heading"><div><h2 ref={completionHeading} id="workspace-completion-heading" tabIndex={-1}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "完成交付" : "完成本次維修"}</h2><p>處理內容、結果和設備交付狀態都在這裡核對。</p></div><button type="button" className="button button-secondary" onClick={() => updatePanel(false)}>返回工作內容</button></div><div className="workflow-delivery-summary"><strong>設備交付狀態：{deliveryFreshnessLabel}</strong><span>{isFresh ? stateLabelText : `最後已知${stateLabelText}`} · {isFresh ? `${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報（非目前數量）`}</span>{workflow.blockers.map((blocker, index) => <p key={`${blocker.code}:${index}`}>{blocker.message}</p>)}{isFresh && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p>監控符合交付條件。送出最終確認會同時核對本次報告與現場恢復結果。</p>}</div>
-      {!isClosed && <a className="text-link" href="#workspace-equipment-controls">查看設備與警報操作</a>}
-      {pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>請先恢復連線並完成同步，再正式確認維修結果。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}
-      {controlPending ? <div className="workflow-control-blocker" role="status"><p>控制命令仍在等待設備回覆。此期間不能再送控制命令或正式確認維修；仍可編輯草稿與新增紀錄。收到有效回報後會自動重新核對。</p>{can("ADD_NOTE") && <button type="button" className="button button-secondary" onClick={focusNote}>新增工作紀錄</button>}</div> : null}<WorkspaceReportPage key={incidentId} user={user} embedded workflow={workflow} workflowUnavailable={workflowUnavailable} onWorkflowRefresh={() => void refresh()} /></section>}
-    <section className="workflow-activity-section"><div className="workflow-section-heading"><div><h2 ref={activityHeading} tabIndex={-1}>工作紀錄</h2><p>已保存的現場觀察、狀態更新、控制結果與正式報告</p></div><span>{activities.length + pendingEvents.length} 筆</span></div>{pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>正式確認前請先恢復連線並同步。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}<ActivityTimeline activities={activities} hasMore={false} loadingMore={false} onLoadMore={() => undefined} recordPath={(recordId) => `/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(recordId)}`} />{activities.length === 0 && pendingEvents.length === 0 && <EmptyState title="目前尚無工作紀錄" detail="接手後可直接新增紀錄，也可以完成時一次補充。" />}</section>
+    <section className="workflow-activity-section"><div className="workflow-section-heading"><div><h2 ref={activityHeading} tabIndex={-1}>工作紀錄</h2><p>已保存的現場觀察、狀態更新、控制結果與正式報告</p></div><span>{activities.length + pendingEvents.length} 筆</span></div>{pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>正式確認前請先恢復連線並同步。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}<ActivityTimeline activities={[...activities].reverse()} hasMore={false} loadingMore={false} onLoadMore={() => undefined} recordPath={(recordId) => `/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(recordId)}`} />{activities.length === 0 && pendingEvents.length === 0 && <EmptyState title="目前尚無工作紀錄" detail="接手後可直接新增紀錄，也可以完成時一次補充。" />}</section>
     {workflow.latestRecord && <section className="workflow-latest-record"><div><h2>最近正式紀錄</h2><p>{workflow.latestRecord.recordNo} · {resultLabel(workflow.latestRecord.result)} · {timeLabel(workflow.latestRecord.confirmedAt)}</p><p>{workflow.latestRecord.actionTaken}</p></div><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(workflow.latestRecord.id)}`}>查看正式紀錄</Link></section>}
+    </div>
+    {(reportMounted || completePanel) && <section hidden={!completePanel} className="workflow-completion-panel" aria-labelledby="workspace-completion-heading"><div className="workflow-completion-heading"><div><h2 ref={completionHeading} id="workspace-completion-heading" tabIndex={-1}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "完成交付" : "維修成果"}</h2><p>核對由本次工作帶入的內容，不必重新敘述。</p></div><button type="button" className="button button-secondary" onClick={() => updatePanel(false)}>返回工作</button></div><div className="workflow-delivery-summary"><strong>設備交付狀態：{deliveryFreshnessLabel}</strong><span>{isFresh ? stateLabelText : `最後已知${stateLabelText}`} · {isFresh ? `${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報（非目前數量）`}</span>{workflow.blockers.map((blocker, index) => <p key={`${blocker.code}:${index}`}>{blocker.message}</p>)}{isFresh && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p>監控符合交付條件。送出最終確認會同時核對本次報告與現場恢復結果。</p>}</div>
+      {!isClosed && <button type="button" className="text-button" onClick={()=>{setMobileView("device");window.requestAnimationFrame(()=>document.getElementById("workspace-equipment-controls")?.scrollIntoView({block:"start"}));}}>查看設備與警報操作</button>}
+      {pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>請先恢復連線並完成同步，再正式確認維修結果。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}
+      {controlPending ? <div className="workflow-control-blocker" role="status"><p>控制命令仍在等待設備回覆。此期間不能再送控制命令或正式確認維修；仍可編輯草稿與新增紀錄。收到有效回報後會自動重新核對。</p>{can("ADD_NOTE") && <button type="button" className="button button-secondary" onClick={focusNote}>新增工作紀錄</button>}</div> : null}<WorkspaceReportPage key={`${incidentId}:${workflow.latestRecord?.id || "first"}:${incident.status === "IN_REPAIR" ? "repair" : "delivery"}`} user={user} embedded active={completePanel && mobileView !== "device"} newWork={newWork} workflow={workflow} workflowUnavailable={workflowUnavailable} onAttemptSaved={()=>{setNewWork([]);setReportMounted(false);updatePanel(false);}} onWorkflowRefresh={() => void refresh()} /></section>}
     </div>
     {assistantMounted && !isClosed && <ContextAssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} equipmentCode={equipmentCode}><AssistantPage key={incidentId} user={user} embeddedContext={{ incidentId, equipmentCode }} onSaveWorkNote={async text => pushActivity({ text, source: "TEXT" })} /></ContextAssistantPanel>}
     </div>
+    {!isClosed && <nav className="fluid-task-dock" aria-label="案件工具">
+      <button type="button" aria-pressed={mobileView==="work"&&!completePanel&&!assistantOpen} onClick={()=>{setAssistantOpen(false);updatePanel(false);}}><Icon name="maintenance" size={21}/>工作</button>
+      <button type="button" aria-pressed={mobileView==="device"&&!assistantOpen} onClick={()=>{setAssistantOpen(false);setMobileView("device");}}><Icon name="monitor" size={21}/>設備{newAlarms.length>0&&<span className="fluid-dock-alert">{newAlarms.length}</span>}</button>
+      <button type="button" aria-pressed={assistantOpen} onClick={()=>{setAssistantMounted(true);setAssistantOpen(true);}}><Icon name="assistant" size={21}/>AI</button>
+      <button type="button" aria-pressed={mobileView==="work"&&completePanel&&!assistantOpen} disabled={busy || (!can("COMPLETE_REPAIR") && workflow.displayStatus!=="AWAITING_DELIVERY")} onClick={()=>{setAssistantOpen(false);void reviewResults();}}><Icon name="knowledge" size={21}/>成果</button>
+    </nav>}
   </main>;
 }
 

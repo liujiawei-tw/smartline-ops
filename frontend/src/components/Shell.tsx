@@ -64,7 +64,7 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => Promise<
         <div className="simulation-notice"><span className="notice-symbol" aria-hidden="true">i</span><span>模擬產線環境 · 畫面數據及設備文件為作品集模擬內容，不連接實體機台。</span></div>
         <div className="route-content" id="main-content" tabIndex={-1}><Outlet /></div>
       </div>
-      {showMore && !isWorkspaceTask && <nav className="mobile-more-menu" id="mobile-more-menu" aria-label="更多功能">{secondaryLinks.map((item) => <NavigationLink item={item} key={item.to} mobile onNavigate={() => setShowMore(false)} />)}</nav>}
+      {showMore && !isWorkspaceTask && <nav className="mobile-more-menu" id="mobile-more-menu" aria-label="更多功能">{navigation.more.map((item) => <NavigationLink item={item} key={item.to} mobile onNavigate={() => setShowMore(false)} />)}</nav>}
       <nav className={`mobile-nav${isOperator ? " mobile-nav-operator" : ""}`} aria-label="手機導覽">
         {navigation.mobile.map((item) => <NavigationLink item={item} key={item.to} mobile />)}
         <button type="button" className={`mobile-nav-item mobile-more-trigger${showMore ? " active" : ""}`} aria-expanded={showMore} aria-controls="mobile-more-menu" onClick={() => setShowMore((value) => !value)}><span className="more-nav-symbol" aria-hidden="true">···</span><small>更多</small></button>

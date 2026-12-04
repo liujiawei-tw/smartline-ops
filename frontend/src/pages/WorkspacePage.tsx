@@ -288,8 +288,8 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
     </section>
     <div className="task-command-bar"><div className="workflow-main-action">
       {workflow.displayStatus === "PENDING" && <button className="button button-primary" disabled={!canWriteTask || (!can("ACCEPT_INCIDENT") && !(newAlarms.length > 0 && can("REVIEW_NEW_ALARMS"))) || offline || busy} onClick={() => void accept()}>{busy ? "正在接手…" : newAlarms.length ? "確認關聯新警報並接手" : "接手處理"}</button>}
-      {workflow.displayStatus === "PROCESSING" && !controlPending && <button className="button button-primary" disabled={!canWriteTask} onClick={() => updatePanel(true)}>完成維修</button>}
-      {workflow.displayStatus === "AWAITING_DELIVERY" && !controlPending && <><button className="button button-primary" disabled={!canWriteTask} onClick={() => updatePanel(true)}>完成交付</button>{can("RESUME_REPAIR") && <button className="button button-secondary" disabled={!canWriteTask || offline || busy} onClick={() => void resumeRepair()}>繼續維修</button>}</>}
+      {workflow.displayStatus === "PROCESSING" && !controlPending && <button className="button button-primary" disabled={!canWriteTask} onClick={() => updatePanel(!completePanel)}>{completePanel ? "返回工作" : "完成維修"}</button>}
+      {workflow.displayStatus === "AWAITING_DELIVERY" && !controlPending && <><button className="button button-primary" disabled={!canWriteTask} onClick={() => updatePanel(!completePanel)}>{completePanel ? "返回工作" : "完成交付"}</button>{can("RESUME_REPAIR") && <button className="button button-secondary" disabled={!canWriteTask || offline || busy} onClick={() => void resumeRepair()}>繼續維修</button>}</>}
       {isClosed && <span className="workflow-closed-summary">維修已完成・已結案</span>}
     </div>{canWrite && !isClosed && <div className="workflow-tool-links">{can("PREPARE_REPORT") && <button type="button" className="button button-secondary" aria-expanded={assistantOpen} onClick={toggleAssistant}><Icon name="assistant" />{assistantOpen ? "收合 AI 助手" : "詢問 AI"}</button>}{can("ADD_NOTE") && <button className="button button-secondary" type="button" onClick={focusNote}><Icon name="plus" />新增紀錄</button>}</div>}</div>
     <div className="task-workspace-grid">
@@ -340,7 +340,6 @@ function AlarmGroup({ title, alarms, emptyText, tone }: { title: string; alarms:
   return <section className={`workflow-alarm-group${tone === "new" ? " is-new" : ""}`}><h3>{title}</h3>{alarms.length ? <ul>{alarms.map((alarm) => <li key={alarm.occurrenceId}><span><strong>{alarm.code || "歷史警報資料缺失"}</strong>{alarm.title && <span>{alarm.title}</span>}{tone === "new" && <small>{alarm.severity === "FAULT" ? "故障" : "警告"} · 發生於 {timeLabel(alarm.raisedAt)}（台灣時間 UTC+8）</small>}</span><span className={`workflow-alarm-status ${alarm.status === "ACTIVE" ? "is-active" : ""}`}>{alarm.status === "ACTIVE" ? "作用中" : "已解除"}</span></li>)}</ul> : <p>{emptyText}</p>}</section>;
 }
 
-function severityRank(value: string) { return value === "FAULT" ? 0 : value === "WARNING" ? 1 : 2; }
 function statusLabel(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "處理中", IN_REPAIR: "處理中", RESOLVED: "維修完成・待交付", CLOSED: "已結案" })[status]; }
 function displayStatusLabel(status: WorkflowSnapshot["displayStatus"]) { return ({ PENDING: "待處理", PROCESSING: "處理中", AWAITING_DELIVERY: "維修完成・待交付", CLOSED: "已結案" })[status]; }
 function stateLabel(state: NonNullable<WorkflowSnapshot["equipment"]["operatingState"]>) { return ({ RUNNING: "運轉中", IDLE: "待機", STOPPED: "停止", MAINTENANCE: "維護中", OFFLINE: "離線" })[state]; }

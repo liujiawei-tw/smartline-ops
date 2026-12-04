@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, openMonitoringStream } from "../../api";
+import { api } from "../../api";
 import { metricLabel, timeLabel } from "../../lib/presentation";
 import type { EquipmentDetails, TelemetryItem } from "../../types";
 import { EquipmentReadout } from "./EquipmentReadout";
@@ -12,7 +12,6 @@ export function WorkspaceEquipmentReadout({ code, workflowValid }: { code: strin
   const [trendError, setTrendError] = useState(false);
   useEffect(() => {
     let alive = true, busy = false;
-    let timer: number | undefined;
     const read = async () => {
       if (busy || !alive || document.visibilityState !== "visible") return;
       busy = true;
@@ -21,12 +20,9 @@ export function WorkspaceEquipmentReadout({ code, workflowValid }: { code: strin
       finally { busy = false; }
     };
     void read();
-    const stop = openMonitoringStream(event => {
-      if (event.type === "maintenance.changed" || (event.equipmentCodes?.length && !event.equipmentCodes.includes(code))) return;
-      if (timer === undefined) timer = window.setTimeout(() => { timer = undefined; void read(); }, 700);
-    }, () => undefined);
     const poll = window.setInterval(() => void read(), 5000);
-    return () => { alive = false; stop(); window.clearTimeout(timer); window.clearInterval(poll); };
+    const onVisible = () => { if (document.visibilityState === "visible") void read(); }; document.addEventListener("visibilitychange", onVisible);
+    return () => { alive = false; window.clearInterval(poll); document.removeEventListener("visibilitychange", onVisible); };
   }, [code]);
   useEffect(() => {
     if (!trendOpen) return;

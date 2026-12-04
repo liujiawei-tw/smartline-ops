@@ -419,3 +419,9 @@
 - PASS（隔離 QA 收尾）：失敗驗收留下的 `INC-20261204-7605d77a`、`INC-20261204-4ba56012`、`INC-20261204-e6cd0df8` 均由獨立工程師清理帳號透過正式 API 各保存 MR 並完成交付結案；三筆 QA 歷史保留，清理帳號停用。唯讀核對 2026-12-04 新建事件沒有未結案項目，`qa_natural_*` 沒有啟用帳號。使用者事件 `INC-20261203-29ae10be` 仍 CLOSED/version 3、2 筆原 MR，未修改。
 - 使用者指示：前兩筆失敗驗收不再重做。兩筆 QA 事件已安全收尾；Gemini 首輪語意穩定性、最終聊天確認的真實閉環與 30 題 A/B/C 語義評分保留 FAIL／NOT_RUN，不以單元測試或之前版本的 PASS 取代。
 - 仍待驗收：R11 真實 stale/斷流/命令延遲、R13 REST/MCP/legacy 同 gate、R15 跨入口 canonical 與版本衝突、R16 >100 筆/舊連結/CLOSED 唯讀全矩陣、R17 真實 AI/MCP 故障、R18 三指定 viewport 的 S04/S09 各自完整任務及鍵盤/觸控；R06 離線/語音/失敗後保留輸入，R14 真實部分成功故障注入，S04 全流程與 30 題評分。實體設備觸控與獨立新手研究仍 NOT_RUN。未 push、merge 或部署。
+
+## 2026-12-04 V3 其餘隔離 API 驗收
+
+- R11/R13 PARTIAL PASS：`python -u scripts/validate/r11-r13-isolated.py` 真實 HTTP/DB 15 項斷言通過。RB-001 隔離 QA `INC-20261204-2f056804` 在無 MR 時交付 409、未明確人工確認 400；保存 RESOLVED MR 後暫停 industrial 推送 19 秒，workflow 顯示 STALE、交付不可用，DB `observed_at` 未被 heartbeat 延長，直接 POST 交付 409 並具體說明逾時。解除暫停後新快照 FRESH，正式 API 交付結案。QA 帳號停用、事件 CLOSED。控制命令延遲及前端 stale UI 未跑；R13 MCP/Chat/legacy、警報/STOPPED/新變化全矩陣仍 NOT_RUN。
+- R15/R16 PARTIAL PASS：`python -u scripts/validate/r15-r16-isolated.py` 真實 HTTP/DB 30 項斷言通過。119 筆既有 MR 以 50/50/19 三頁取得，總數與去重一致；舊 INC/MR 編號 resolve 與舊 MR GET 通過。OPERATOR mine filter、報修活動來源，同工程師重進工作台沿用 canonical 草稿；另一工程師不能讀，舊 version PATCH 409 且人工稿不被覆蓋。隔離 QA `INC-20261204-3bb9ce04` 正式一筆 `MR-20261204-12ff6305` 後交付 CLOSED，CLOSED 建草稿/狀態回退 409；三個 QA 帳號停用，使用者事件未修改。AI+工作台共用草稿、AI 候選、legacy alternate、紀錄中心 UI/時間視覺仍 NOT_RUN。
+- R12 PARTIAL PASS：`python -u scripts/validate/r12-occurrence-isolated.py` 在隔離 QA 模擬事件 `INC-20261204-567e54b6`、`INC-20261204-02d84495` 驗證 VS-E001 舊 occurrence `8d162f26` 預覽後解除，再次觸發得新 occurrence `1bddd4b8`；舊 preview confirm 409、新警報維持 ACTIVE，workflow 將原已解除關聯與新作用中項目分列。清除／復機後第一事件正式 MR+CLOSED，再次觸發第三 occurrence `3afc2b3a` 建立新事件 ID；第二事件亦正式 MR+CLOSED。最終 VS-001/RB-001 RUNNING、0 active faults；兩筆 QA 事件各 1 MR、帳號停用，使用者事件仍 CLOSED/2 MR。完整 UI 復發任務尚 NOT_RUN。

@@ -524,3 +524,8 @@
 - 使用者提供真實 Flyway 歷史：V11 equipment_maintenance_requests -1525832317；V12 chat_message_requests -994557346；V13 pending_equipment_reports -1932596972。遠端缺少前兩份，最後一份錯編為 V11。此為兩套 migration 編排未整合，不適用 checksum reconciliation。
 - GitHub 現有分支、相關舊提交／PR 與可取得的附件均未找到原始 V11/V12。已撤除錯誤 repair 腳本及其隔離測試。新增本機原文還原程序與 CI migration-history gate：驗證既有 V1–V13 檔名與 checksum，缺原文時拒絕發布。未找回原始檔前不移動遠端 migration，避免提交不完整歷史。
 - 尚未執行本機原文還原或實際 Flyway 啟動。既有 DB 歷史不需變更，其他環境須獨立核對。
+
+
+### Migration 歷史原文已還原
+- 本機 recovery 程序從 Git／建置產物找回原始 V11、V12、V13，V1-V13 檔名與 Flyway checksum 均通過與已知資料庫歷史比對。
+- 未修改 flyway_schema_history、未執行任何 SQL、未刪除資料；實際 Flyway 啟動與本機後端運作仍須驗證。

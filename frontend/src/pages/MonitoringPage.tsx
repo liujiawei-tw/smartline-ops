@@ -68,7 +68,7 @@ export function MonitoringPage({ user }: { user: User }) {
       const result = await api.requestMaintenance({ equipmentCode: code, clientRequestId, incidentId });
       requestIds.current.delete(code);
       void api.activeIncidents().then(setActiveCases).catch(() => undefined);
-      setRequestMessage({ text: `${result.incident.incidentNo} 已記錄 · ${equipmentStatus(result.incident.status)}`, incidentId: result.incident.id, incidentNo: result.incident.incidentNo });
+      setRequestMessage(result.incident ? { text: `${result.incident.incidentNo} 已記錄 · ${equipmentStatus(result.incident.status)}`, incidentId: result.incident.id, incidentNo: result.incident.incidentNo } : { text: "已保存現場回報，等待工程師核對歸屬，可在我的報修查看。" });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "報修尚未送出。請重試或查看我的報修。";
       const candidates = cause instanceof ApiError ? cause.candidateIncidents || [] : [];

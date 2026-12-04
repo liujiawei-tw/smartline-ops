@@ -15,7 +15,7 @@ const STATUS_OPTIONS: Array<{ value: StatusGroup; label: string }> = [
   { value: "PENDING_CLOSE", label: "待交付" }, { value: "CLOSED", label: "已結案" },
 ];
 
-export function MaintenancePage(_props: { user: User }) {
+export function MaintenancePage({ user }: { user: User }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [query, setQuery] = useState(searchParams.get("q") || "");
@@ -24,6 +24,7 @@ export function MaintenancePage(_props: { user: User }) {
   const [equipmentCode, setEquipmentCode] = useState(searchParams.get("equipmentCode") || "");
   const [page, setPage] = useState(() => validPage(searchParams.get("page")));
   const [items, setItems] = useState<IncidentSummary[]>([]);
+  const [pendingReports, setPendingReports] = useState<import("../types").PendingEquipmentReport[]>([]);
   const [counts, setCounts] = useState<IncidentSummaryCounts>({ active: 0, pendingClose: 0, closed: 0 });
   const [equipment, setEquipment] = useState<Array<{ code: string; name: string }>>([]);
   const [totalElements, setTotalElements] = useState(0);
@@ -80,6 +81,13 @@ export function MaintenancePage(_props: { user: User }) {
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
+    if (user.role !== "OPERATOR" || !mine) return;
+    let alive = true;
+    const refresh = () => { void api.pendingReports().then(rows => { if (alive) setPendingReports(rows); }).catch(() => undefined); };
+    refresh(); const timer = window.setInterval(refresh, 15000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [user.role, mine]);
+  useEffect(() => {
     let active = true;
     api.lines().then((lines) => {
       if (active) setEquipment(lines.lines.flatMap((line) => line.equipment.map((item) => ({ code: item.code, name: item.name }))));
@@ -122,6 +130,7 @@ export function MaintenancePage(_props: { user: User }) {
     </header>
     <div className="records-scope-toggle"><Link className={!mine ? "is-selected" : ""} to="/maintenance">全部可讀事件</Link><Link className={mine ? "is-selected" : ""} to="/maintenance?mine=1">我的報修</Link></div>
 
+    {user.role === "OPERATOR" && mine && pendingReports.length > 0 && <section className="section-block card-section"><h2>設備層回報</h2>{pendingReports.map(item => <article className="engineer-task-row" key={item.id}><div><strong>{item.equipmentCode}</strong><p>{item.description || "設備異常回報"}</p><small>{timeLabel(item.reportedAt)}</small></div>{item.resolvedIncidentId ? <Link to={`/maintenance/${item.resolvedIncidentId}`}>已歸屬 · 查看進度</Link> : <span>已保存，待工程師核對</span>}</article>)}</section>}
     <section className="records-counts" aria-label="事件狀態統計">
       <button type="button" className={`records-count${status === "ACTIVE" ? " is-active" : ""}`} aria-pressed={status === "ACTIVE"} onClick={() => chooseStatus("ACTIVE")}><span>進行中</span><strong>{counts.active}</strong></button>
       <button type="button" className={`records-count${status === "PENDING_CLOSE" ? " is-active" : ""}`} aria-pressed={status === "PENDING_CLOSE"} onClick={() => chooseStatus("PENDING_CLOSE")}><span>待交付</span><strong>{counts.pendingClose}</strong></button>

@@ -23,6 +23,7 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyCode, setBusyCode] = useState("");
+  const [pendingReports, setPendingReports] = useState<import("../types").PendingEquipmentReport[]>([]);
   const [requestCandidates, setRequestCandidates] = useState<MaintenanceRequestCandidate[]>([]);
   const requestIds = useRef(new Map<string, string>());
   const requestIdFor = (key: string) => {
@@ -33,9 +34,10 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
     return next;
   };
   const load = useCallback(async () => {
-    const results = await Promise.allSettled([api.lines(), api.activeIncidents()]);
+    const results = await Promise.allSettled([api.lines(), api.activeIncidents(), api.pendingReports()]);
     if (results[0].status === "fulfilled") setLines(results[0].value);
     if (results[1].status === "fulfilled") setIncidents(results[1].value);
+    if (results[2].status === "fulfilled") setPendingReports(results[2].value);
     const failure = results.find((item) => item.status === "rejected");
     setError(failure?.status === "rejected" ? errorText(failure.reason) : "");
     setLoading(false);
@@ -126,6 +128,7 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
     <header className="workspace-heading"><div><h1>現場工作台</h1><p>優先處理待接手事件、進行中維修與設備異常</p></div><Link className="button button-secondary" to="/monitoring">查看全部設備</Link></header>
     {error && <ErrorNotice message={error} onRetry={() => void load()} />}
     {requestCandidates.length > 0 && <ul className="workspace-incident-candidates" aria-label="選擇維修事件">{requestCandidates.map((candidate) => <li key={candidate.id}><span><strong>{candidate.incidentNo}</strong> · {statusLabel(candidate.status)} · {candidate.equipmentCode}</span><button type="button" className="button button-secondary" onClick={() => navigate(`/workspace/${candidate.id}`)}>查看並處理</button></li>)}</ul>}
+    {pendingReports.length > 0 && <section className="workspace-section"><h2>待核對現場回報</h2><div className="engineer-task-list">{pendingReports.map(item => <article className="engineer-task-row" key={item.id}><div><strong>{item.equipmentCode} · {item.actorName}</strong><small>{timeLabel(item.reportedAt)}</small><p>{item.description || "設備異常回報"}</p></div><div>{item.candidates.map(candidate => <button key={candidate.id} type="button" className="button button-secondary" disabled={Boolean(busyCode)} onClick={async () => {setBusyCode(item.id); try { await api.resolvePendingReport(item.id,{incidentId:candidate.id,version:candidate.version}); await load(); } catch(cause){setError(errorText(cause));} finally{setBusyCode("");}}}>納入 {candidate.incidentNo} · {statusLabel(candidate.status)}</button>)}{!item.candidates.length && <Link to={`/equipment/${encodeURIComponent(item.equipmentCode)}`}>查看設備及建立新事件</Link>}</div></article>)}</div></section>}
     <section className="workspace-summary" aria-label="維修任務摘要"><div><span>需立即處理</span><strong>{urgent.length}</strong></div><div><span>我的維修</span><strong>{mine.length}</strong></div><div><span>待交付</span><strong>{awaitingDelivery.length}</strong></div></section>
     <section className="workspace-section"><div className="workspace-section-title"><h2>需要立即處理</h2><span>{urgent.length} 件</span></div>{urgent.length ? <div className="engineer-task-list">{urgent.map(taskCard)}</div> : <EmptyState title="目前沒有已知緊急待接手案件" />}</section>
     <section className="workspace-section"><div className="workspace-section-title"><h2>我的維修</h2><span>{mine.length} 件</span></div>{mine.length ? <div className="engineer-task-list">{mine.map(taskCard)}</div> : <EmptyState title="目前沒有自己接手的維修" />}</section>

@@ -161,3 +161,5 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - GET /api/incidents/{id}/workspace-report-sources：ENGINEER/ADMIN；只回本輪尚未形成正式紀錄的 NOTE/CHECK_RESULT。現場報修觀察仍保留於活動，不納入 AI 實際處理正文。編輯器不再等待完整歷史分頁。
 
 - GET /api/chat/sessions/{id}/messages 增加選用 order=desc（預設 asc 保持相容）；頁面以最新訊息優先讀取，畫面依時間正序呈現，仍由後端驗證 session owner。
+
+- 多候選報修：POST /api/maintenance/requests 可回 HTTP 202（incident=null、pendingReportId），原始回報耐久保存。GET /api/maintenance/pending-reports 對 OPERATOR 僅本人，工程角色取得未歸屬回報及最新候選；POST .../{id}/resolve {incidentId,version} 僅工程角色，交易內保留原回報者及時間、建立唯一 REPORT_REQUESTED 並記錄歸屬人，重送不重複寫入。

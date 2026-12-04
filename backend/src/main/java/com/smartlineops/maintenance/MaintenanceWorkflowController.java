@@ -26,7 +26,20 @@ public class MaintenanceWorkflowController {
     public ResponseEntity<MaintenanceWorkflowService.RequestResponse> request(
             @RequestBody MaintenanceWorkflowService.RequestCreate request, Authentication authentication) {
         MaintenanceWorkflowService.RequestResponse response = workflow.request(request, authentication);
-        return ResponseEntity.status(response.created() ? HttpStatus.CREATED : HttpStatus.OK).body(response);
+        return ResponseEntity.status(response.pendingReportId() != null && response.incident() == null ? HttpStatus.ACCEPTED : response.created() ? HttpStatus.CREATED : HttpStatus.OK).body(response);
+    }
+
+    @GetMapping("/api/maintenance/pending-reports")
+    @PreAuthorize("hasAnyRole('OPERATOR','ENGINEER','ADMIN')")
+    public java.util.List<MaintenanceWorkflowService.PendingReportView> pendingReports(Authentication authentication) {
+        return workflow.pendingReports(authentication);
+    }
+
+    @PostMapping("/api/maintenance/pending-reports/{id}/resolve")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public MaintenanceWorkflowService.RequestResponse resolvePending(@PathVariable UUID id,
+            @RequestBody MaintenanceWorkflowService.ResolvePendingRequest request, Authentication authentication) {
+        return workflow.resolvePendingReport(id, request, authentication);
     }
 
     @PostMapping("/api/maintenance/requests/accept")

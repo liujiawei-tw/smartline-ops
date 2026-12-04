@@ -229,10 +229,20 @@ export interface WorkflowSnapshot {
   updatedAt: string;
 }
 
+export interface PendingEquipmentReport {
+  id: string;
+  equipmentCode: string;
+  actorName: string;
+  description?: string | null;
+  reportedAt: string;
+  resolvedIncidentId?: string | null;
+  candidates: MaintenanceRequestCandidate[];
+}
 export interface MaintenanceRequestResponse {
-  incident: Incident;
+  incident: Incident | null;
   created: boolean;
-  requestActivityId: string;
+  requestActivityId: string | null;
+  pendingReportId?: string | null;
   candidateIncidents?: IncidentSummary[];
 }
 

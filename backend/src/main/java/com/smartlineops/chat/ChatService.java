@@ -381,9 +381,13 @@ public class ChatService {
                             UUID clientRequestId = request.clientRequestId() == null ? UUID.randomUUID() : request.clientRequestId();
                             var saved = maintenanceWorkflowService.request(new MaintenanceWorkflowService.RequestCreate(
                                     equipmentCode, request.text().trim(), clientRequestId, contextIncidentId), authentication);
-                            contextIncidentId = saved.incident().id();
-                            result.put("text", (saved.created() ? "已通知維修，案件 " : "已將現場觀察追加至案件 ")
-                                    + saved.incident().incidentNo() + "。目前狀態：" + statusLabel(saved.incident().status()) + "。");
+                            if (saved.incident() == null) {
+                                result.put("text", "已保存設備異常回報，等待工程師核對歸屬；可在我的報修查看進度。");
+                            } else {
+                                contextIncidentId = saved.incident().id();
+                                result.put("text", (saved.created() ? "已通知維修，案件 " : "已將現場觀察追加至案件 ")
+                                        + saved.incident().incidentNo() + "。目前狀態：" + statusLabel(saved.incident().status()) + "。");
+                            }
                         } catch (MaintenanceWorkflowService.AmbiguousIncidentException exception) {
                             result.put("type", "NEEDS_INFO");
                             result.put("text", exception.getMessage() + "請選擇：" + exception.candidates().stream()

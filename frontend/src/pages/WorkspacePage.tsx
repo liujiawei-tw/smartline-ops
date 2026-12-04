@@ -223,20 +223,19 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   }, [completePanel, loading]);
 
   const pushActivity = async (payload: Record<string, unknown>) => {
-    if (!workflow || !canWrite || workflow.incident.status === "CLOSED" || !workflow.allowedActions.includes("ADD_NOTE")) return;
+    if (!workflow || !canWrite || workflow.incident.status === "CLOSED" || !workflow.allowedActions.includes("ADD_NOTE")) return false;
     const item: PendingWorkspaceEvent = { id: crypto.randomUUID(), incidentId, kind: "NOTE", payload, clientEventId: crypto.randomUUID(), userId: user.id, createdAt: new Date().toISOString() };
     if (!navigator.onLine) {
-      try { await addPending(item); setNotice("已保存在此裝置，連線後會重新同步。請在正式確認前同步完成。"); }
-      catch { setError("此裝置暫存空間不足；請先複製紀錄文字，恢復連線後再送出。"); }
-      await updateOutbox(); return;
+      try { await addPending(item); setNotice("已保存在此裝置，連線後會重新同步。請在正式確認前同步完成。"); await updateOutbox().catch(() => undefined); return true; }
+      catch { setError("此裝置暫存空間不足；請先複製紀錄文字，恢復連線後再送出。"); return false; }
     }
     setBusy(true); setError(""); setNotice("");
-    try { await api.createIncidentActivity(incidentId, item); setNotice("紀錄已保存至維修事件。"); await refresh(); }
+    try { await api.createIncidentActivity(incidentId, item); setNotice("紀錄已保存至維修事件。"); await refresh(); return true; }
     catch (cause) {
       if (!(cause instanceof ApiError) || cause.status >= 500) {
-        try { await addPending(item); setNotice("伺服器連線中斷，紀錄已暫存在此裝置。"); await updateOutbox(); }
-        catch { setError("紀錄未能送達且裝置暫存空間已滿，請複製內容並重試。"); }
-      } else setError(errorText(cause));
+        try { await addPending(item); setNotice("伺服器連線中斷，紀錄已暫存在此裝置。"); await updateOutbox().catch(() => undefined); return true; }
+        catch { setError("紀錄未能送達且裝置暫存空間已滿，請複製內容並重試。"); return false; }
+      } else { setError(errorText(cause)); return false; }
     } finally { setBusy(false); }
   };
 
@@ -321,7 +320,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   const newAlarms = workflow.newActiveAlarms || [];
   const activeAlarms = workflow.activeAlarms || [];
   const deliveryFreshnessLabel = !workflow.equipment.freshness || workflow.equipment.freshness === "UNAVAILABLE" ? "監控資料不可用" : !isFresh ? "最後已知狀態（資料逾時）" : "即時資料有效";
-  const addTextNote = async (event: FormEvent) => { event.preventDefault(); const text = note.trim(); if (!text) return; await pushActivity({ text, source: "TEXT" }); setNote(""); setNoteOpen(false); };
+  const addTextNote = async (event: FormEvent) => { event.preventDefault(); const text = note.trim(); if (!text) return; if (await pushActivity({ text, source: "TEXT" })) { setNote(""); setNoteOpen(false); } };
 
   return <main className="page field-workspace workflow-workspace">
     <div className="workspace-back"><Link to="/workspace">← 回到工作台</Link><span>{incident.incidentNo}</span></div>

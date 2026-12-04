@@ -10,6 +10,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.eq;
+import org.mockito.ArgumentCaptor;
 
 import java.time.Instant;
 import java.util.List;
@@ -78,6 +80,61 @@ class MaintenanceConfirmationServiceTest {
         verify(mcpProtocolClient, never()).call(anyString(), anyString(), anyMap());
     }
 
+    @Test
+    void feedbackFailureRetryResumesExistingRecordWithoutReissuingCreate() {
+        ApiDtos.MaintenanceRecordResponse record = record("RESOLVED");
+        when(maintenanceService.getDraft(draftId, engineer)).thenReturn(draft("RESOLVED"), confirmedDraft(record.id()));
+        when(maintenanceService.getIncident(incidentId)).thenReturn(incident("IN_REPAIR"));
+        when(maintenanceService.patchDraft(eq(draftId), eq(1), anyMap(), anyMap(), eq(engineer)))
+                .thenReturn(draft("RESOLVED", 2, true, true));
+        when(maintenanceService.prepareDraftConfirmation(draftId, 2, engineer)).thenReturn("confirmation-token");
+        when(mcpUserScopeRegistry.issue(engineer)).thenReturn("scope");
+        when(mcpProtocolClient.call(anyString(), anyString(), anyMap())).thenReturn(
+                new McpProtocolClient.ToolCallResult(null, false, 0),
+                new McpProtocolClient.ToolCallResult(null, true, 503));
+        when(maintenanceService.confirmationStatus(draftId, engineer)).thenReturn(
+                new ApiDtos.MaintenanceConfirmationResponse(draftId, "INCOMPLETE", record, incidentId,
+                        "IN_REPAIR", false, false, "紀錄已建立，附帶回饋待同步", true));
+        when(maintenanceService.latestRecordId(incidentId)).thenReturn(record.id());
+        MaintenanceConfirmationService.ConfirmRequest request = request("SAVE_REPAIR", null);
+
+        assertThatThrownBy(() -> service.confirm(draftId, request, engineer))
+                .isInstanceOf(ApiException.class)
+                .hasFieldOrPropertyWithValue("code", "SERVICE_UNAVAILABLE");
+        assertThat(service.confirm(draftId, request, engineer).id()).isEqualTo(record.id());
+
+        verify(mcpProtocolClient, times(2)).call(anyString(), anyString(), anyMap());
+        verify(maintenanceService, never()).confirmedDraftRecord(draftId, engineer);
+    }
+
+    @Test
+    void lostDeliveryResponseRetryUsesOriginalRecordAndRequestId() {
+        ApiDtos.MaintenanceRecordResponse record = record("RESOLVED");
+        when(maintenanceService.getDraft(draftId, engineer)).thenReturn(confirmedDraft(record.id()));
+        when(maintenanceService.confirmationStatus(draftId, engineer)).thenReturn(
+                new ApiDtos.MaintenanceConfirmationResponse(draftId, "COMPLETE", record, incidentId,
+                        "CLOSED", true, true, "已完成", false));
+        when(maintenanceService.latestRecordId(incidentId)).thenReturn(record.id());
+        when(maintenanceService.getIncident(incidentId)).thenReturn(incident("CLOSED"));
+        UUID requestId = UUID.randomUUID();
+        MaintenanceConfirmationService.ConfirmRequest request = new MaintenanceConfirmationService.ConfirmRequest(
+                1, "COMPLETE_DELIVERY", requestId, 3, true,
+                new MaintenanceConfirmationService.DeliveryConfirmation(true), null);
+
+        assertThat(service.confirm(draftId, request, engineer).id()).isEqualTo(record.id());
+        assertThat(service.confirm(draftId, request, engineer).id()).isEqualTo(record.id());
+
+        ArgumentCaptor<MaintenanceWorkflowService.DeliveryRequest> requests = ArgumentCaptor.forClass(
+                MaintenanceWorkflowService.DeliveryRequest.class);
+        verify(workflowService, times(2)).completeDelivery(eq(incidentId), requests.capture(), eq(engineer));
+        assertThat(requests.getAllValues()).allSatisfy(value -> {
+            assertThat(value.recordId()).isEqualTo(record.id());
+            assertThat(value.clientRequestId()).isEqualTo(requestId);
+        });
+        verify(mcpProtocolClient, never()).call(anyString(), anyString(), anyMap());
+        verify(maintenanceService, never()).patchDraft(any(), anyInt(), anyMap(), anyMap(), any());
+    }
+
     private MaintenanceConfirmationService.ConfirmRequest request(String intent,
             MaintenanceConfirmationService.DeliveryConfirmation deliveryConfirmation) {
         return new MaintenanceConfirmationService.ConfirmRequest(1, intent, UUID.randomUUID(), 3, true,
@@ -85,6 +142,13 @@ class MaintenanceConfirmationServiceTest {
     }
 
     private ApiDtos.MaintenanceDraftResponse draft(String result) { return draft(result, 1, false, false); }
+
+    private ApiDtos.MaintenanceDraftResponse confirmedDraft(UUID recordId) {
+        Instant now = Instant.now();
+        return new ApiDtos.MaintenanceDraftResponse(draftId, 3, "CONFIRMED",
+                Map.of("incidentId", incidentId.toString(), "result", "RESOLVED", "actionTaken", "已檢查設備"),
+                List.of(), now.plusSeconds(60), "WORKSPACE", now, true, true, true, recordId, 0);
+    }
 
     private ApiDtos.MaintenanceDraftResponse draft(String result, int version, boolean resultAcknowledged,
             boolean causeAcknowledged) {

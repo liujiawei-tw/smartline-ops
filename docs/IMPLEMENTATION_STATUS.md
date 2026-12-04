@@ -399,3 +399,15 @@
 - PASS（登入頁限定 UX）：隔離 Chrome QA tab 在 360×844、500×844、768×844 的 `scrollWidth` 均等於 viewport 寬；768px Tab 依序聚焦帳號、密碼、登入鍵，控制項可見。此項不代表 R18 登入後工作台／完成面板鍵盤及各尺寸完整任務通過；因沒有另建 QA 帳號，本輪這些部分仍 NOT_RUN。
 - PASS（R01 fresh DB）：獨立 `smartline-ops-r01-fresh-20261203` PostgreSQL 容器上，Flyway 從空 schema 套用 V1–V10 共 10 個成功 migration，Hibernate schema validation 通過；role constraint 只允許 OPERATOR/ENGINEER/ADMIN，嘗試新增 VIEWER 得 check_violation。Spring context 隨後因獨立啟動設定欠 AuthenticationConfiguration bean 而停止；migration/資料庫檢查已先完成，不能視為完整 app 啟動 PASS。
 - PASS（R01 含 disabled 舊帳號 upgrade）：同一獨立容器的另一 DB 先套用 V1–V9，建立啟用與停用各一個 synthetic VIEWER、ENGINEER/ADMIN 及兩條舊帳號 CREATE audit，再套用 V10。兩個 VIEWER 原 UUID/username/hash/enabled 保留，改為 OPERATOR、auth_version 各 +1；ENGINEER/ADMIN 核對欄位不變；兩條舊 audit 不變，另增兩條 ROLE_MIGRATION audit；新 VIEWER 插入遭 constraint 拒絕。獨立容器已停止，未接觸既有 DB/industrial 或 repo 掛載；image 自帶 volume 宣告使容器有專屬匿名 volume，依不刪 volume 規則保留該已停止測試容器與 volume。
+
+## 2026-12-03 V3 R10 待交付實際畫面驗收
+
+- PASS：隔離 QA ENGINEER 從模擬頁啟動既有 S09 A 線相機離線，工作台建立並接手 `INC-20261203-b268de16`。同頁完成區只選指定 VS-E001 occurrence（畫面前綴 `95fa81e1`）預覽、確認清除；設備回報 0 警報但仍 STOPPED。填寫本次實際模擬操作、選已排除後，按「儲存維修成果・等待交付」建立 `MR-20261203-4ca4f2fa`，事件為待交付、交付結案鈕停用。
+- PASS：重新載入同一工作台直接看到原 MR 及交付區，沒有重填報告或返回 AI。明確確認模擬復機後，控制命令先 PENDING，再由新快照確認 VS-001 RUNNING、0 警報；按一次「確認交付並結案」後事件 CLOSED。DB 只查到該事件 **1 筆 MR**，沒有建立第二份；QA 帳號已停用，`auth_version=1`，設備最終 RUNNING／0 active faults。
+- R10 單一實際瀏覽器路徑 PASS；尚未將此事件在三指定 viewport 各自獨立重跑，也未執行實體觸控，不擴張為 R18 完整 PASS。
+
+## 2026-12-04 V3 R04/R06/R14 隔離續驗
+
+- PASS：`python scripts/validate/r04-r06-isolated.py` 以唯一臨時 OPERATOR 與兩名 ENGINEER、正常 RB-001 真實 HTTP/DB 執行。兩人並行報修只建立一個 INC、兩筆各自報修活動；相同 clientRequestId 回同一事件及活動，不同內容遭 409；工程師同 key 雙擊只保留首次 startedAt／指派與一筆接手狀態活動，另一工程師接續不覆蓋指派。NOTE 真實寫入，同 clientEventId 重送回同一活動，不同內容遭 409；已同步 NOTE 帶入草稿。測試事件 `INC-20261204-c9cb03ac` 從正式 API 完成交付並 CLOSED，QA 帳號均於 finally 停用。前兩次腳本因自身 tuple/欄位假設錯誤中止；第一次未建立事件，第二次留下的唯一 QA OPEN 事件 `INC-20261204-e5fa2faf` 已透過正式 API 建 MR 並 CLOSED，清理帳號停用，不當成產品 FAIL。
+- PASS（R14 限定單元）：`mvn '-Dtest=MaintenanceConfirmationServiceTest' test -q`，4 tests、0 failures/errors/skipped。新增測試覆蓋正式 MR 已建立但 feedback 失敗後重試沿用原 record，以及交付回應遺失後同 requestId/recordId 重試；尚未以真實 MCP/DB 故障注入證明所有部分成功分支。
+- FIX（R06 使用者輸入保護）：`WorkspacePage` 原本即使 HTTP 4xx 或本機暫存失敗也清空 NOTE 欄位。現在 `pushActivity` 只在伺服器成功或本機 outbox 成功後回 true，表單才清空；錯誤時保留原文字與編輯狀態。`frontend/npm run build` 與 `docker compose build web`、僅 web `up -d --no-deps --force-recreate` PASS。失敗情境的瀏覽器端實際輸入保留尚未另跑，列 PARTIAL；實體語音與離線 reconnect UI 仍 NOT_RUN。

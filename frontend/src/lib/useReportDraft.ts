@@ -50,10 +50,13 @@ export function mergeReportDraft(base: DraftSnapshot, local: DraftSnapshot, remo
 
 export function useReportDraft(options: Options) {
   const { userId, incidentId, draft, payload, acknowledgements, enabled, online, locked, onDraft, onPayload, onAcknowledgements } = options;
+  const [recoveredKey, setRecoveredKey] = useState("");
+  const recoveryKey = `${userId}:${incidentId}:${draft?.id || ""}`;
+  const recovering = Boolean(draft && enabled && !locked && recoveredKey !== recoveryKey);
   const [state, setState] = useState<ReportSyncState>("saved");
   const [conflictDraft, setConflictDraft] = useState<MaintenanceDraft | null>(null);
   const [syncError, setSyncError] = useState("");
-  const latest = useRef({ draft, payload, acknowledgements, online, locked });
+  const latest = useRef({ draft, payload, acknowledgements, online, locked, recovering, conflict: false });
   const pendingTimer = useRef<number | undefined>(undefined);
   const localTimer = useRef<number | undefined>(undefined);
   const queue = useRef<Promise<MaintenanceDraft | null>>(Promise.resolve(null));
@@ -62,7 +65,7 @@ export function useReportDraft(options: Options) {
   const generation = useRef(0);
   const storageMode = useRef<"indexeddb" | "memory">("indexeddb");
 
-  latest.current = { draft, payload, acknowledgements, online, locked };
+  latest.current = { draft, payload, acknowledgements, online, locked, recovering, conflict: state === "conflict" };
   const snapshot = JSON.stringify({ payload, acknowledgements });
 
   useEffect(() => {
@@ -82,7 +85,7 @@ export function useReportDraft(options: Options) {
   }, [userId, incidentId, draft?.id]);
 
   useEffect(() => {
-    if (!draft || !enabled || locked) return;
+    if (!draft || !enabled || locked || recoveredKey === recoveryKey) return;
     let alive = true;
     void listPendingDrafts(userId).then(async (items) => {
       const item = items.find((entry) => entry.draftId === draft.id && entry.incidentId === incidentId);
@@ -101,7 +104,7 @@ export function useReportDraft(options: Options) {
           }
         }
         if (remote) onDraft(remote);
-        setConflictDraft(remote);
+        setConflictDraft(remote || draft);
         setState("conflict");
         setSyncError("此裝置有尚未同步的內容，伺服器草稿也已更新。請比較版本後選擇保留哪一份。");
         onPayload(local.payload);
@@ -112,22 +115,22 @@ export function useReportDraft(options: Options) {
       onAcknowledgements(item.acknowledgements);
       setState("local");
       storageMode.current = "indexeddb";
-    }).catch(() => undefined);
+    }).catch(() => { if (alive) { setSyncError("無法讀取本機草稿備份；請重新載入後再編輯。"); setConflictDraft(draft); setState("conflict"); } }).finally(() => { if (alive) setRecoveredKey(recoveryKey); });
     return () => { alive = false; };
   // Recover once for each server draft.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, incidentId, draft?.id, onDraft, onPayload, onAcknowledgements]);
+  }, [userId, incidentId, draft?.id, enabled, locked, recoveredKey, recoveryKey, onDraft, onPayload, onAcknowledgements]);
 
   const flush = useCallback(() => {
     window.clearTimeout(pendingTimer.current);
     window.clearTimeout(localTimer.current);
     const value = latest.current;
     const currentDraft = value.draft;
-    if (!currentDraft || !value.online || value.locked || conflictDraft) return Promise.resolve(null);
+    if (!currentDraft || !value.online || value.locked || value.recovering || value.conflict || conflictDraft) return Promise.resolve(null);
     const currentGeneration = generation.current;
     const queued = queue.current.then(async () => {
       const active = latest.current;
-      if (!active.draft || active.draft.id !== currentDraft.id || !active.online || active.locked) return null;
+      if (!active.draft || active.draft.id !== currentDraft.id || !active.online || active.locked || active.recovering || active.conflict || generation.current !== currentGeneration) return null;
       const target = { payload: active.payload, acknowledgements: active.acknowledgements };
       if (savedSnapshot.current === JSON.stringify(target)) return active.draft;
       const entry = {
@@ -147,6 +150,7 @@ export function useReportDraft(options: Options) {
         storageMode.current = await savePendingDraft(entry);
         const updated = await api.chat.updateDraft(active.draft.id, active.draft.version, active.payload, active.acknowledgements);
         if (generation.current !== currentGeneration || latest.current.draft?.id !== active.draft.id) return null;
+        latest.current = { ...latest.current, draft: updated };
         onDraft(updated);
         savedSnapshot.current = JSON.stringify(target);
         baseSnapshot.current = { payload: updated.payload, acknowledgements: ackOf(updated) };
@@ -177,7 +181,8 @@ export function useReportDraft(options: Options) {
             }
           }
           if (remote) onDraft(remote);
-          setConflictDraft(remote);
+          setConflictDraft(remote || active.draft);
+          latest.current.conflict = true;
           setState("conflict");
           setSyncError("另一個裝置已更新這份草稿。請比較兩邊內容，再明確選擇保留本機或伺服器版本。");
         } else {
@@ -192,12 +197,12 @@ export function useReportDraft(options: Options) {
   }, [userId, incidentId, conflictDraft, onDraft, onPayload, onAcknowledgements]);
 
   useEffect(() => {
-    if (!draft || !enabled || locked || conflictDraft || savedSnapshot.current === snapshot) return;
+    if (!draft || !enabled || locked || recovering || state === "conflict" || conflictDraft || savedSnapshot.current === snapshot) return;
     setState("unsaved");
     window.clearTimeout(localTimer.current);
     localTimer.current = window.setTimeout(async () => {
       const current = latest.current;
-      if (!current.draft || current.draft.id !== draft.id || current.locked) return;
+      if (!current.draft || current.draft.id !== draft.id || current.locked || current.recovering || current.conflict) return;
       const entry = {
         id: `${userId}:${incidentId}:${draft.id}`,
         draftId: draft.id,
@@ -221,12 +226,12 @@ export function useReportDraft(options: Options) {
       }
     }, 200);
     return () => window.clearTimeout(localTimer.current);
-  }, [snapshot, draft, enabled, locked, userId, incidentId, conflictDraft, flush]);
+  }, [snapshot, draft, enabled, locked, recovering, userId, incidentId, conflictDraft, flush]);
 
   useEffect(() => {
-    if (!online || !draft || !enabled || locked || conflictDraft) return;
+    if (!online || !draft || !enabled || locked || recovering || conflictDraft) return;
     void flush();
-  }, [online, draft?.id, enabled, locked, conflictDraft, flush]);
+  }, [online, draft?.id, enabled, locked, recovering, conflictDraft, flush]);
 
   const chooseRemote = useCallback(async () => {
     if (!conflictDraft) return;
@@ -287,5 +292,5 @@ export function useReportDraft(options: Options) {
   }, [userId, incidentId]);
 
   const syncLabel = state === "saved" ? "已儲存" : state === "unsaved" ? "未儲存" : state === "local" ? online ? "本機暫存／待同步" : "本機暫存／待同步" : state === "memory" ? "僅暫存在本頁" : state === "saving" ? "正在儲存" : state === "conflict" ? "版本衝突" : "同步失敗";
-  return { state, syncLabel, syncError, conflictDraft, flush, chooseRemote, chooseLocal, markSubmitting, completeSubmission, setConflictDraft };
+  return { state, recovering, syncLabel: recovering ? "正在恢復草稿" : syncLabel, syncError, conflictDraft, flush, chooseRemote, chooseLocal, markSubmitting, completeSubmission, setConflictDraft };
 }

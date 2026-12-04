@@ -110,7 +110,7 @@ public class MaintenanceController {
     @PostMapping("/api/incidents/{id}/workspace-report")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public WorkspaceReportService.ComposeResponse composeReport(@PathVariable UUID id,
-            @RequestBody(required = false) WorkspaceReportService.ComposeRequest request) {
+            @RequestBody WorkspaceReportService.ComposeRequest request) {
         return workspaceReportService.compose(id, request);
     }
 

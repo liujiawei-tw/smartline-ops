@@ -19,28 +19,10 @@ public class WorkspaceReportService {
     private final ObjectProvider<ChatModel> modelProvider;
     private final ObjectMapper objectMapper;
 
-    public ComposeResponse compose(UUID id) { return compose(id, null); }
-
-    /** 當前工程師正文是唯一整理依據；舊客戶端無 request 時才沿用工作紀錄。 */
+    /** 只整理畫面當前正文，不再另行查詢並重組舊工作紀錄。 */
     public ComposeResponse compose(UUID id, ComposeRequest request) {
         maintenanceService.getIncident(id);
-        List<com.smartlineops.api.ApiDtos.MaintenanceActivityResponse> entries = request == null
-                ? maintenanceService.reportSourceActivities(id).stream()
-                    .filter(a -> "NOTE".equals(a.kind()) || "CHECK_RESULT".equals(a.kind())).toList()
-                : List.of();
-        String source = request == null
-                ? entries.stream().map(a -> {
-                    Object value = a.payload().get("text");
-                    if (value != null) return value.toString();
-                    if ("CHECK_RESULT".equals(a.kind())) return "排查結果：" + switch (String.valueOf(a.payload().get("result"))) {
-                        case "NORMAL" -> "正常";
-                        case "ABNORMAL" -> "異常";
-                        case "SKIPPED" -> "未檢查";
-                        default -> "未提供";
-                    } + " " + a.payload().getOrDefault("note", "");
-                    return "";
-                }).filter(v -> !v.isBlank()).collect(java.util.stream.Collectors.joining("\n"))
-                : request.actionTaken();
+        String source = request == null ? null : request.actionTaken();
         if (source == null || source.trim().length() < 2 || source.length() > 4000)
             throw ApiException.invalid("請先填寫 2 至 4000 字的實際維修內容。");
         ChatModel model = modelProvider.getIfAvailable();
@@ -65,15 +47,12 @@ public class WorkspaceReportService {
             // 原文摘錄須可核對，且不得以模型自行推論的原因自動填寫。
             if (cause.isBlank() || cause.length() > 4000 || quote.isBlank() || !source.contains(quote)
                     || !quote.contains(cause) || quote.matches("(?s).*(可能|疑似|推測|懷疑|尚未|未確認|不確定|待確認).*")) cause = null;
-            long checks = entries.stream().filter(a -> "CHECK_RESULT".equals(a.kind())).count();
-            return new ComposeResponse(action, cause, entries.size(), checks, entries.size() - checks,
-                    entries.stream().map(com.smartlineops.api.ApiDtos.MaintenanceActivityResponse::id).toList(), "Asia/Taipei");
+            return new ComposeResponse(action, cause);
         } catch (Exception exception) {
             throw ApiException.unavailable("AI 整理結果無法核對，原文仍保留，可重試或直接完成維修。");
         }
     }
 
     public record ComposeRequest(String actionTaken) { }
-    public record ComposeResponse(String actionTaken, String suggestedCause, long activityCount, long checkResultCount,
-                                  long noteCount, List<UUID> sourceActivityIds, String timezone) { }
+    public record ComposeResponse(String actionTaken, String suggestedCause) { }
 }

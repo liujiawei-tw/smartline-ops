@@ -28,11 +28,11 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
   };
   const cancel = () => {
     generation.current++; recording.current = false; cleanup();
-    if (socket.current?.readyState === WebSocket.OPEN) socket.current.close(1000, "cancelled");
+    if (socket.current && socket.current.readyState < WebSocket.CLOSING) socket.current.close(1000, "cancelled");
     socket.current = null; updateState("idle"); setPartial(""); setMessage("即時聽寫已停止。");
   };
   useEffect(() => () => { generation.current++; cleanup(); socket.current?.close(); }, []);
-  useEffect(() => { if (disabled) cancel(); }, [disabled]);
+  useEffect(() => { if (disabled && phase.current !== "idle") cancel(); }, [disabled]);
 
   const stop = () => {
     if (!recording.current) return;
@@ -42,7 +42,7 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
     timer.current = window.setTimeout(() => {
       if (transcript.current) { setMessage("聽寫完成，請檢查文字後再確認。"); }
       else setMessage("沒有收到可用文字，請重試或使用文字輸入。");
-      socket.current?.close(); socket.current = null; setPartial(""); updateState("idle");
+      generation.current++; socket.current?.close(); socket.current = null; setPartial(""); updateState("idle");
     }, 1200);
   };
 
@@ -57,7 +57,9 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(`${protocol}//${location.host}/api/speech/live`); socket.current = ws;
       ws.onmessage = (event) => {
-        const data = JSON.parse(String(event.data)) as { type: string; text: string };
+        if (token !== generation.current) return;
+        let data: { type: string; text: string };
+        try { data = JSON.parse(String(event.data)); } catch { return; }
         if (data.type === "ready" && token === generation.current) {
           const audio = new AudioContext(); context.current = audio;
           const input = audio.createMediaStreamSource(mic); source.current = input;
@@ -88,7 +90,7 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
       };
       ws.onerror = () => { if (token === generation.current) { recording.current = false; cleanup(); updateState("idle"); setMessage("即時聽寫連線失敗，請改用文字輸入或重試。"); } };
       ws.onclose = (event) => { if (token === generation.current && phase.current !== "finishing") { recording.current = false; cleanup(); updateState("idle"); if (event.code !== 1000) setMessage("即時聽寫服務已中斷，請重試或使用文字。"); } };
-    } catch { recording.current = false; cleanup(); updateState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字輸入。"); }
+    } catch { if (token !== generation.current) return; recording.current = false; cleanup(); updateState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字輸入。"); }
   };
 
   return <div className="voice-input"><button type="button" className={`icon-button microphone-button${state === "recording" ? " recording" : ""}`} aria-label={state === "recording" ? "停止聽寫" : "即時語音聽寫"} disabled={disabled || state === "starting" || state === "finishing"} onClick={() => state === "recording" ? stop() : void start()}>{state === "recording" ? <Icon name="stop" size={17} /> : state !== "idle" ? "…" : <Icon name="microphone" size={17} />}</button>{state !== "idle" && <button type="button" className="button button-secondary" onClick={cancel}>取消</button>}{(message || partial) && <span className="voice-input-status" role="status">{message}{partial ? ` ${partial}` : ""}</span>}</div>;

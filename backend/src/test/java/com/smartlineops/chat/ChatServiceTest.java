@@ -84,6 +84,7 @@ class ChatServiceTest {
     final varAuth auth = new varAuth();
     ChatService service;
     boolean selectedIncident;
+    int presentedDraftVersion = 2;
 
     static class varAuth extends UsernamePasswordAuthenticationToken {
         varAuth() { super("engineer", "", List.of(new SimpleGrantedAuthority("ROLE_ENGINEER"))); }
@@ -104,7 +105,7 @@ class ChatServiceTest {
             when(rs.getObject(anyInt(), eq(UUID.class))).thenReturn(UUID.randomUUID());
             when(rs.getString("title")).thenReturn("新對話");
             when(rs.getString("equipment_code")).thenReturn("CV-001");
-            if (sql.contains("structured_result->>'draftVersion'")) when(rs.getString(1)).thenReturn("2");
+            if (sql.contains("structured_result->>'draftVersion'")) when(rs.getString(1)).thenReturn(Integer.toString(presentedDraftVersion));
             when(rs.getObject("incident_id", UUID.class)).thenReturn(selectedIncident ? incidentId : null);
             return ((ResultSetExtractor<?>) invocation.getArgument(1)).extractData(rs);
         });
@@ -266,6 +267,26 @@ class ChatServiceTest {
         verify(mcp,never()).call(eq("scope"),eq("create_maintenance_record"),anyMap());
         verify(mcp,never()).call(eq("scope"),eq("create_diagnosis_feedback"),anyMap());
         verify(maintenance,never()).createDraft(any(),anyMap(),any());
+    }
+
+    @Test
+    void stalePresentedDraftCannotBeConfirmedAfterAnotherEdit() {
+        selectedIncident = true;
+        presentedDraftVersion = 1;
+        var pending = new ApiDtos.MaintenanceDraftResponse(draftId, 2, "PENDING",
+                Map.of("equipmentCode", "CV-001", "incidentId", incidentId.toString(),
+                        "actionTaken", "清除異物", "causeStatus", "UNCONFIRMED", "result", "RESOLVED"),
+                List.of(), java.time.Instant.now().plusSeconds(1800));
+        when(maintenance.sessionDraft(sessionId, auth)).thenReturn(pending);
+        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("""
+                {"type":"COMMAND","command":{"operation":"CONFIRM_RECORD","speechAct":"CONFIRM",
+                "evidenceQuote":"確認建立正式紀錄","payload":{}}}
+                """);
+        var reply = service.send(sessionId, new ChatService.ChatMessageCreate("確認建立正式紀錄", null, null), auth);
+        assertThat(reply.result()).containsEntry("type", "NEEDS_INFO");
+        assertThat(reply.result().get("text").toString()).contains("草稿在上次核對後已有更新");
+        verify(confirmation, never()).confirm(any(UUID.class), anyInt(), anyBoolean(), any());
+        verify(mcp, never()).call(eq("scope"), eq("save_maintenance_draft"), anyMap());
     }
 
     @Test

@@ -206,7 +206,7 @@ export const api = {
     request<IncidentActivity>(`/api/incidents/${encodeURIComponent(id)}/activities`, { method: "POST", body: json(input) }),
   workspaceReportSources: (id: string) =>
     request<IncidentActivity[]>(`/api/incidents/${encodeURIComponent(id)}/workspace-report-sources`),
-  composeWorkspaceReport: (id: string, actionTaken: string) => request<{ actionTaken: string; suggestedCause?: string | null; activityCount?: number; checkResultCount?: number; sourceActivityIds?: string[]; timezone?: string }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST", body: json({ actionTaken }) }),
+  composeWorkspaceReport: (id: string, actionTaken: string) => request<{ actionTaken: string; suggestedCause?: string | null }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST", body: json({ actionTaken }) }),
   restoreOperation: (id: string, input: { clientRequestId: string; confirmed: true }) =>
     request<AlarmClearResult>(`/api/incidents/${encodeURIComponent(id)}/restore-operation`, { method: "POST", body: json(input) }),
   resumeRepair: (id: string, input: { version: number; clientRequestId: string }) =>

@@ -20,7 +20,7 @@ type ConfirmationStatus = {
   message: string;
   retryable: boolean;
 };
-type ComposeResult = { actionTaken: string; suggestedCause?: string | null; activityCount?: number; checkResultCount?: number; sourceActivityIds?: string[]; timezone?: string };
+type ComposeResult = { actionTaken: string; suggestedCause?: string | null };
 const emptyPayload: DraftPayload = { causeStatus: "UNCONFIRMED", confirmedCause: "", actionTaken: "", result: "UNKNOWN", notes: "" };
 const emptyAcknowledgements: DraftAcknowledgements = { resultAcknowledged: false, causeAcknowledged: false };
 

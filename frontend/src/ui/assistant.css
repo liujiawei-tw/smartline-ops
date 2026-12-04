@@ -749,3 +749,11 @@
 .task-ai-panel .inline-ai-sessions label { min-width:0; }
 .task-ai-panel .inline-ai-sessions select { max-width:100%; }
 @media(max-width:1279px) { .task-ai-panel .chat-messages { max-height:calc(100dvh - 300px); } }
+
+/* 情境助理：內容優先，低頻會話控制不壓縮主要對話。 */
+.assistant-page .assistant-layout { border:0; border-radius:var(--radius); box-shadow:none; }
+.assistant-page .chat-composer textarea { font-size:16px; line-height:1.65; }
+.assistant-page .chat-composer { border-top:1px solid var(--line); }
+.task-ai-panel .chat-messages { padding:16px; }
+.task-ai-panel .inline-ai-sessions { padding:10px 12px; }
+.task-ai-panel .context-assistant-toolbar { border-bottom:1px solid var(--line); }

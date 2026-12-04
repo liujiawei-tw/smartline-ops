@@ -777,3 +777,26 @@
 }
 }
 
+
+/* 成果核對：正文在最前面，AI 候選緊鄰原文；不增加另一份表單。 */
+.report-confirm-form { gap:18px; }
+.report-confirm-form .rcf-field { border:0; border-bottom:1px solid var(--line); padding:0 0 18px; border-radius:0; background:transparent; min-width:0; }
+.report-confirm-form .rcf-field textarea,.report-confirm-form .rcf-optional textarea { border:1px solid var(--line); border-radius:12px; background:var(--canvas); padding:12px; font-size:16px; line-height:1.7; width:100%; }
+.report-action-tools { display:grid; gap:10px; margin:10px 0; }
+.report-action-tools .wrr-ai-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:0; }
+.report-action-tools .wrr-compose-preview { background:var(--canvas); border:0; border-radius:14px; padding:16px; }
+.report-action-tools .wrr-preview-actions { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; }
+.fluid-cause-summary { display:flex; flex-wrap:wrap; align-items:center; gap:10px; padding:12px 14px; background:var(--teal-light); border-radius:12px; }
+.fluid-cause-summary > div { flex:1; min-width:160px; display:grid; gap:4px; }
+.fluid-cause-summary small { color:var(--muted); font-size:13px; }.fluid-cause-summary strong { font-size:20px; overflow-wrap:anywhere; }
+.fluid-cause .text-button { min-height:44px; color:var(--teal); }
+.report-confirm-form .rcf-result-options { gap:8px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+.report-confirm-form .rcf-choice { min-height:56px; border-radius:12px; padding:12px; }
+.report-confirm-form .rcf-optional { border:0; border-bottom:1px solid var(--line); background:transparent; border-radius:0; padding:8px 0 14px; }
+.report-confirm-form .rcf-submit-bar { background:transparent; border:0; border-radius:0; padding:0; }
+.report-confirm-form .rcf-submit-bar .button { min-height:56px; border-radius:12px; }
+@media(max-width:767px) {
+ .report-action-tools .wrr-preview-actions .button { width:100%; }
+ .report-confirm-form .rcf-submit-actions { flex-direction:column; align-items:stretch; }
+ .report-confirm-form .rcf-submit-bar .button { width:100%; }
+}

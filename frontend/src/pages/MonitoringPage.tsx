@@ -38,7 +38,7 @@ export function MonitoringPage({ user, management = false }: { user: User; manag
     };
     if(scope==="all"||scope==="equipment")run("equipment",async()=>{try{setLines(await api.lines());setLineError("");}catch(cause){setLineError(errorText(cause));}});
     if(scope==="all"||scope==="alarms")run("alarms",async()=>{try{setAlarms((await api.alarms()).items);setAlarmError("");}catch(cause){setAlarmError(errorText(cause));}});
-    if(scope==="all"||scope==="cases")run("cases",async()=>{try{const [cases,pending]=await Promise.all([api.activeIncidents(),user.role === "OPERATOR" ? api.pendingReports() : Promise.resolve([])]);setActiveCases(cases);setPendingReports(pending);setCaseLoaded(true);setCaseError("");}catch(cause){setCaseError(errorText(cause));}});
+    if(scope==="all"||scope==="cases")run("cases",async()=>{try{const [cases,pending]=await Promise.all([api.activeIncidents(),user.role === "OPERATOR" ? api.pendingReports() : Promise.resolve([])]);setActiveCases(cases);setPendingReports(pending);setReported({});setCaseLoaded(true);setCaseError("");}catch(cause){setCaseError(errorText(cause));}});
     await Promise.allSettled(jobs);setLoading(false);
   }, [user.role]);
   useEffect(()=>{

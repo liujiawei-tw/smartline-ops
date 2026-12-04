@@ -1693,15 +1693,58 @@
   .context-assistant-toolbar { position:sticky; top:0; z-index:2; background:var(--card); }
 }
 @media(max-width:900px) { .workflow-workspace .task-workspace-grid { grid-template-columns:minmax(0,1fr); } }
+
+/* Fluid Workspace：工作桌、成果與設備為同一案件的檢視，不另建流程。 */
+.fluid-desk [hidden] { display:none !important; }
+.route-content .fluid-desk { max-width:1600px; margin-inline:auto; gap:18px; }
+.fluid-desk .workspace-back { justify-content:flex-end; margin-bottom:0; }
+.fluid-desk .task-heading { padding:8px 0; }
+.fluid-desk .task-heading h1 { font-size:clamp(28px,3vw,36px); }
+.fluid-desk .task-status-strip { background:var(--card); border:0; border-radius:var(--radius); padding:20px; }
+.fluid-desk .workflow-equipment-state strong { font-size:clamp(19px,2.1vw,28px); line-height:1.25; font-variant-numeric:tabular-nums; }
+.fluid-desk .task-workspace-grid { grid-template-columns:minmax(290px,.85fr) minmax(0,1.4fr); gap:20px; }
+.fluid-desk .fluid-work-content { display:grid; gap:14px; min-width:0; }
+.fluid-desk .fluid-equipment-pane,.fluid-desk .workflow-completion-panel,.fluid-desk .workflow-tools,.fluid-desk .workflow-activity-section,.fluid-desk .workflow-latest-record { border:0; border-radius:var(--radius); padding:24px; background:var(--card); box-shadow:none; }
+.fluid-desk .workflow-tools { padding-bottom:14px; }
+.fluid-desk .workflow-activity-section .mr-timeline-content { box-shadow:none; }
+.fluid-desk .workspace-readout .metric-tile { border:0; border-radius:12px; }
+.fluid-desk .workspace-readout .metric-tile strong { font-size:clamp(25px,2.6vw,38px); }
+.fluid-desk .workflow-command-bar,.fluid-desk .task-command-bar { position:static; padding:4px 0; background:transparent; box-shadow:none; }
+.fluid-desk .workflow-command-bar .button,.fluid-desk .task-command-bar .button { border-radius:12px; }
+.fluid-desk .workflow-completion-heading { align-items:center; }
+.fluid-desk .workflow-completion-heading h2 { font-size:26px; line-height:1.3; }
+.fluid-desk .workflow-delivery-summary { background:var(--canvas); border:0; border-radius:12px; padding:14px; }
+.fluid-task-dock { display:none; }
+.workspace-home .fluid-urgent { border:0; background:transparent; }
+.workspace-home .fluid-urgent .engineer-task-row { border:1px solid #E7C2C0; border-radius:16px; padding:20px; background:var(--card); }
+.workspace-home .fluid-urgent .engineer-task-row strong { font-size:22px; }
+.workspace-home .fluid-job { padding:18px; gap:16px; }
+.workspace-home .fluid-other-work { border:0; background:var(--card); padding:16px; }
+.workspace-home .fluid-other-work > summary { min-height:32px; cursor:pointer; font-weight:650; }
+@media(min-width:1280px) {
+ .fluid-desk.task-with-ai .task-workspace-grid { grid-template-columns:minmax(230px,.8fr) minmax(340px,1.3fr) minmax(310px,1fr); gap:16px; }
+ .fluid-desk .task-ai-panel { top:76px; max-height:calc(100dvh - 92px); }
+}
+@media(max-width:900px) {
+ .fluid-desk .task-workspace-grid { grid-template-columns:minmax(0,1fr); }
+}
 @media(max-width:767px) {
-  .workflow-workspace:not(.task-completing):not(.task-closed) { padding-bottom:var(--task-dock-space); }
-  .workflow-workspace:not(.task-completing):not(.task-closed) .task-command-bar { position:fixed; inset:auto 0 0; z-index:30; display:flex; flex-direction:column; align-items:stretch; gap:6px; padding:9px 16px calc(9px + env(safe-area-inset-bottom,0px)); border-top:1px solid var(--line); background:var(--card); box-shadow:0 -4px 18px rgb(24 38 48 / 6%); }
-  .workflow-workspace .task-command-bar .workflow-main-action { order:1; display:flex; width:100%; margin:0; gap:8px; }
-  .workflow-workspace .task-command-bar .workflow-main-action .button { flex:1; min-width:0; }
-  .workflow-workspace .task-command-bar .workflow-tool-links { display:flex; width:100%; gap:8px; }
-  .workflow-workspace .task-command-bar .workflow-tool-links .button { flex:1; min-width:0; }
-  .workflow-workspace.task-completing .task-command-bar { position:static; display:flex; flex-direction:column; align-items:stretch; }
-  .workflow-workspace.task-completing,.workflow-workspace.task-closed { padding-bottom:20px; }
-  .workflow-workspace:has(textarea:focus,input:not([type=checkbox]):not([type=radio]):focus) .task-command-bar { position:static; box-shadow:none; border:0; }
-  .workflow-workspace .task-ai-panel { width:100%; padding-bottom:env(safe-area-inset-bottom,0px); }
+ .route-content .fluid-desk { gap:12px; }
+ .fluid-desk:not(.task-closed) { padding-bottom:calc(102px + env(safe-area-inset-bottom,0px)); }
+ .fluid-desk .task-heading { padding:3px 0; }
+ .fluid-desk .task-status-strip { padding:14px; }
+ .fluid-desk .workflow-equipment-state strong { font-size:18px; }
+ .fluid-desk:not(.task-closed).view-work .fluid-equipment-pane { display:none; }
+ .fluid-desk:not(.task-closed).view-device .fluid-work-pane { display:none; }
+ .fluid-desk .fluid-equipment-pane,.fluid-desk .workflow-completion-panel,.fluid-desk .workflow-tools,.fluid-desk .workflow-activity-section,.fluid-desk .workflow-latest-record { padding:16px; }
+ .fluid-desk .task-command-bar .workflow-tool-links,.fluid-desk .fluid-desktop-review { display:none; }
+ .fluid-desk .task-command-bar:has(.workflow-main-action:empty) { display:none; }
+ .fluid-desk .task-command-bar .workflow-main-action { width:100%; }
+ .fluid-desk .task-command-bar .workflow-main-action .button { flex:1; }
+ .fluid-desk .fluid-task-dock { position:fixed; inset:auto 12px calc(10px + env(safe-area-inset-bottom,0px)) 12px; z-index:35; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:4px; padding:6px; background:var(--card); border:1px solid var(--line); border-radius:20px; box-shadow:0 8px 30px rgb(23 44 52 / 14%); }
+ .fluid-task-dock button { border:0; border-radius:14px; background:transparent; color:var(--muted); min-height:54px; display:grid; place-items:center; gap:2px; padding:4px; font-size:12px; font-weight:650; position:relative; }
+ .fluid-task-dock button[aria-pressed=true] { color:var(--teal); background:var(--teal-light); }
+ .fluid-dock-alert { position:absolute; top:1px; right:5px; border-radius:12px; padding:1px 5px; background:var(--red); color:white; font-size:11px; }
+ .fluid-desk:has(textarea:focus,input:not([type=checkbox]):not([type=radio]):focus) .fluid-task-dock { position:static; margin-top:8px; box-shadow:none; }
+ .fluid-desk .task-ai-panel { width:100%; padding-bottom:env(safe-area-inset-bottom,0px); }
 }

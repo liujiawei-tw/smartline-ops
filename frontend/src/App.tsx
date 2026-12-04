@@ -16,7 +16,7 @@ const MonitoringPage = lazy(() => import("./pages/MonitoringPage").then((page) =
 const SimulatorPage = lazy(() => import("./pages/SimulatorPage").then((page) => ({ default: page.SimulatorPage })));
 const UsersPage = lazy(() => import("./pages/UsersPage").then((page) => ({ default: page.UsersPage })));
 const WorkspacePage = lazy(() => import("./pages/WorkspacePage").then((page) => ({ default: page.WorkspacePage })));
-const WorkspaceHomePage = lazy(() => import("./pages/WorkspacePage").then((page) => ({ default: page.WorkspaceHomePage })));
+const WorkspaceHomePage = lazy(() => import("./pages/WorkspaceHomePage").then((page) => ({ default: page.WorkspaceHomePage })));
 
 export function useCurrentUser() {
   const [user, setUser] = useState<User | null>(null);

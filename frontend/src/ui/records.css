@@ -934,11 +934,16 @@
 .records-table td small { color:var(--muted); font-size:var(--text-small); margin-top:3px; }
 .records-table td .record-status { display:inline-flex; white-space:normal; }
 .records-table .text-link { color:var(--teal); font-size:var(--control-font); white-space:nowrap; }
-.records-list-mobile { display:none; }
+.records-list-mobile,.management-mobile-cases { display:none; }
 .my-requests-view .records-list { grid-template-columns:repeat(2,minmax(0,1fr)); }
 @media(max-width:900px) {
  .records-table-wrap { display:none; }
  .records-list-mobile { display:grid; }
- .management-case-directory .records-table { min-width:620px; }
+ .management-case-directory .records-table { display:none; }
+ .management-case-directory .management-mobile-cases { display:grid; gap:12px; padding:12px; }
+ .management-mobile-cases .record-card { border:1px solid var(--line); border-radius:var(--radius); padding:16px; background:var(--card); min-width:0; }
+ .management-mobile-cases .record-card-top { display:flex; gap:8px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; }
+ .management-mobile-cases p { color:var(--muted); overflow-wrap:anywhere; }
+ .management-mobile-cases .button { width:100%; }
 }
 @media(max-width:767px) { .my-requests-view .records-list { grid-template-columns:1fr; } }

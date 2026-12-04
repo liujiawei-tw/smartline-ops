@@ -5,7 +5,6 @@ import { EmptyState, ErrorNotice, LoadingState } from "../components/LoadingStat
 import { ActivityTimeline } from "../components/maintenance/ActivityTimeline";
 import { timeLabel } from "../lib/presentation";
 import type { EquipmentDetails, Incident, IncidentActivity, IncidentAlarm, MaintenanceRecord, Page, User, WorkflowSnapshot } from "../types";
-import "./maintenance-records/maintenance-records.css";
 
 type Tab = "activity" | "reports" | "alarms";
 const TAB_VALUES: Tab[] = ["activity", "reports", "alarms"];

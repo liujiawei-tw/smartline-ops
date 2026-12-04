@@ -3,7 +3,6 @@ import { VoiceInput } from "../VoiceInput";
 import { timeLabel } from "../../lib/presentation";
 import type { DraftPayload } from "../../types";
 import type { DraftAcknowledgements } from "../../lib/useReportDraft";
-import "./report-confirm-form.css";
 
 type Props = {
   payload: DraftPayload;

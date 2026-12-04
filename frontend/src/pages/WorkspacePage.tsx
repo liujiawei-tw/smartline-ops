@@ -12,12 +12,10 @@ import { AssistantPage } from "./AssistantPage";
 import { ContextAssistantPanel } from "../components/maintenance/ContextAssistantPanel";
 import { WorkspaceEquipmentReadout } from "../components/equipment/WorkspaceEquipmentReadout";
 import { Icon } from "../components/Icon";
-import "./workflow-workspace.css";
 
 type WorkspaceProps = { user: User };
 type AlarmPreviewState = { previewId: string; expiresAt: string; alarms: Array<{ occurrenceId: string; code: string; title: string; severity: "WARNING" | "FAULT" }> };
 
-export { WorkspaceHomePage } from "./WorkspaceHomePage";
 
 export function WorkspacePage({ user }: WorkspaceProps) {
   const { incidentId = "" } = useParams();

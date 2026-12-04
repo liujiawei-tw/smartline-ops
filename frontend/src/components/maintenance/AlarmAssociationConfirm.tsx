@@ -1,7 +1,6 @@
 import { useId } from "react";
 import { timeLabel } from "../../lib/presentation";
 import type { IncidentAlarm } from "../../types";
-import "./alarm-association-confirm.css";
 
 export function AlarmAssociationConfirm({
   incidentNo,

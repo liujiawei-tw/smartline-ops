@@ -7,7 +7,6 @@ import { listPending } from "../lib/workspaceOutbox";
 import { useReportDraft, type DraftAcknowledgements } from "../lib/useReportDraft";
 import { timeLabel } from "../lib/presentation";
 import type { DraftPayload, Incident, IncidentActivity, MaintenanceDraft, MaintenanceRecord, User, WorkflowSnapshot } from "../types";
-import "./workspace-report-refinement.css";
 
 type Props = { user: User; embedded?: boolean; workflow?: WorkflowSnapshot; workflowUnavailable?: boolean; onWorkflowRefresh?: () => void };
 type ConfirmationStatus = {

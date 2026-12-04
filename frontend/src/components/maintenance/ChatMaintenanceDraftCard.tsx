@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { Incident, MaintenanceConfirmation, MaintenanceDraft, MaintenanceDraftAlternate, MaintenanceRecord } from "../../types";
-import "./chat-maintenance-draft-card.css";
 
 type Props = {
   draft: MaintenanceDraft;

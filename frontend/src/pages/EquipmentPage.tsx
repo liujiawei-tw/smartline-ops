@@ -13,7 +13,6 @@ import { metricLabel, timeLabel } from "../lib/presentation";
 import { associationPromptFromError, type AlarmAssociationPrompt } from "../lib/alarmAssociation";
 import type { EquipmentDetails, IncidentSummary, MaintenanceRequestCandidate, TelemetryItem, User } from "../types";
 import { EquipmentReadout } from "../components/equipment/EquipmentReadout";
-import "./equipment-quick-report.css";
 
 echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
 const ReactECharts = lazy(() => import("echarts-for-react/lib/core"));

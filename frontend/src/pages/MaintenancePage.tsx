@@ -5,7 +5,6 @@ import { EmptyState, ErrorNotice, LoadingState } from "../components/LoadingStat
 import { Icon } from "../components/Icon";
 import { timeLabel } from "../lib/presentation";
 import type { Incident, IncidentStatusGroup, IncidentSummary, IncidentSummaryCounts, Page, User } from "../types";
-import "./maintenance-records/maintenance-records.css";
 
 type StatusGroup = IncidentStatusGroup;
 

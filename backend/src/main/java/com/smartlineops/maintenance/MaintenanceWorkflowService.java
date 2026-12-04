@@ -184,8 +184,10 @@ public class MaintenanceWorkflowService {
 
     public RequestResponse resolvePendingReport(UUID reportId, ResolvePendingRequest request, Authentication authentication) {
         requireRole(authentication, "ENGINEER", "ADMIN");
-        if (request == null || request.incidentId() == null || request.version() == null)
-            throw ApiException.invalid("請選擇目前有效的維修案件。");
+        if (request == null || (Boolean.TRUE.equals(request.createNew())
+                ? request.incidentId() != null || request.version() != null
+                : request.incidentId() == null || request.version() == null))
+            throw ApiException.invalid("請選擇目前有效的維修案件，或在無候選案件時建立新事件。");
         UUID resolver = userId(authentication);
         return transactions.execute(tx -> {
             PendingReportRow row = jdbc.query("""
@@ -196,12 +198,24 @@ public class MaintenanceWorkflowService {
                     """, rs -> rs.next() ? pendingRow(rs) : null, reportId);
             if (row == null) throw ApiException.notFound("找不到待核對回報。");
             if (row.resolvedIncidentId() != null) {
-                if (!request.incidentId().equals(row.resolvedIncidentId())) throw ApiException.conflict("此回報已歸屬其他案件。");
+                if (!Boolean.TRUE.equals(request.createNew()) && !request.incidentId().equals(row.resolvedIncidentId())) throw ApiException.conflict("此回報已歸屬其他案件。");
                 return new RequestResponse(maintenance.getIncident(row.resolvedIncidentId()), false, row.resolvedActivityId(), List.of(), row.id());
             }
-            IncidentIdentity incident = lockIncidentIdentity(request.incidentId());
-            if (!row.equipmentCode().equals(incident.equipmentCode()) || "CLOSED".equals(incident.status()) || request.version() != incident.version())
-                throw ApiException.conflict("案件已更新或與設備不符，請重新核對。");
+            UUID targetId;
+            boolean create = Boolean.TRUE.equals(request.createNew());
+            if (create) {
+                UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=? FOR UPDATE",
+                        rs -> rs.next() ? rs.getObject(1, UUID.class) : null,row.equipmentCode());
+                if (equipmentId == null) throw ApiException.notFound("找不到設備。");
+                if (!activeIncidents(equipmentId).isEmpty()) throw ApiException.conflict("設備已有新的未結案事件，請重新選擇。");
+                // 原回報可能已歷時甚久，不能將新的作用中警報視為當時觀察；新案件由工程師核對。
+                targetId = createUnassignedIncident(equipmentId,row.equipmentCode(),List.of(),resolver);
+            } else {
+                targetId = request.incidentId();
+                IncidentIdentity incident = lockIncidentIdentity(targetId);
+                if (!row.equipmentCode().equals(incident.equipmentCode()) || "CLOSED".equals(incident.status()) || request.version() != incident.version())
+                    throw ApiException.conflict("案件已更新或與設備不符，請重新核對。");
+            }
             UUID activityId = UUID.randomUUID();
             Map<String,Object> payload = new LinkedHashMap<>();
             payload.put("equipmentCode", row.equipmentCode()); payload.put("sourceRole", row.sourceRole());
@@ -213,13 +227,13 @@ public class MaintenanceWorkflowService {
             jdbc.update("""
                     INSERT INTO maintenance_activity(id,incident_id,actor_user_id,actor_username_snapshot,kind,client_event_id,occurred_at,payload)
                     VALUES (?,?,(SELECT id FROM app_users WHERE id=?),?,'REPORT_REQUESTED',?,?,?::jsonb)
-                    """, activityId, request.incidentId(), row.actorId(), row.actorName(), row.clientRequestId(),
+                    """, activityId, targetId, row.actorId(), row.actorName(), row.clientRequestId(),
                     Timestamp.from(row.reportedAt()), json(payload));
             jdbc.update("""
                     UPDATE pending_equipment_reports SET resolved_incident_id=?,resolved_activity_id=?,resolved_by=?,resolved_at=now()
                      WHERE id=?
-                    """, request.incidentId(), activityId, resolver, reportId);
-            return new RequestResponse(maintenance.getIncident(request.incidentId()), false, activityId, List.of(), row.id());
+                    """, targetId, activityId, resolver, reportId);
+            return new RequestResponse(maintenance.getIncident(targetId), create, activityId, List.of(), row.id());
         });
     }
 
@@ -348,7 +362,10 @@ public class MaintenanceWorkflowService {
         String equipmentCode = clean(request.equipmentCode());
         if (equipmentCode == null || equipmentCode.length() > 64) throw ApiException.invalid("請選擇有效設備。");
         // 先解析既有案件，避免單純進入工作台又新增一次報修活動。
+        UUID actor = userId(authentication);
         return transactions.execute(tx -> {
+            // 與報修使用相同鎖順序，避免相同請求同時接手與報修互相等待。
+            jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs -> null,actor + ":" + request.clientRequestId());
             UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=? FOR UPDATE",
                     rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
             if (equipmentId == null) throw ApiException.notFound("找不到指定設備。");
@@ -460,7 +477,8 @@ public class MaintenanceWorkflowService {
                 Map<String,Object> saved = jsonMap(replay);
                 if (!selected.equals(saved.get("occurrenceIds")) || !baseline.equals(saved.get("baselineOccurrenceIds"))
                         || !request.version().toString().equals(text(saved.get("sourceVersion")))
-                        || !java.util.Objects.equals(request.targetIncidentId() == null ? "" : request.targetIncidentId().toString(), saved.get("requestedTarget")))
+                        || !java.util.Objects.equals(request.targetIncidentId() == null ? "" : request.targetIncidentId().toString(), saved.get("requestedTarget"))
+                        || (saved.containsKey("targetVersion") && !java.util.Objects.equals(request.targetVersion() == null ? "" : request.targetVersion().toString(),text(saved.get("targetVersion")))))
                     throw ApiException.conflict("相同請求已用於其他分流範圍。");
                 return UUID.fromString(text(saved.get("targetIncidentId")));
             }
@@ -484,13 +502,18 @@ public class MaintenanceWorkflowService {
                         .orElseThrow(() -> ApiException.conflict("目的案件已結案或不屬於此設備。"));
                 if (request.targetVersion() != destination.version()) throw ApiException.conflict("目的案件已更新。");
                 linkCurrentAlarms(destination.id(),equipmentId,alarms);
-                jdbc.update("UPDATE maintenance_incidents SET version=version+1 WHERE id=? AND version=?",destination.id(),destination.version());
+                if ("RESOLVED".equals(destination.status())) {
+                    jdbc.update("UPDATE maintenance_incidents SET status='IN_REPAIR',version=version+1 WHERE id=? AND version=?",destination.id(),destination.version());
+                    insertStateActivity(destination.id(),actor,"RESOLVED","IN_REPAIR",Instant.now(),null,
+                            Map.of("from","RESOLVED","to","IN_REPAIR","requestKind","SPLIT_NEW_ALARMS","occurrenceIds",selected));
+                } else jdbc.update("UPDATE maintenance_incidents SET version=version+1 WHERE id=? AND version=?",destination.id(),destination.version());
                 target = destination.id();
             }
             jdbc.update("UPDATE maintenance_incidents SET version=version+1 WHERE id=? AND version=?",sourceId,source.version());
             Map<String,Object> payload = new LinkedHashMap<>();
             payload.put("occurrenceIds",selected); payload.put("baselineOccurrenceIds",baseline);
             payload.put("sourceVersion",request.version()); payload.put("requestedTarget",request.targetIncidentId()==null?"":request.targetIncidentId().toString());
+            payload.put("targetVersion",request.targetVersion()==null?"":request.targetVersion().toString());
             payload.put("targetIncidentId",target.toString()); payload.put("text","獨立異常已分流至另一維修案件。");
             jdbc.update("""
                     INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,client_event_id,occurred_at,payload)
@@ -642,6 +665,7 @@ public class MaintenanceWorkflowService {
             }
         }
         String nextAction = nextAction(full.status(), evidence, active, newActive, latest, canConfirm, controlPending, engineer);
+        if ("PREVIEW_ALARM_CLEAR".equals(nextAction) && !hasLinkedActive) nextAction = "WAIT_FOR_MONITORING";
         ApiDtos.IncidentWorkflowIncident incident = new ApiDtos.IncidentWorkflowIncident(full.id(), full.incidentNo(), full.status(), full.version(),
                 full.equipmentCode(), full.openedAt(), full.startedAt(), full.resolvedAt(), full.closedAt(), full.assignedUserName());
         ApiDtos.WorkflowEquipment equipment = new ApiDtos.WorkflowEquipment(full.equipmentCode(), full.equipmentName(),
@@ -823,7 +847,9 @@ public class MaintenanceWorkflowService {
             this(incident, created, requestActivityId, candidateIncidents, null);
         }
     }
-    public record ResolvePendingRequest(UUID incidentId, Integer version) { }
+    public record ResolvePendingRequest(UUID incidentId, Integer version, Boolean createNew) {
+        public ResolvePendingRequest(UUID incidentId, Integer version) { this(incidentId,version,false); }
+    }
     public record PendingReportView(UUID id, String equipmentCode, String actorName, String description, Instant reportedAt,
                                     UUID resolvedIncidentId, List<RequestCandidate> candidates) { }
     private record PendingReportRow(UUID id, String equipmentCode, UUID actorId, String actorName, String sourceRole,

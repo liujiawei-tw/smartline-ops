@@ -40,7 +40,9 @@ export function mergeReportDraft(base: DraftSnapshot, local: DraftSnapshot, remo
     if (!mergeable.has(key) || !same(r[key], b[key])) conflicts.push(key);
     else result[key] = l[key];
   }
-  if (!same(local.acknowledgements, ackOf(remote)) && !same(local.acknowledgements, base.acknowledgements)) conflicts.push("acknowledgements");
+  if (!same(local.acknowledgements, ackOf(remote)) &&
+      (!same(local.acknowledgements, base.acknowledgements) || !same(local.payload, base.payload)))
+    conflicts.push("acknowledgements");
   // 若遠端改了受保護欄位而本機改正文，也需人工核對，避免沿用過期確認。
   if (!same(local.payload, base.payload) && Object.keys(r).some(key => !mergeable.has(key) && !same(r[key], b[key]))) conflicts.push("protected");
   return { payload: result as DraftPayload, acknowledgements: ackOf(remote), conflicts };

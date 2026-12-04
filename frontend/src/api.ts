@@ -187,7 +187,7 @@ export const api = {
     request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/review-new-alarms`, { method: "POST", body: json(input) }),
   workflow: (id: string) => request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/workflow`),
   pendingReports: () => request<import("./types").PendingEquipmentReport[]>("/api/maintenance/pending-reports"),
-  resolvePendingReport: (id: string, input: { incidentId: string; version: number }) =>
+  resolvePendingReport: (id: string, input: { incidentId: string; version: number } | { createNew: true }) =>
     request<MaintenanceRequestResponse>(`/api/maintenance/pending-reports/${encodeURIComponent(id)}/resolve`, { method: "POST", body: json(input) }),
   requestMaintenance: (input: { equipmentCode: string; description?: string; clientRequestId: string; incidentId?: string }) =>
     request<MaintenanceRequestResponse>("/api/maintenance/requests", { method: "POST", body: json(input) }),

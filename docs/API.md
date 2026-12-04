@@ -172,3 +172,5 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 ### AI 快速查詢與工作紀錄候選
 - 明確完整匹配的設備狀態／已綁定案件進度查詢可跳過 Gemini 與知識庫，直接讀 MCP／共用 workflow；其他語意保留原推論流程。設備 MCP 詳情具 activeAlarms 時重用證據。
 - Chat 結果可含 `workNoteCandidate:{incidentId,text}`；僅已綁定案件之工程角色明確工作紀錄意圖可產生候選。人工核對後走既有活動 NOTE API，以訊息 UUID 作 clientEventId，禁止模型直接保存、結案或控制。
+
+- 無候選案件的待核對回報，可送 `POST /api/maintenance/pending-reports/{id}/resolve`，body `{"createNew":true}`；交易內確認同設備沒有未結案事件，建立案件與歸屬活動。若有新候選則 409 重整。

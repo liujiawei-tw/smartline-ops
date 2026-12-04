@@ -146,7 +146,7 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
     <header className="workspace-heading"><div><h1>現場工作台</h1><p>優先處理待接手事件、進行中維修與設備異常</p></div><Link className="button button-secondary" to="/monitoring">查看全部設備</Link></header>
     {error && <ErrorNotice message={error} onRetry={() => void load()} />}
     {requestCandidates.length > 0 && <ul className="workspace-incident-candidates" aria-label="選擇維修事件">{requestCandidates.map((candidate) => <li key={candidate.id}><span><strong>{candidate.incidentNo}</strong> · {statusLabel(candidate.status)} · {candidate.equipmentCode}</span><button type="button" className="button button-secondary" onClick={() => navigate(`/workspace/${candidate.id}`)}>查看並處理</button></li>)}</ul>}
-    {pendingReports.length > 0 && <section className="workspace-section"><h2>待核對現場回報</h2><div className="engineer-task-list">{pendingReports.map(item => <article className="engineer-task-row" key={item.id}><div><strong>{item.equipmentCode} · {item.actorName}</strong><small>{timeLabel(item.reportedAt)}</small><p>{item.description || "設備異常回報"}</p></div><div>{item.candidates.map(candidate => <button key={candidate.id} type="button" className="button button-secondary" disabled={Boolean(busyCode)} onClick={async () => {setBusyCode(item.id); try { await api.resolvePendingReport(item.id,{incidentId:candidate.id,version:candidate.version}); await load(); } catch(cause){setError(errorText(cause));} finally{setBusyCode("");}}}>納入 {candidate.incidentNo} · {statusLabel(candidate.status)}</button>)}{!item.candidates.length && <Link to={`/equipment/${encodeURIComponent(item.equipmentCode)}`}>查看設備及建立新事件</Link>}</div></article>)}</div></section>}
+    {pendingReports.length > 0 && <section className="workspace-section"><h2>待核對現場回報</h2><div className="engineer-task-list">{pendingReports.map(item => <article className="engineer-task-row" key={item.id}><div><strong>{item.equipmentCode} · {item.actorName}</strong><small>{timeLabel(item.reportedAt)}</small><p>{item.description || "設備異常回報"}</p></div><div>{item.candidates.map(candidate => <button key={candidate.id} type="button" className="button button-secondary" disabled={Boolean(busyCode)} onClick={async () => {setBusyCode(item.id); try { await api.resolvePendingReport(item.id,{incidentId:candidate.id,version:candidate.version}); await load(); } catch(cause){setError(errorText(cause));} finally{setBusyCode("");}}}>納入 {candidate.incidentNo} · {statusLabel(candidate.status)}</button>)}{!item.candidates.length && <button type="button" className="button button-secondary" disabled={Boolean(busyCode)} onClick={async()=>{setBusyCode(item.id);try{await api.resolvePendingReport(item.id,{createNew:true});await load();}catch(cause){setError(errorText(cause));}finally{setBusyCode("");}}}>建立新事件並納入回報</button>}</div></article>)}</div></section>}
     <section className="workspace-summary" aria-label="維修任務摘要"><div><span>需立即處理</span><strong>{urgent.length}</strong></div><div><span>我的維修</span><strong>{mine.length}</strong></div><div><span>待交付</span><strong>{awaitingDelivery.length}</strong></div></section>
     <section className="workspace-section"><div className="workspace-section-title"><h2>需要立即處理</h2><span>{urgent.length} 件</span></div>{urgent.length ? <div className="engineer-task-list">{urgent.map(taskCard)}</div> : <EmptyState title="目前沒有已知緊急待接手案件" />}</section>
     <section className="workspace-section"><div className="workspace-section-title"><h2>我的維修</h2><span>{mine.length} 件</span></div>{mine.length ? <div className="engineer-task-list">{mine.map(taskCard)}</div> : <EmptyState title="目前沒有自己接手的維修" />}</section>
@@ -204,11 +204,18 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     setSearch(next, { replace: false });
   };
 
+  const activitySequence = useRef(0);
   const currentEquipment = useRef("");
   currentEquipment.current = workflow?.equipment.code || "";
   const refresh = useCallback(async (includeActivities = true) => {
     const sequence = ++loadSequence.current;
+    const activityRequest = includeActivities ? ++activitySequence.current : null;
     const results = await Promise.allSettled([api.workflow(incidentId), includeActivities ? api.incidentActivities(incidentId, 0, 50, "desc") : Promise.resolve(null)]);
+    // 工作紀錄與監控更新分開核對請求世代，避免更晚的純監控更新丟棄最新歷程。
+    if (activityRequest !== null && activityRequest === activitySequence.current) {
+      if (results[1].status === "fulfilled" && results[1].value) setActivities([...results[1].value.items].reverse());
+      else if (results[1].status === "rejected") setError(errorText(results[1].reason));
+    }
     if (sequence !== loadSequence.current) return;
     if (results[0].status === "rejected") {
       setWorkflowUnavailable(true);
@@ -219,8 +226,6 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     }
     setWorkflowUnavailable(false);
     setWorkflow(results[0].value);
-    if (results[1].status === "fulfilled" && results[1].value) setActivities([...results[1].value.items].reverse());
-    else if (results[1].status === "rejected") setError(errorText(results[1].reason));
     setLoading(false);
   }, [incidentId]);
 
@@ -250,7 +255,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     const sync = () => { setOffline(!navigator.onLine); if (navigator.onLine) void replayOutbox(); };
     const focus = () => { if (document.visibilityState === "visible") void refresh(); };
     window.addEventListener("online", sync); window.addEventListener("offline", sync); document.addEventListener("visibilitychange", focus);
-    return () => { close(); window.clearInterval(polling); window.clearTimeout(refreshTimer.current); refreshTimer.current=undefined; ++loadSequence.current; window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
+    return () => { close(); window.clearInterval(polling); window.clearTimeout(refreshTimer.current); refreshTimer.current=undefined; ++loadSequence.current; ++activitySequence.current; window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
   }, [refresh, replayOutbox]);
   useEffect(() => { void updateOutbox(); }, [updateOutbox]);
   useEffect(() => { if (!offline) void replayOutbox(); }, [offline, replayOutbox]);

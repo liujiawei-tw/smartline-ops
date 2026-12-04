@@ -120,7 +120,7 @@ export function MaintenancePage({ user }: { user: User }) {
   const activeFilterLabel = useMemo(() => STATUS_OPTIONS.find((option) => option.value === status)?.label || "全部", [status]);
   const chooseStatus = (value: StatusGroup) => { setStatus(value); setPage(0); };
 
-  if (loading && items.length === 0) return <main className="page maintenance-records-page"><LoadingState label="正在載入維修事件…" /></main>;
+  if (loading && items.length === 0) return <main className={`page maintenance-records-page ${mine ? "my-requests-view" : "records-directory-view"}`}><LoadingState label="正在載入維修事件…" /></main>;
   return <main className="page maintenance-records-page">
     <header className="records-heading">
       <div><h1>{mine ? "我的報修" : "維修紀錄"}</h1><p>{mine ? "查看你提出或追加現場觀察的維修事件進度。" : "查閱可讀維修事件、歷程與正式報告。"}</p></div>
@@ -130,7 +130,7 @@ export function MaintenancePage({ user }: { user: User }) {
     </header>
     <div className="records-scope-toggle"><Link className={!mine ? "is-selected" : ""} to="/maintenance">全部可讀事件</Link><Link className={mine ? "is-selected" : ""} to="/maintenance?mine=1">我的報修</Link></div>
 
-    {user.role === "OPERATOR" && mine && pendingReports.length > 0 && <section className="section-block card-section"><h2>設備層回報</h2>{pendingReports.map(item => <article className="engineer-task-row" key={item.id}><div><strong>{item.equipmentCode}</strong><p>{item.description || "設備異常回報"}</p><small>{timeLabel(item.reportedAt)}</small></div>{item.resolvedIncidentId ? <Link to={`/maintenance/${item.resolvedIncidentId}`}>已歸屬 · 查看進度</Link> : <span>已保存，待工程師核對</span>}</article>)}</section>}
+    {user.role === "OPERATOR" && mine && pendingReports.length > 0 && <section className="section-block card-section"><h2>等待工程師核對的回報</h2>{pendingReports.map(item => <article className="engineer-task-row" key={item.id}><div><strong>{item.equipmentCode}</strong><p>{item.description || "設備異常回報"}</p><small>{timeLabel(item.reportedAt)}</small></div>{item.resolvedIncidentId ? <Link to={`/maintenance/${item.resolvedIncidentId}`}>已歸屬 · 查看進度</Link> : <span>已保存，待工程師核對</span>}</article>)}</section>}
     <section className="records-counts" aria-label="事件狀態統計">
       <button type="button" className={`records-count${status === "ACTIVE" ? " is-active" : ""}`} aria-pressed={status === "ACTIVE"} onClick={() => chooseStatus("ACTIVE")}><span>進行中</span><strong>{counts.active}</strong></button>
       <button type="button" className={`records-count${status === "PENDING_CLOSE" ? " is-active" : ""}`} aria-pressed={status === "PENDING_CLOSE"} onClick={() => chooseStatus("PENDING_CLOSE")}><span>待交付</span><strong>{counts.pendingClose}</strong></button>
@@ -157,7 +157,8 @@ export function MaintenancePage({ user }: { user: User }) {
 
     {items.length > 0 && <>
       <div className="records-list-meta"><span>{activeFilterLabel} · 共 {totalElements.toLocaleString("zh-TW")} 筆</span>{updatedAt && <span>{refreshing ? "正在更新" : `更新於 ${timeLabel(updatedAt)}`}</span>}</div>
-      <section className="records-list" aria-label="維修事件清單" aria-busy={refreshing}>
+      {!mine && <div className="records-table-wrap" aria-busy={refreshing}><table className="records-table"><thead><tr><th>設備／案件</th><th>狀態</th><th>負責人</th><th>最新紀錄</th><th>更新時間</th><th>明細</th></tr></thead><tbody>{items.map(incident => <tr key={incident.id}><td><strong>{incident.equipmentName || incident.equipmentCode}</strong><small>{incident.equipmentCode} · {incident.incidentNo}</small></td><td><span className={`record-status status-${incident.status.toLowerCase()}`}>{incidentStatusLabel(incident.status)}</span></td><td>{incident.assignedUserName || "未指派"}</td><td>{incident.latestActivity?.summary || "尚無工作紀錄"}</td><td>{timeLabel(incident.updatedAt)}</td><td><Link className="text-link" to={`/maintenance/${encodeURIComponent(incident.id)}`} state={{ from: returnToList }}>查看明細</Link></td></tr>)}</tbody></table></div>}
+      <section className={`records-list${mine ? "" : " records-list-mobile"}`} aria-label="維修事件清單" aria-busy={refreshing}>
         {items.map((incident) => <Link className="record-incident-card" key={incident.id} to={`/maintenance/${encodeURIComponent(incident.id)}`} state={{ from: returnToList }}>
           <div className="record-card-top"><span className="record-incident-number">{incident.incidentNo}</span><span className={`record-status status-${incident.status.toLowerCase()}`}><span aria-hidden="true" className="record-status-dot" />{incidentStatusLabel(incident.status)}</span></div>
           <h2>{incident.equipmentName || incident.equipmentCode}</h2>

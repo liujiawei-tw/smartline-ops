@@ -4,6 +4,7 @@ import { api, ApiError, AUTH_EXPIRED_EVENT } from "./api";
 import { Shell } from "./components/Shell";
 import { LoadingState } from "./components/LoadingState";
 import type { User } from "./types";
+import { homeForRole } from "./lib/navigation";
 
 const AssistantPage = lazy(() => import("./pages/AssistantPage").then((page) => ({ default: page.AssistantPage })));
 const EquipmentPage = lazy(() => import("./pages/EquipmentPage").then((page) => ({ default: page.EquipmentPage })));
@@ -55,6 +56,7 @@ export default function App() {
         <Route path="/workspace" element={isEngineer(auth.user) ? <WorkspaceHomePage user={auth.user!} /> : <Navigate to={auth.user?.role === "OPERATOR" ? "/maintenance?mine=1" : "/monitoring"} replace />} />
         <Route path="/workspace/:incidentId" element={isEngineer(auth.user) ? <WorkspacePage user={auth.user!} /> : <OperatorIncidentRedirect />} />
         <Route path="/workspace/:incidentId/report" element={isEngineer(auth.user) ? <ReportRedirect /> : <OperatorIncidentRedirect />} />
+        <Route path="/overview" element={auth.user?.role === "ADMIN" ? <MonitoringPage user={auth.user} management /> : <Navigate to={defaultRoute(auth.user)} replace />} />
         <Route path="/monitoring" element={<MonitoringPage user={auth.user!} />} />
         <Route path="/equipment/:code" element={<EquipmentPage user={auth.user!} />} />
         <Route path="/assistant" element={<AssistantPage user={auth.user!} />} />
@@ -72,7 +74,7 @@ export default function App() {
 
 function defaultRoute(user: User | null) {
   if (!user) return "/login";
-  return user.role === "ENGINEER" ? "/workspace" : "/monitoring";
+  return homeForRole(user.role);
 }
 
 function isEngineer(user: User | null): boolean { return user?.role === "ENGINEER" || user?.role === "ADMIN"; }

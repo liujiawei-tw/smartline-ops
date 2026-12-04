@@ -252,12 +252,6 @@ export const api = {
     request<Incident>("/api/incidents", { method: "POST", body: json(input) }),
   updateIncident: (id: string, input: { version: number; status?: Incident["status"]; causeStatus?: Incident["causeStatus"]; confirmedCause?: string }) =>
     request<Incident>(`/api/incidents/${encodeURIComponent(id)}`, { method: "PATCH", body: json(input) }),
-  createRecord: (input: Record<string, unknown>) =>
-    request<MaintenanceRecord>("/api/maintenance/records", {
-      method: "POST",
-      headers: { "Idempotency-Key": crypto.randomUUID() },
-      body: json(input),
-    }),
   knowledge: {
     documents: () => request<Page<KnowledgeDocument>>("/api/knowledge/documents?page=0&size=100"),
     upload: async (file: File, title: string, documentType: string, modelCode: string) => {

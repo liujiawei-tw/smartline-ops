@@ -510,22 +510,6 @@ public class MaintenanceService {
         return page(ids.stream().map(this::record).toList(), page, size, total == null ? 0 : total);
     }
 
-    public ApiDtos.MaintenanceRecordResponse createRecord(RecordCreate request, String idempotencyKey,
-                                                           Authentication authentication) {
-        if (idempotencyKey == null || idempotencyKey.isBlank() || idempotencyKey.length() > 128) {
-            throw ApiException.invalid("Idempotency-Key 必填且不可超過 128 字元。");
-        }
-        UUID actor = userId(authentication.getName());
-        validateRecord(request);
-        ApiDtos.MaintenanceRecordResponse existing = findIdempotentRecord(actor, idempotencyKey);
-        if (existing != null) {
-            ensureSamePayload(existing, request);
-            return existing;
-        }
-        UUID recordId = transactionTemplate.execute(status -> saveRecord(request, actor, idempotencyKey, "INPUT_FORM"));
-        return record(recordId);
-    }
-
     public String prepareDraftConfirmation(UUID id, Integer version, Authentication authentication) {
         // 只有草稿所屬使用者能在版本、期限與必填欄位通過檢查後取得高熵確認 token；資料庫只保存雜湊。
         UUID user = userId(authentication.getName());
@@ -565,7 +549,7 @@ public class MaintenanceService {
             if (!missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位。");
             RecordCreate request = recordFromPayload(payload);
             validateRecord(request);
-            UUID id = saveRecord(request, draft.userId(), "draft:" + draftId, "CHAT");
+            UUID id = saveRecord(request, draft.userId(), "draft:" + draftId);
             jdbcTemplate.update("UPDATE maintenance_drafts SET record_id=? WHERE id=? AND state='PENDING' AND version=?",
                     id, draftId, version);
             return id;
@@ -624,7 +608,7 @@ public class MaintenanceService {
         return new ApiDtos.FeedbackResponse(id, confirmedAt);
     }
 
-    private UUID saveRecord(RecordCreate request, UUID actor, String idempotencyKey, String source) {
+    private UUID saveRecord(RecordCreate request, UUID actor, String idempotencyKey) {
         UUID equipment = equipmentId(request.equipmentCode());
         verifyIncidentEquipment(request.incidentId(), equipment);
         List<UUID> alarmIds = parseAlarmIds(request.alarmOccurrenceIds());
@@ -641,7 +625,7 @@ public class MaintenanceService {
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,false)
                 """, id, number, request.incidentId(), equipment, request.causeStatus(), nullableCause(request.causeStatus(), request.confirmedCause()),
                 action, request.result(), timestamp(request.startedAt()), timestamp(request.finishedAt()), request.downtimeMinutes(),
-                actor, Timestamp.from(confirmed), source, idempotencyKey);
+                actor, Timestamp.from(confirmed), "CHAT", idempotencyKey);
         for (UUID alarmId : alarmIds) {
             UUID eventId = faultEventId(alarmId);
             jdbcTemplate.update("INSERT INTO maintenance_record_fault_events(maintenance_record_id,fault_event_id) VALUES (?,?)",
@@ -656,10 +640,6 @@ public class MaintenanceService {
                 INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
                 VALUES (?,?,?,'RECORD_CONFIRMED',?,?::jsonb)
                 """, UUID.randomUUID(), request.incidentId(), actor, Timestamp.from(confirmed), json(payload));
-        if ("INPUT_FORM".equals(source) && request.feedback() != null
-                && (request.feedback().helpful() != null || nonBlank(request.feedback().comment()))) {
-            insertFeedback(null, id, request.incidentId(), request.feedback().helpful(), request.feedback().comment(), actor);
-        }
         return id;
     }
 
@@ -1058,28 +1038,6 @@ public class MaintenanceService {
                 notes(rs.getString("action_taken")),rs.getString("confirmed_by")), id);
         if (rows.isEmpty()) throw ApiException.notFound("找不到指定維修紀錄。");
         return rows.getFirst();
-    }
-
-    private ApiDtos.MaintenanceRecordResponse findIdempotentRecord(UUID actor, String key) {
-        UUID id = jdbcTemplate.query("SELECT id FROM maintenance_records WHERE created_by=? AND idempotency_key=?",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, actor, key);
-        return id == null ? null : record(id);
-    }
-
-    private void ensureSamePayload(ApiDtos.MaintenanceRecordResponse existing, RecordCreate request) {
-        List<UUID> requestedIds = parseAlarmIds(request.alarmOccurrenceIds()).stream().sorted().toList();
-        if (!existing.equipmentCode().equals(request.equipmentCode()) || !existing.incidentId().equals(request.incidentId())
-                || !existing.causeStatus().equals(request.causeStatus()) || !existing.result().equals(request.result())
-                || !existing.actionTaken().equals(request.actionTaken().trim())
-                || !java.util.Objects.equals(existing.notes(), request.notes() == null ? null : request.notes().trim())
-                || !java.util.Objects.equals(existing.confirmedCause(), "CONFIRMED".equals(request.causeStatus()) && request.confirmedCause() != null
-                        ? request.confirmedCause().trim() : null)
-                || !java.util.Objects.equals(existing.startedAt(), request.startedAt())
-                || !java.util.Objects.equals(existing.finishedAt(), request.finishedAt())
-                || !java.util.Objects.equals(existing.downtimeMinutes(), request.downtimeMinutes())
-                || !existing.alarmOccurrenceIds().stream().sorted().toList().equals(requestedIds)) {
-            throw ApiException.conflict("相同 Idempotency-Key 已用於不同的維修內容。");
-        }
     }
 
     private void validateRecord(RecordCreate request) {

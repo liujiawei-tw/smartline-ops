@@ -17,7 +17,6 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -165,16 +164,6 @@ public class MaintenanceController {
     public ApiDtos.MaintenanceDraftResponse bindDraftIncident(@PathVariable UUID id,
             @Valid @RequestBody BindIncidentRequest request, Authentication authentication) {
         return maintenanceService.bindDraftIncident(id, request.version(), request.incidentId(), authentication);
-    }
-
-    @PostMapping("/api/maintenance/records")
-    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
-    public ResponseEntity<ApiDtos.MaintenanceRecordResponse> createRecord(
-            @Valid @RequestBody MaintenanceService.RecordCreate request,
-            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
-            Authentication authentication) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(maintenanceService.createRecord(request, idempotencyKey, authentication));
     }
 
     @PostMapping("/api/diagnosis/feedback")

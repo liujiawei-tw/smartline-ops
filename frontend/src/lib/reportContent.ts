@@ -21,7 +21,7 @@ export function appendReportText(current: string | undefined, incoming: string) 
 export function applyReportCandidate(payload: DraftPayload, actionTaken: string): DraftPayload {
   // 正文若移除原本自動擷取的原因，不能沿用該確認結果。
   const oldCause = extractExplicitCause(payload.actionTaken);
-  return oldCause && payload.confirmedCause === oldCause && !actionTaken.includes(oldCause)
+  return oldCause && payload.confirmedCause === oldCause && extractExplicitCause(actionTaken) !== oldCause
     ? { ...payload, actionTaken, causeStatus: "UNCONFIRMED", confirmedCause: "" }
     : { ...payload, actionTaken };
 }

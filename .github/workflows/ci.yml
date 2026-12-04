@@ -42,6 +42,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          node --test test/report-content.test.mjs
           npm audit --audit-level=high
 
       - name: 驗證合成資料

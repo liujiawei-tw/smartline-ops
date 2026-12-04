@@ -52,7 +52,7 @@ WebSocket `/api/speech/live`（登入 session、同源）：雙向傳送 16kHz m
 POST /api/incidents {equipmentCode,alarmOccurrenceIds,assignedUserId?} => {id,incidentNo,equipmentCode,status,version,alarmOccurrenceIds,causeStatus,confirmedCause,openedAt,resolvedAt,closedAt}。
 GET /api/incidents 分頁；PATCH /api/incidents/{id} {version,status?,causeStatus?,confirmedCause?,alarmOccurrenceIds?,assignedUserId?}；驗狀態遷移、角色、版本、同設備警報。
 GET /api/maintenance/records 分頁（equipmentCode/incidentId/result/causeStatus 可選）；GET /api/maintenance/records/{id} 回詳細。
-POST /api/maintenance/records {equipmentCode,incidentId,alarmOccurrenceIds,causeStatus,confirmedCause?,actionTaken,result,startedAt?,finishedAt?,downtimeMinutes?,notes?,feedback?}，header Idempotency-Key。causeStatus CONFIRMED/UNCONFIRMED；result RESOLVED/PARTIAL/FAILED/UNKNOWN。回 {id,recordNo,incidentId,result,confirmedAt}；操作者由 session 決定。
+正式維修紀錄統一經本人草稿及 `/api/maintenance/drafts/{id}/confirm` 建立；舊 `POST /api/maintenance/records` 直接寫入入口已移除。歷史紀錄及 GET 查詢保留。
 draft {id,version,state,payload,missingFields,expiresAt}；PATCH /api/maintenance/drafts/{id} {version,payload}（後端欄位 whitelist）；POST .../{id}/confirm {version}，backend 生成並消耗 server confirmation token，回正式 record；DELETE .../{id} 204。
 POST /api/diagnosis/feedback {messageId?,recordId?,incidentId?,helpful?,comment?} => {id,confirmedAt}，至少一個合法關聯，server 驗證所有權/權限。
 
@@ -134,7 +134,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 
 結案可沿用同一案件前輪 USER 的恢復描述或已排除案件最後一筆正式 RESOLVED 紀錄，不能使用 ASSISTANT 推測或其他案件紀錄；本輪仍須要求結案。報修與維修結果不會自動清除設備警報。自然語言回歸腳本 `scripts/validate/natural-maintenance-flow.py` 需要 Python bcrypt；建立獨立測試工程師、保留測試資料並在 finally 停用帳號，不需現有帳號密碼。
 
-工作台補充：無本人草稿時 `GET /api/incidents/{id}/workspace-draft` 回 204。`POST /api/incidents/{id}/workspace-report`（ENGINEER/ADMIN、CSRF）讀取同案件完整活動，透過既有 Gemini 整理，回 `{actionTaken}`；不寫入正式紀錄，需人工核對。CHECK_RESULT 的伺服器 payload.text 包含診斷項目與工程師選定結果。
+工作台補充：無本人草稿時 `GET /api/incidents/{id}/workspace-draft` 回 204。`POST /api/incidents/{id}/workspace-report`（ENGINEER/ADMIN、CSRF）必須提供 `{actionTaken}`，僅整理當前正文，回 `{actionTaken,suggestedCause}` 候選；不寫入正式紀錄。
 
 ### 恢復運轉 MCP 與永久刪除帳號（2026-12-03）
 
@@ -149,7 +149,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 - 本人同事件的 workspace draft 依 canonical 草稿取得；`GET /api/maintenance/drafts/{id}`、`GET .../{id}/confirmation` 可恢復正式紀錄提交狀態。草稿 PATCH 支援 `acknowledgements`，人員必須明確選擇結果及原因狀態。`POST .../{id}/confirm` 增加可選 `confirmStart`，與聊天共用可恢復、冪等確認流程；事件不會自動結案。
 - `POST /api/maintenance/drafts/{id}/bind-incident` 接受 `{version,incidentId}`；只允許本人、待確認且未過期草稿，核對設備、事件未結案及 canonical 衝突後，回傳綁定草稿。
 - `GET /api/maintenance/drafts/{id}/alternates` 回本人可比較舊草稿；`POST .../{id}/reconcile` 接受 `{version,alternateDraftId,alternateVersion,payload,acknowledgements}`，以雙版本核對避免覆蓋；已有正式紀錄的舊草稿不得合併。
-- `POST /api/incidents/{id}/workspace-report` 只整理最新一次確認後的 NOTE／CHECK_RESULT，回 `{actionTaken,suggestedCause,activityCount,checkResultCount,noteCount}` 候選，不寫入正式紀錄；目前 `suggestedCause` 為 null，原因文字仍由工程師核對輸入。
+- `POST /api/incidents/{id}/workspace-report` 請求 `{actionTaken}`，使用目前工程師正文作為唯一整理來源；回 `{actionTaken,suggestedCause}`。原因為可核對的候選，正式提交仍需人工確認。已移除舊的無正文整理路徑。
 - `V9__canonical_maintenance_drafts.sql` 新增 canonical 與欄位明確確認旗標及索引，保留既有草稿 payload／歷史；部分已建立正式紀錄的草稿保留為恢復目標。
 
 

@@ -121,13 +121,15 @@ export async function addPending(item: PendingWorkspaceEvent) {
   try {
     const db = await database();
     await new Promise<void>((resolve, reject) => {
-      const request = db.transaction(STORE, "readwrite").objectStore(STORE).put(item);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
+      const transaction = db.transaction(STORE, "readwrite");
+      transaction.objectStore(STORE).put(item);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error("紀錄暫存未完成"));
     });
   } catch {
-    if (userEntries.length >= 100 || currentBytes + itemBytes > 2 * 1024 * 1024) throw new Error("裝置暫存不可用");
-    memory.set(item.id, item);
+    // 工作紀錄只有 IndexedDB 交易完成才可清空輸入；記憶體暫存無法保證重載後仍在。
+    throw new Error("裝置暫存不可用");
   }
 }
 

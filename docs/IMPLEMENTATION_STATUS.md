@@ -411,3 +411,11 @@
 - PASS：`python scripts/validate/r04-r06-isolated.py` 以唯一臨時 OPERATOR 與兩名 ENGINEER、正常 RB-001 真實 HTTP/DB 執行。兩人並行報修只建立一個 INC、兩筆各自報修活動；相同 clientRequestId 回同一事件及活動，不同內容遭 409；工程師同 key 雙擊只保留首次 startedAt／指派與一筆接手狀態活動，另一工程師接續不覆蓋指派。NOTE 真實寫入，同 clientEventId 重送回同一活動，不同內容遭 409；已同步 NOTE 帶入草稿。測試事件 `INC-20261204-c9cb03ac` 從正式 API 完成交付並 CLOSED，QA 帳號均於 finally 停用。前兩次腳本因自身 tuple/欄位假設錯誤中止；第一次未建立事件，第二次留下的唯一 QA OPEN 事件 `INC-20261204-e5fa2faf` 已透過正式 API 建 MR 並 CLOSED，清理帳號停用，不當成產品 FAIL。
 - PASS（R14 限定單元）：`mvn '-Dtest=MaintenanceConfirmationServiceTest' test -q`，4 tests、0 failures/errors/skipped。新增測試覆蓋正式 MR 已建立但 feedback 失敗後重試沿用原 record，以及交付回應遺失後同 requestId/recordId 重試；尚未以真實 MCP/DB 故障注入證明所有部分成功分支。
 - FIX（R06 使用者輸入保護）：`WorkspacePage` 原本即使 HTTP 4xx 或本機暫存失敗也清空 NOTE 欄位。現在 `pushActivity` 只在伺服器成功或本機 outbox 成功後回 true，表單才清空；錯誤時保留原文字與編輯狀態。`frontend/npm run build` 與 `docker compose build web`、僅 web `up -d --no-deps --force-recreate` PASS。失敗情境的瀏覽器端實際輸入保留尚未另跑，列 PARTIAL；實體語音與離線 reconnect UI 仍 NOT_RUN。
+
+## 2026-12-04 V3 Gemini 契約與驗收續記
+
+- FAIL→FIX（限定）：真實 Gemini 首輪曾因 `ChatService.RESPONSE_SCHEMA` 允許 `REPORT_REQUEST`、`QUERY_WORKFLOW`、`description`，後端 validator 卻拒絕而回 503；已同步 validator 及一次修復提示。修正後真實 Gemini 成功建立隔離 QA 報修，歧義「風熱不良」保留未確認並詢問，更正內容帶入同一草稿；詢問而否定提交未建立正式 MR。第二輪發現已填值被 acknowledgement flag 誤顯示成「需要補充」；已改為可在完整草稿核對後一次確認，並以先前呈現的 draft version 防止跨裝置舊確認。新增的 PostgreSQL JSONB `?` 運算子曾被 JDBC 視為參數而導致 409，已改為 `jsonb_exists`；實際 DB 唯讀查詢成功。**修正後未再執行最終 Gemini→MR→交付完整閉環，不能列 PASS。**
+- PASS：`backend/./mvnw.cmd -q test`，96 tests、0 failures/errors/skipped；`docker compose build backend` 成功，僅重建本機 backend，DB/industrial 未重建。最後的 JSONB 修正經實際 PostgreSQL 唯讀查詢成功，完整聊天確認仍 NOT_RUN。
+- PASS（隔離 QA 收尾）：失敗驗收留下的 `INC-20261204-7605d77a`、`INC-20261204-4ba56012`、`INC-20261204-e6cd0df8` 均由獨立工程師清理帳號透過正式 API 各保存 MR 並完成交付結案；三筆 QA 歷史保留，清理帳號停用。唯讀核對 2026-12-04 新建事件沒有未結案項目，`qa_natural_*` 沒有啟用帳號。使用者事件 `INC-20261203-29ae10be` 仍 CLOSED/version 3、2 筆原 MR，未修改。
+- 使用者指示：前兩筆失敗驗收不再重做。兩筆 QA 事件已安全收尾；Gemini 首輪語意穩定性、最終聊天確認的真實閉環與 30 題 A/B/C 語義評分保留 FAIL／NOT_RUN，不以單元測試或之前版本的 PASS 取代。
+- 仍待驗收：R11 真實 stale/斷流/命令延遲、R13 REST/MCP/legacy 同 gate、R15 跨入口 canonical 與版本衝突、R16 >100 筆/舊連結/CLOSED 唯讀全矩陣、R17 真實 AI/MCP 故障、R18 三指定 viewport 的 S04/S09 各自完整任務及鍵盤/觸控；R06 離線/語音/失敗後保留輸入，R14 真實部分成功故障注入，S04 全流程與 30 題評分。實體設備觸控與獨立新手研究仍 NOT_RUN。未 push、merge 或部署。

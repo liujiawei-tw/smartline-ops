@@ -74,7 +74,8 @@ try:
     check(bool(draft), "修改報修單口語描述整理維修草稿")
     check(draft["payload"].get("incidentId") == incident, "草稿沿用目前案件")
     check(draft["payload"].get("result") == "RESOLVED", "理解運行正常的處理結果")
-    check(not draft["missingFields"], "不重問已知設備與案件")
+    check(not [field for field in draft["missingFields"] if field not in ("result", "causeStatus")], "不重問已知設備與案件")
+    check("還需要補充" not in reply["result"].get("text", ""), "已填值只待總確認，不逐欄要求重選")
     check(sql(f"SELECT count(*) FROM maintenance_records WHERE incident_id='{incident}';") == "0", "僅回報進度不正式提交")
     before = sql(f"SELECT version FROM maintenance_drafts WHERE id='{draft['id']}';")
     say("不要送出，我只是想知道怎麼確認？")
@@ -83,7 +84,14 @@ try:
     reply = say("好，內容沒問題，幫我正式建立，順便結案。")
     check(any(t["name"] == "create_maintenance_record" and t["success"] for t in reply["toolTrace"]), "正式紀錄經真實 MCP 確認")
     check(sql(f"SELECT count(*) FROM maintenance_records WHERE incident_id='{incident}';") == "1", "只建立一筆正式紀錄")
-    check(sql(f"SELECT status FROM maintenance_incidents WHERE id='{incident}';") == "CLOSED", "沿用前輪恢復描述完成結案")
+    check(sql(f"SELECT status FROM maintenance_incidents WHERE id='{incident}';") == "RESOLVED", "聊天正式紀錄不繞過交付確認")
+    record_id = sql(f"SELECT id FROM maintenance_records WHERE incident_id='{incident}';")
+    workflow = api("GET", f"/api/incidents/{incident}/workflow")
+    api("POST", f"/api/incidents/{incident}/complete-delivery", {
+        "recordId": record_id, "version": workflow["incident"]["version"],
+        "clientRequestId": str(uuid.uuid4()), "deliveryConfirmation": {"confirmed": True},
+    })
+    check(sql(f"SELECT status FROM maintenance_incidents WHERE id='{incident}';") == "CLOSED", "交付確認後才結案")
     print("驗證帳號（將停用）：" + username, flush=True)
     print("驗證事件：" + sql(f"SELECT incident_no FROM maintenance_incidents WHERE id='{incident}';"), flush=True)
     print("驗證紀錄：" + sql(f"SELECT record_no FROM maintenance_records WHERE incident_id='{incident}';"), flush=True)

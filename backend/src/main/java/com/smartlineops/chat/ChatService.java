@@ -489,6 +489,12 @@ public class ChatService {
                                 result.put("text", "已更新報修單 " + changed.incidentNo() + "，狀態：" + statusLabel(changed.status()) + "。");
                             }
                         } else if (Set.of("SAVE_DRAFT", "CONFIRM_RECORD").contains(operation)) {
+                            if ("CONFIRM_RECORD".equals(operation) && pendingDraft != null
+                                    && !java.util.Objects.equals(lastPresentedDraftVersion(sessionId), pendingDraft.version())) {
+                                result.put("type", "NEEDS_INFO");
+                                result.put("text", "維修草稿在上次核對後已有更新，請先查看目前完整內容，再確認是否建立正式紀錄。");
+                                draft = pendingDraft;
+                            } else {
                             if (pendingDraft != null && code.equals(text(pendingDraft.payload().get("equipmentCode")))) {
                                 Map<String,Object> merged = new LinkedHashMap<>(pendingDraft.payload()); merged.putAll(payload); payload = merged;
                             }
@@ -514,7 +520,8 @@ public class ChatService {
                                                 "payload",Map.of("incidentId",target.toString())),
                                         ApiDtos.MaintenanceDraftResponse.class, traces);
                             }
-                            if ("CONFIRM_RECORD".equals(operation) && draft.missingFields().isEmpty()) {
+                            List<String> missingContent = missingContent(draft);
+                            if ("CONFIRM_RECORD".equals(operation) && missingContent.isEmpty()) {
                                 var record = maintenanceConfirmationService.confirm(draft.id(), draft.version(), true, authentication);
                                 contextIncidentId = record.incidentId();
                                 String requestedStatus = text(command.get("status"));
@@ -525,10 +532,12 @@ public class ChatService {
                                 draft = null;
                             } else {
                                 String clarification = text(command.get("clarification"));
+                                result.put("draftVersion", draft.version());
                                 result.put("text", "維修內容已整理成草稿，請核對下方資料。" +
                                         (clarification != null && !clarification.isBlank() ? boundText(clarification, 1000)
-                                                : draft.missingFields().isEmpty() ? "內容沒問題就告訴我，我會建立正式紀錄。"
-                                                : "還需要補充：" + draft.missingFields().stream().map(this::fieldLabel).toList()));
+                                                : missingContent.isEmpty() ? "內容沒問題就告訴我，我會建立正式紀錄。"
+                                                : "還需要補充：" + missingContent.stream().map(this::fieldLabel).toList()));
+                            }
                             }
                         } else { result.put("type","NEEDS_INFO"); result.put("text","請明確說明要執行的維修操作。"); }
                     }
@@ -626,7 +635,7 @@ public class ChatService {
     private JsonNode parseJsonWithOneRepair(ChatModel model, String system, String user, String response) {
         JsonNode parsed = tryParse(response);
         if (validStructuredResponse(parsed)) return parsed;
-        String repair = "請把以下回覆修正為符合系統要求的單一 JSON object，只回 JSON，不可補造證據。command 必須有 operation、speechAct、evidenceQuote；payload 只能用 camelCase：equipmentCode,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback，禁止 action_taken 等資料庫欄位名；未提供的欄位請省略，feedback 只能是 {helpful:boolean,comment:string} 物件或省略；status 只可為合法事件狀態或省略：\n" + truncate(response, 8000);
+        String repair = "請把以下回覆修正為符合系統要求的單一 JSON object，只回 JSON，不可補造證據。command 必須有 operation、speechAct、evidenceQuote；operation 可為 CREATE_INCIDENT、REPORT_REQUEST、QUERY_WORKFLOW、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR；payload 只能用 camelCase：equipmentCode,incidentId,description,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback，禁止 action_taken 等資料庫欄位名；未提供的欄位請省略，feedback 只能是 {helpful:boolean,comment:string} 物件或省略；status 只可為合法事件狀態或省略：\n" + truncate(response, 8000);
         JsonNode repaired = tryParse(model.call(structuredPrompt(system, user + "\n\n" + repair))
                 .getResult().getOutput().getText());
         return validStructuredResponse(repaired) ? repaired : null;
@@ -649,7 +658,7 @@ public class ChatService {
         if (!"COMMAND".equals(type)) return true;
         JsonNode command = parsed.path("command");
         return command.isObject()
-                && Set.of("CREATE_INCIDENT", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS", "PREVIEW_ALARM_CLEAR", "CONFIRM_ALARM_CLEAR").contains(command.path("operation").asText())
+                && Set.of("CREATE_INCIDENT", "REPORT_REQUEST", "QUERY_WORKFLOW", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS", "PREVIEW_ALARM_CLEAR", "CONFIRM_ALARM_CLEAR").contains(command.path("operation").asText())
                 && Set.of("REQUEST", "CONFIRM", "REPORT", "NONE").contains(command.path("speechAct").asText())
                 && command.path("evidenceQuote").isTextual() && !command.path("evidenceQuote").asText().isBlank()
                 && validCommandFields(command)
@@ -675,12 +684,12 @@ public class ChatService {
     private boolean validPayload(JsonNode payload) {
         if (payload.isMissingNode()) return true;
         if (!payload.isObject()) return false;
-        Set<String> allowed = Set.of("equipmentCode", "incidentId", "alarmOccurrenceIds", "causeStatus", "confirmedCause",
+        Set<String> allowed = Set.of("equipmentCode", "incidentId", "description", "alarmOccurrenceIds", "causeStatus", "confirmedCause",
                 "actionTaken", "result", "startedAt", "finishedAt", "downtimeMinutes", "notes", "feedback");
         for (String key : payload.propertyNames()) if (!allowed.contains(key)) return false;
         if (payload.hasNonNull("causeStatus") && !Set.of("CONFIRMED", "UNCONFIRMED").contains(payload.path("causeStatus").asText())) return false;
         if (payload.hasNonNull("result") && !Set.of("RESOLVED", "PARTIAL", "FAILED", "UNKNOWN").contains(payload.path("result").asText())) return false;
-        for (String field : List.of("equipmentCode", "confirmedCause", "actionTaken", "notes", "startedAt", "finishedAt"))
+        for (String field : List.of("equipmentCode", "description", "confirmedCause", "actionTaken", "notes", "startedAt", "finishedAt"))
             if (payload.hasNonNull(field) && !payload.path(field).isTextual()) return false;
         if (payload.hasNonNull("alarmOccurrenceIds")) {
             if (!payload.path("alarmOccurrenceIds").isArray()) return false;
@@ -724,6 +733,22 @@ public class ChatService {
         return target != null && target.equals(selectedIncident) && conversation.stream()
                 .filter(message -> "USER".equalsIgnoreCase(text(message.get("role"))))
                 .anyMatch(message -> containsQuote(text(message.get("content")), command.get("recoveryQuote")));
+    }
+
+    private Integer lastPresentedDraftVersion(UUID sessionId) {
+        return jdbcTemplate.query("""
+                SELECT structured_result->>'draftVersion' FROM chat_messages
+                 WHERE session_id=? AND role='ASSISTANT' AND jsonb_exists(structured_result,'draftVersion')
+                 ORDER BY created_at DESC LIMIT 1
+                """, rs -> rs.next() && rs.getString(1) != null ? Integer.valueOf(rs.getString(1)) : null, sessionId);
+    }
+
+    private List<String> missingContent(ApiDtos.MaintenanceDraftResponse draft) {
+        Map<String, Object> payload = draft.payload();
+        return draft.missingFields().stream()
+                .filter(field -> !("result".equals(field) && payload.containsKey("result"))
+                        && !("causeStatus".equals(field) && payload.containsKey("causeStatus")))
+                .toList();
     }
 
     private String fieldLabel(String field) {

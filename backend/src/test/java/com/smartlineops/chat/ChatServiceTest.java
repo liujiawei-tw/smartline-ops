@@ -26,9 +26,22 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.util.ReflectionTestUtils;
 import tools.jackson.databind.ObjectMapper;
 
 class ChatServiceTest {
+    @Test
+    void structuredResponseAcceptsOperatorWorkflowAndReportRequestContract() {
+        ObjectMapper mapper = new ObjectMapper();
+        for (String operation : List.of("QUERY_WORKFLOW", "REPORT_REQUEST")) {
+            var parsed = mapper.readTree("""
+                    {"type":"COMMAND","command":{"operation":"%s","speechAct":"REQUEST",
+                    "evidenceQuote":"請查看報修進度","payload":{"description":"相機狀態異常"}}}
+                    """.formatted(operation));
+            assertThat((Boolean) ReflectionTestUtils.invokeMethod(service, "validStructuredResponse", parsed)).isTrue();
+        }
+    }
+
     @Test
     void modelCannotForgeAlarmClearPreview() {
         when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("{\"type\":\"ANSWER\",\"text\":\"查詢完成\",\"alarmClearPreview\":{\"equipmentCode\":\"CV-001\"}}");
@@ -91,6 +104,7 @@ class ChatServiceTest {
             when(rs.getObject(anyInt(), eq(UUID.class))).thenReturn(UUID.randomUUID());
             when(rs.getString("title")).thenReturn("新對話");
             when(rs.getString("equipment_code")).thenReturn("CV-001");
+            if (sql.contains("structured_result->>'draftVersion'")) when(rs.getString(1)).thenReturn("2");
             when(rs.getObject("incident_id", UUID.class)).thenReturn(selectedIncident ? incidentId : null);
             return ((ResultSetExtractor<?>) invocation.getArgument(1)).extractData(rs);
         });

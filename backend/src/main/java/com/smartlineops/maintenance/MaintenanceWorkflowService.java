@@ -63,10 +63,9 @@ public class MaintenanceWorkflowService {
         UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=? FOR UPDATE",
                 rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
         if (equipmentId == null) throw ApiException.notFound("找不到指定設備。");
+        List<IncidentCandidate> candidates = activeIncidents(equipmentId);
         List<AlarmReference> active = activeAlarms(equipmentId);
         if (active.isEmpty() && description == null) throw ApiException.invalid("目前沒有作用中警報，請補充現場觀察或報修內容。");
-
-        List<IncidentCandidate> candidates = activeIncidents(equipmentId);
         IncidentCandidate selected = null;
         if (request.incidentId() != null) {
             selected = candidates.stream().filter(value -> value.id().equals(request.incidentId())).findFirst().orElse(null);
@@ -83,23 +82,14 @@ public class MaintenanceWorkflowService {
                     value.status(), value.version(), equipmentCode)).toList());
         }
 
-        if (selected != null && request.incidentId() == null) {
-            List<RequestAlarm> newAlarms = newActiveAlarmDetails(equipmentId, selected.id());
-            if (!newAlarms.isEmpty()) {
-                RequestCandidate candidate = new RequestCandidate(selected.id(), selected.incidentNo(), selected.status(),
-                        selected.version(), equipmentCode);
-                throw new AlarmAssociationRequiredException(List.of(candidate), newAlarms);
-            }
-        }
-
         boolean created = false;
         UUID incidentId;
         if (selected == null) {
             incidentId = createUnassignedIncident(equipmentId, equipmentCode, active, actor);
             created = true;
         } else {
+            // 現場觀察不是工程師對新警報維修範圍的確認。
             incidentId = selected.id();
-            linkCurrentAlarms(incidentId, equipmentId, active);
         }
 
         UUID activityId = UUID.randomUUID();
@@ -257,9 +247,34 @@ public class MaintenanceWorkflowService {
     public ApiDtos.IncidentWorkflow acceptFromEquipment(AcceptFromEquipment request, Authentication authentication) {
         requireRole(authentication, "ENGINEER", "ADMIN");
         if (request == null || request.clientRequestId() == null) throw ApiException.invalid("clientRequestId 必填。");
-        RequestResponse incidentRequest = request(new RequestCreate(request.equipmentCode(), null, request.clientRequestId(), request.incidentId()), authentication);
-        ApiDtos.IncidentResponse incident = incidentRequest.incident();
-        return accept(incident.id(), new AcceptRequest(incident.version(), request.clientRequestId()), authentication);
+        String equipmentCode = clean(request.equipmentCode());
+        if (equipmentCode == null || equipmentCode.length() > 64) throw ApiException.invalid("請選擇有效設備。");
+        // 先解析既有案件，避免單純進入工作台又新增一次報修活動。
+        return transactions.execute(tx -> {
+            UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=? FOR UPDATE",
+                    rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
+            if (equipmentId == null) throw ApiException.notFound("找不到指定設備。");
+            List<IncidentCandidate> candidates = activeIncidents(equipmentId);
+            UUID incidentId;
+            if (request.incidentId() != null) {
+                incidentId = candidates.stream().filter(value -> value.id().equals(request.incidentId()))
+                        .map(IncidentCandidate::id).findFirst()
+                        .orElseThrow(() -> ApiException.conflict("所選維修事件已變更，請查看最新進度。"));
+            } else if (candidates.size() == 1) {
+                incidentId = candidates.getFirst().id();
+            } else if (candidates.size() > 1) {
+                throw new AmbiguousIncidentException(candidates.stream().map(value -> new RequestCandidate(value.id(),
+                        value.incidentNo(), value.status(), value.version(), equipmentCode)).toList());
+            } else {
+                RequestResponse created = request(new RequestCreate(equipmentCode, null, request.clientRequestId(), null), authentication);
+                incidentId = created.incident().id();
+            }
+            ApiDtos.IncidentWorkflow current = workflow(incidentId, authentication);
+            if (!current.newActiveAlarms().isEmpty() || "IN_REPAIR".equals(current.incident().status())
+                    || "RESOLVED".equals(current.incident().status())) return current;
+            if ("CLOSED".equals(current.incident().status())) throw ApiException.conflict("此事件已結案，請查看最新設備狀態。");
+            return accept(incidentId, new AcceptRequest(current.incident().version(), request.clientRequestId()), authentication);
+        });
     }
 
     /** 精確核對新發警報，在同一交易內完成接手或續修，不送出設備控制。 */
@@ -446,6 +461,7 @@ public class MaintenanceWorkflowService {
                 if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
                 if (!controlPending && newActive.isEmpty() && noAlarms && monitoringValid && !running) allowed.add("RESTORE_OPERATION");
             } else if ("RESOLVED".equals(full.status())) {
+                allowed.add("ADD_NOTE");
                 if (!controlPending && newActive.isEmpty() && !active.isEmpty() && monitoringValid) allowed.add("PREVIEW_ALARM_CLEAR");
                 if (!controlPending && newActive.isEmpty() && noAlarms && monitoringValid && !running) allowed.add("RESTORE_OPERATION");
                 if (canConfirm) allowed.add("COMPLETE_DELIVERY");

@@ -147,14 +147,14 @@ export function AssistantPage({ user }: { user: User }) {
         activeId = created.id; activeSession.current = created.id; setSessionId(created.id); setSessions((items) => [created, ...items]);
       }
       const optimistic: ChatMessage = { id: crypto.randomUUID(), role: "USER", content: text, createdAt: new Date().toISOString() };
-      setMessages((items) => [...items, optimistic]);
+      if (activeSession.current === activeId) setMessages((items) => [...items, optimistic]);
       const reply = await api.chat.send(activeId, {
         text,
         equipmentCode: contextEquipment || undefined,
         alarmOccurrenceIds: selectedAlarms.length ? selectedAlarms : undefined,
         clientRequestId,
       });
-      setMessages((items) => [...items, {
+      if (activeSession.current === activeId) setMessages((items) => [...items, {
         id: reply.messageId,
         role: "ASSISTANT",
         content: reply.result.text || reply.result.summary || "",
@@ -171,9 +171,11 @@ export function AssistantPage({ user }: { user: User }) {
       if (messageRequest.current.id === clientRequestId) messageRequest.current = { text: "", id: "" };
       void refreshSessions().catch(() => undefined);
     } catch (cause) {
-      setInput(text);
-      setError(messageFor(cause));
-      if (activeId) void api.chat.messages(activeId).then((page) => setMessages(page.items)).catch(() => undefined);
+      if (activeSession.current === activeId || !activeId) {
+        setInput(current => current || text);
+        setError(messageFor(cause));
+      }
+      if (activeId) void api.chat.messages(activeId).then((page) => { if (activeSession.current === activeId) setMessages(page.items); }).catch(() => undefined);
     } finally { setBusy(false); }
   };
 

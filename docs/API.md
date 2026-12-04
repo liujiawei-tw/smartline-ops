@@ -155,3 +155,5 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 
 ## 2026-12-04 新警報核對（待本機驗證）
 POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientRequestId,occurrenceIds}，交易內核對完整新發 occurrence、關聯並接手／續修，保留舊 MR；範圍或版本不一致需重新核對，不解除警報、不自動復機。工作台以既有 statusGroup=ACTIVE/PENDING_CLOSE 的分頁取得未結案清單。
+
+- 既有事件追加報修／觀察只記錄 REPORT_REQUESTED 與當時警報證據；不隱式關聯新 occurrence。工程師使用 review-new-alarms。多候選仍回 AMBIGUOUS_INCIDENT，耐久待核對回報尚待實作。設備接手先解析現有案件，若已處理中或待交付直接回 workflow，不新增重複報修活動。

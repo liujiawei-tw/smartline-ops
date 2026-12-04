@@ -6,14 +6,15 @@ import { Icon, type IconName } from "../components/Icon";
 import { EmptyState, ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
 import { AlarmAssociationConfirm } from "../components/maintenance/AlarmAssociationConfirm";
 import { timeLabel } from "../lib/presentation";
-import { associationPromptFromError, inspectNewAlarmAssociation, type AlarmAssociationPrompt } from "../lib/alarmAssociation";
-import type { Alarm, LinesResponse, MaintenanceRequestCandidate, User } from "../types";
+import { associationPromptFromError, type AlarmAssociationPrompt } from "../lib/alarmAssociation";
+import type { Alarm, IncidentSummary, LinesResponse, MaintenanceRequestCandidate, User } from "../types";
 import "./equipment-quick-report.css";
 
 export function MonitoringPage({ user }: { user: User }) {
   const navigate = useNavigate();
   const [lines, setLines] = useState<LinesResponse | null>(null);
   const [alarms, setAlarms] = useState<Alarm[]>([]);
+  const [activeCases, setActiveCases] = useState<IncidentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [lineError, setLineError] = useState("");
   const [alarmError, setAlarmError] = useState("");
@@ -40,26 +41,30 @@ export function MonitoringPage({ user }: { user: User }) {
     return close;
   }, [load]);
 
+  useEffect(() => {
+    let alive = true;
+    const update = async () => { try { const items = await api.activeIncidents(); if (alive) setActiveCases(items); } catch { /* 保留最後有效案件資料。 */ } };
+    void update();
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void update(); }, 15000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
   if (loading) return <main className="page"><LoadingState label="正在同步產線狀態…" /></main>;
   const equipment = lines?.lines.flatMap((line) => line.equipment) ?? [];
   const activeCount = equipment.reduce((count, item) => count + item.activeAlarmCount, 0);
   const stoppedCount = equipment.filter((item) => item.operatingState === "STOPPED").length;
   const offlineCount = equipment.filter((item) => item.operatingState === "OFFLINE" || item.stale).length;
   const isOperator = user.role === "OPERATOR";
-  const reportEquipment = async (code: string, incidentId?: string, associationConfirmed = false, newRequest = false) => {
+  const reportEquipment = async (code: string, incidentId?: string, _associationConfirmed = false, newRequest = false) => {
     if (busyCode) return;
     if (newRequest) requestIds.current.delete(code);
     setBusyCode(code); setRequestMessage(null);
     try {
-      if (!associationConfirmed) {
-        const association = await inspectNewAlarmAssociation(code, incidentId);
-        if (association) { setRequestMessage({ text: "此事件有新增警報，請核對後確認關聯。", equipmentCode: code, association }); return; }
-      }
       const clientRequestId = requestIds.current.get(code) || crypto.randomUUID();
       requestIds.current.set(code, clientRequestId);
       const result = await api.requestMaintenance({ equipmentCode: code, clientRequestId, incidentId });
       requestIds.current.delete(code);
-      setRequestMessage({ text: `${result.incident.incidentNo} 已報修，等待維修接手。`, incidentId: result.incident.id, incidentNo: result.incident.incidentNo });
+      void api.activeIncidents().then(setActiveCases).catch(() => undefined);
+      setRequestMessage({ text: `${result.incident.incidentNo} 已記錄 · ${equipmentStatus(result.incident.status)}`, incidentId: result.incident.id, incidentNo: result.incident.incidentNo });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "報修尚未送出。請重試或查看我的報修。";
       const candidates = cause instanceof ApiError ? cause.candidateIncidents || [] : [];
@@ -78,7 +83,7 @@ export function MonitoringPage({ user }: { user: User }) {
         <SummaryCard label="作用中警報" value={`${activeCount}`} detail={`${stoppedCount} 台設備停止`} icon="alert" accent={activeCount ? "red" : "green"} />
         <SummaryCard label="資料逾時" value={`${offlineCount}`} detail={connected ? "即時串流已連線" : "等待即時串流"} icon="offline" accent={offlineCount ? "amber" : "blue"} />
       </section>
-      {isOperator && <section className="operator-alert-list"><div className="section-heading"><div><h2>設備異常</h2><p>送出後會建立報修並帶入目前作用中的警報。</p></div><Link className="text-link" to="/maintenance?mine=1">我的報修</Link></div>{equipment.filter((item) => item.activeAlarmCount > 0 || item.stale || item.operatingState === "OFFLINE").length === 0 ? <EmptyState title="目前沒有設備異常" detail="設備逾時或作用中警報會顯示在這裡。" /> : <div className="operator-alert-rows">{equipment.filter((item) => item.activeAlarmCount > 0 || item.stale || item.operatingState === "OFFLINE").map((item) => { const related = alarms.filter((alarm) => alarm.equipmentCode === item.code); return <article className="operator-alert-row" key={item.code}><div className="operator-alert-copy"><Link to={`/equipment/${encodeURIComponent(item.code)}`}><strong>{item.code} · {item.name}</strong></Link><span>{item.stale ? "監控資料逾時" : stateText(item.operatingState)} · {item.activeAlarmCount} 組作用中警報</span>{related.slice(0, 2).map((alarm) => <small key={alarm.occurrenceId}>{alarm.code} · {alarm.title}</small>)}</div><button className="button button-primary" disabled={busyCode === item.code || !item.activeAlarmCount || !navigator.onLine} onClick={() => void reportEquipment(item.code)}>{busyCode === item.code ? "正在送出…" : "報修"}</button></article>; })}</div>}</section>}
+      {isOperator && <section className="operator-alert-list"><div className="section-heading"><div><h2>設備異常</h2><p>送出後會建立報修並帶入目前作用中的警報。</p></div><Link className="text-link" to="/maintenance?mine=1">我的報修</Link></div>{equipment.filter((item) => item.activeAlarmCount > 0 || item.stale || item.operatingState === "OFFLINE").length === 0 ? <EmptyState title="目前沒有設備異常" detail="設備逾時或作用中警報會顯示在這裡。" /> : <div className="operator-alert-rows">{equipment.filter((item) => item.activeAlarmCount > 0 || item.stale || item.operatingState === "OFFLINE").map((item) => { const related = alarms.filter((alarm) => alarm.equipmentCode === item.code); const cases = activeCases.filter(incident => incident.equipmentCode === item.code); return <article className="operator-alert-row" key={item.code}><div className="operator-alert-copy"><Link to={`/equipment/${encodeURIComponent(item.code)}`}><strong>{item.code} · {item.name}</strong></Link><span>{item.stale ? "監控資料逾時" : stateText(item.operatingState)} · {item.activeAlarmCount} 組作用中警報</span>{related.slice(0, 2).map((alarm) => <small key={alarm.occurrenceId}>{alarm.code} · {alarm.title}</small>)}</div>{cases.length === 1 ? <Link className="button button-secondary" to={`/maintenance/${cases[0].id}`}>{equipmentStatus(cases[0].status)} · 查看進度</Link> : cases.length > 1 ? <Link className="button button-secondary" to={`/maintenance?equipmentCode=${encodeURIComponent(item.code)}`}>查看維修事件</Link> : <button className="button button-primary" disabled={busyCode === item.code || !navigator.onLine} onClick={() => item.activeAlarmCount ? void reportEquipment(item.code) : navigate(`/equipment/${encodeURIComponent(item.code)}`)}>{busyCode === item.code ? "正在送出…" : item.activeAlarmCount ? "報修" : "回報異常"}</button>}</article>; })}</div>}</section>}
       {requestMessage && <div className={`operator-request-result${requestMessage.isError ? " is-error" : ""}`} role={requestMessage.isError ? "alert" : "status"} aria-live={requestMessage.isError ? "assertive" : "polite"}><span>{requestMessage.text}</span>{requestMessage.association && <AlarmAssociationConfirm {...requestMessage.association} busy={Boolean(busyCode)} confirmLabel="確認關聯以上新警報並報修" onConfirm={() => void reportEquipment(requestMessage.equipmentCode || requestMessage.association!.equipmentCode, requestMessage.association!.incidentId, true, true)} onCancel={() => setRequestMessage(null)} />}{requestMessage.candidates?.length ? <ul className="operator-candidates">{requestMessage.candidates.map((candidate) => <li key={candidate.id}><button type="button" className="button button-secondary" disabled={Boolean(busyCode)} onClick={() => requestMessage.equipmentCode && void reportEquipment(requestMessage.equipmentCode, candidate.id, false, true)}><strong>{candidate.incidentNo}</strong><span>{equipmentStatus(candidate.status)} · 事件版本 {candidate.version} · 設備 {candidate.equipmentCode}</span></button></li>)}</ul> : null}<div>{requestMessage.incidentId && <Link className="button button-primary" to={`/maintenance/${requestMessage.incidentId}`}>查看處理進度</Link>}{requestMessage.isError && !requestMessage.association && !requestMessage.candidates?.length && requestMessage.equipmentCode && <button type="button" className="button button-secondary" disabled={Boolean(busyCode)} onClick={() => void reportEquipment(requestMessage.equipmentCode!)}>重試報修</button>}<Link className="button button-secondary" to="/maintenance?mine=1">我的報修</Link></div></div>}
       <section className="section-block">
         <div className="section-heading"><div><h2>產線拓樸</h2><p>選擇設備查看即時數值與警報明細</p></div><span className={`stream-status ${connected ? "connected" : ""}`}><i />{connected ? "即時更新" : "即時串流未連線"}</span></div>

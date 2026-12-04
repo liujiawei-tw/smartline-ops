@@ -241,8 +241,10 @@ public class ChatService {
         }
         if (contextIncidentId != null) {
             Object lookup = callMcp(scope, "get_maintenance_incident", Map.of("incidentId", contextIncidentId.toString()), traces).data();
-            context.put("selectedIncident", lookup);
-            addIncidentSource(sources, asMap(data(lookup)));
+            Map<String, Object> selectedData = asMap(data(lookup));
+            context.put("selectedIncident", selectedData);
+            addIncidentSource(sources, selectedData);
+            addRecordSources(sources, Map.of("data", selectedData));
         }
         String modelCode = null;
         List<Map<String, Object>> activeAlarms = List.of();
@@ -291,14 +293,6 @@ public class ChatService {
             Object incidentList = callMcp(scope, "list_maintenance_incidents", Map.of("equipmentCode", equipmentCode, "limit", 5), traces).data();
             context.put("incidentCandidates", incidentList);
             for (Map<String, Object> candidate : mapList(asMap(data(incidentList)).get("incidents"))) addIncidentSource(sources, candidate);
-            if (contextIncidentId != null) {
-                Object selected = callMcp(scope,"get_maintenance_incident",
-                        Map.of("incidentId",contextIncidentId.toString()),traces).data();
-                Map<String,Object> selectedData = asMap(data(selected));
-                context.put("selectedIncident",selectedData);
-                addIncidentSource(sources,selectedData);
-                addRecordSources(sources,Map.of("data",selectedData));
-            }
         } else {
             McpProtocolClient.ToolCallResult linesCall = callMcp(scope, "list_production_lines", Map.of(), traces);
             context.put("productionLines", linesCall.data());

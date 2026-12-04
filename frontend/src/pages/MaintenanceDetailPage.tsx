@@ -3,9 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { api, ApiError } from "../api";
 import { EmptyState, ErrorNotice, LoadingState } from "../components/LoadingState";
 import { ActivityTimeline } from "../components/maintenance/ActivityTimeline";
-import { AlarmAssociationConfirm } from "../components/maintenance/AlarmAssociationConfirm";
 import { timeLabel } from "../lib/presentation";
-import { associationPromptFromError, type AlarmAssociationPrompt } from "../lib/alarmAssociation";
 import type { EquipmentDetails, Incident, IncidentActivity, IncidentAlarm, MaintenanceRecord, Page, User, WorkflowSnapshot } from "../types";
 import "./maintenance-records/maintenance-records.css";
 
@@ -23,7 +21,6 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
   const [tab, setTab] = useState<Tab>(TAB_VALUES.includes(requestedTab as Tab) ? requestedTab as Tab : "activity");
   const [incident, setIncident] = useState<Incident | null>(null);
   const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(null);
-  const [associationPrompt, setAssociationPrompt] = useState<AlarmAssociationPrompt | null>(null);
   const [equipmentName, setEquipmentName] = useState("");
   const [currentEquipment, setCurrentEquipment] = useState<EquipmentDetails | null>(null);
   const [activities, setActivities] = useState<IncidentActivity[]>([]);
@@ -86,7 +83,7 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     } catch (cause) { setPanelError(errorText(cause)); }
   }, [incident, incidentId]);
 
-  useEffect(() => { setIncident(null); setWorkflow(null); setAssociationPrompt(null); setActivities([]); setRecords([]); setAlarms([]); void load(); }, [incidentId, load]);
+  useEffect(() => { setIncident(null); setWorkflow(null); setActivities([]); setRecords([]); setAlarms([]); void load(); }, [incidentId, load]);
   useEffect(() => { void loadReportsAndAlarms(); }, [loadReportsAndAlarms]);
   useEffect(() => {
     if (requestedTab && TAB_VALUES.includes(requestedTab as Tab)) setTab(requestedTab as Tab);
@@ -119,32 +116,24 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     finally { setLoadingOlder(false); }
   };
   const recordPath = (recordId: string) => `/maintenance/${encodeURIComponent(incidentId)}?tab=reports&record=${encodeURIComponent(recordId)}`;
-  const submitObservation = async (associationConfirmed = false) => {
+  const submitObservation = async () => {
     const text = observation.trim();
     if (!incident || !text || observationBusy || incident.status === "CLOSED") return;
-    if ((associationPrompt?.alarms.length || workflow?.newActiveAlarms.length) && !associationConfirmed) { setObservationError("請先核對上方新增警報，再確認是否關聯至此事件。"); return; }
     setObservationBusy(true); setObservationError(""); setObservationNotice("");
     try {
       await api.requestMaintenance({ equipmentCode: incident.equipmentCode, incidentId, description: text, clientRequestId: observationRequestId.current });
-      setObservation(""); observationRequestId.current = crypto.randomUUID(); setAssociationPrompt(null); setObservationNotice("現場觀察已追加至維修歷程。"); await load();
+      setObservation(""); observationRequestId.current = crypto.randomUUID(); setObservationNotice("現場觀察已追加至維修歷程。"); await load();
     } catch (cause) {
-      if (cause instanceof ApiError && cause.code === "ALARM_ASSOCIATION_REQUIRED") {
-        const latest = await api.workflow(incidentId).catch(() => null);
-        if (latest) setWorkflow(latest);
-        const prompt = associationPromptFromError(cause, incident.equipmentCode, incidentId);
-        if (prompt) setAssociationPrompt(prompt);
-        setObservationError("事件出現新增警報，請核對更新後的清單，再次確認關聯。");
-      } else setObservationError(cause instanceof Error ? cause.message : "觀察尚未送出，請重試。");
+      setObservationError(cause instanceof Error ? cause.message : "觀察尚未送出，請重試。");
     }
     finally { setObservationBusy(false); }
   };
-  const addObservation = (event: FormEvent) => { event.preventDefault(); void submitObservation(Boolean(associationPrompt?.alarms.length || workflow?.newActiveAlarms.length)); };
+  const addObservation = (event: FormEvent) => { event.preventDefault(); void submitObservation(); };
 
   if (loading && !incident) return <main className="page maintenance-records-page"><LoadingState label="正在載入維修事件…" /></main>;
   if (!incident) return <main className="page maintenance-records-page"><ErrorNotice message={error || "找不到這筆維修事件。"} onRetry={() => void load()} /><Link className="button button-secondary" to={returnTo}>返回維修紀錄</Link></main>;
 
   const hasReportRequest = activities.some((item) => item.kind === "REPORT_REQUESTED");
-  const newActiveAlarms = incident.status === "CLOSED" ? [] : associationPrompt?.alarms || workflow?.newActiveAlarms || [];
   const progressItems = [
     { label: hasReportRequest ? "已報修" : "報修來源未提供", done: hasReportRequest, unknown: !hasReportRequest },
     { label: incident.assignedUserName ? "已接手" : incident.status === "OPEN" ? "等待接手" : "已接手（姓名未提供）", done: incident.status !== "OPEN", unknown: false },
@@ -168,7 +157,7 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     </dl>
     <section className="maintenance-progress" aria-label="維修進度"><h2>維修進度</h2><ol>{progressItems.map((item) => <li key={item.label} className={`${item.done ? "is-done" : ""}${item.unknown ? " is-unknown" : ""}`}><span aria-hidden="true" />{item.label}</li>)}</ol></section>
     {incident.status === "CLOSED" && (currentEquipment?.activeAlarms.length || 0) > 0 && <section className="maintenance-new-equipment-alert" role="status"><div><strong>目前設備有新異常</strong><span>這筆歷史事件已結案，新警報不會併入原案件。</span></div><ul>{currentEquipment?.activeAlarms.map((alarm) => <li key={alarm.occurrenceId}>{alarm.code} · {alarm.title}</li>)}</ul><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(incident.equipmentCode)}`}>查看目前設備</Link></section>}
-    {canReportObservation && incident.status !== "CLOSED" && <form className="operator-observation-form" onSubmit={addObservation}><label htmlFor="operator-observation">追加現場觀察</label><textarea id="operator-observation" maxLength={4000} rows={3} value={observation} onChange={(event) => { setObservation(event.target.value); observationRequestId.current = crypto.randomUUID(); }} placeholder="補充新的現場情況，不必重複設備與告警資料…" />{newActiveAlarms.length > 0 && <AlarmAssociationConfirm incidentNo={associationPrompt?.incidentNo || incident.incidentNo} equipmentCode={associationPrompt?.equipmentCode || incident.equipmentCode} alarms={newActiveAlarms} busy={observationBusy} confirmDisabled={!observation.trim()} confirmLabel="確認關聯以上新警報並追加觀察" onConfirm={() => void submitObservation(true)} />}{!newActiveAlarms.length && <div><span>{observation.length} / 4000</span><button className="button button-primary" disabled={observationBusy || !observation.trim()}>{observationBusy ? "正在送出…" : "追加觀察"}</button></div>}{newActiveAlarms.length > 0 && <span>{observation.length} / 4000</span>}{observationError && <p role="alert">{observationError}</p>}{observationNotice && <p role="status">{observationNotice}</p>}</form>}
+    {canReportObservation && incident.status !== "CLOSED" && <form className="operator-observation-form" onSubmit={addObservation}><label htmlFor="operator-observation">追加現場觀察</label><textarea id="operator-observation" maxLength={4000} rows={3} value={observation} onChange={(event) => { setObservation(event.target.value); observationRequestId.current = crypto.randomUUID(); }} placeholder="補充新的現場情況，不必重複設備與告警資料…" /><div><span>{observation.length} / 4000</span><button className="button button-primary" disabled={observationBusy || !observation.trim()}>{observationBusy ? "正在送出…" : "追加觀察"}</button></div>{observationError && <p role="alert">{observationError}</p>}{observationNotice && <p role="status">{observationNotice}</p>}</form>}
     {(error || panelError) && <ErrorNotice message={error || panelError} onRetry={() => error ? void load() : void loadReportsAndAlarms()} />}
     <div className="detail-tablist" role="tablist" aria-label="事件詳細資料">
       {TAB_VALUES.filter((value) => value !== "activity" || canViewHistory).map((value) => <button key={value} id={`maintenance-tab-${value}`} type="button" role="tab" aria-selected={tab === value} aria-controls={`maintenance-panel-${value}`} tabIndex={tab === value ? 0 : -1} className={tab === value ? "is-selected" : ""} onClick={() => setTabRoute(value)}>{TAB_LABELS[value]}{value === "reports" && <span>{records.length}</span>}{value === "alarms" && <span>{alarms.length}</span>}</button>)}

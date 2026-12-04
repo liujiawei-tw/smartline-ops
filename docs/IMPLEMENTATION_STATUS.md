@@ -425,3 +425,9 @@
 - R11/R13 PARTIAL PASS：`python -u scripts/validate/r11-r13-isolated.py` 真實 HTTP/DB 15 項斷言通過。RB-001 隔離 QA `INC-20261204-2f056804` 在無 MR 時交付 409、未明確人工確認 400；保存 RESOLVED MR 後暫停 industrial 推送 19 秒，workflow 顯示 STALE、交付不可用，DB `observed_at` 未被 heartbeat 延長，直接 POST 交付 409 並具體說明逾時。解除暫停後新快照 FRESH，正式 API 交付結案。QA 帳號停用、事件 CLOSED。控制命令延遲及前端 stale UI 未跑；R13 MCP/Chat/legacy、警報/STOPPED/新變化全矩陣仍 NOT_RUN。
 - R15/R16 PARTIAL PASS：`python -u scripts/validate/r15-r16-isolated.py` 真實 HTTP/DB 30 項斷言通過。119 筆既有 MR 以 50/50/19 三頁取得，總數與去重一致；舊 INC/MR 編號 resolve 與舊 MR GET 通過。OPERATOR mine filter、報修活動來源，同工程師重進工作台沿用 canonical 草稿；另一工程師不能讀，舊 version PATCH 409 且人工稿不被覆蓋。隔離 QA `INC-20261204-3bb9ce04` 正式一筆 `MR-20261204-12ff6305` 後交付 CLOSED，CLOSED 建草稿/狀態回退 409；三個 QA 帳號停用，使用者事件未修改。AI+工作台共用草稿、AI 候選、legacy alternate、紀錄中心 UI/時間視覺仍 NOT_RUN。
 - R12 PARTIAL PASS：`python -u scripts/validate/r12-occurrence-isolated.py` 在隔離 QA 模擬事件 `INC-20261204-567e54b6`、`INC-20261204-02d84495` 驗證 VS-E001 舊 occurrence `8d162f26` 預覽後解除，再次觸發得新 occurrence `1bddd4b8`；舊 preview confirm 409、新警報維持 ACTIVE，workflow 將原已解除關聯與新作用中項目分列。清除／復機後第一事件正式 MR+CLOSED，再次觸發第三 occurrence `3afc2b3a` 建立新事件 ID；第二事件亦正式 MR+CLOSED。最終 VS-001/RB-001 RUNNING、0 active faults；兩筆 QA 事件各 1 MR、帳號停用，使用者事件仍 CLOSED/2 MR。完整 UI 復發任務尚 NOT_RUN。
+
+
+## 2026-12-04 GPT GitHub 接手：第一批工作流修正（待本機驗證）
+- 基準 2779ee9；使用者授權直接提交指定 feature 分支，未改 main、未部署。新增精確 occurrence 核對與同頁續修；工作台使用未結案分組分頁；設備控制移至設備區、一次確認後僅在預覽一致時送出；情境 blocker、失效狀態停用操作、報告顯式替換／還原及實際交付狀態提示。
+- 未執行 Maven、npm build、Docker、瀏覽器、Gemini、DB 或控制命令；本次所有新增改動的驗收均 NOT_RUN。由 Codex 本機接續，不重跑使用者已禁止的兩筆 Gemini 失敗驗收。
+- 尚未完成：報修端與新警報關聯完整解耦、獨立異常轉派、多候選持久化、接手原子化、智慧報修狀態、完整工作台優先級、草稿三方合併、報告載入優化、內嵌 AI、對話分頁、SSE 精細事件及管理總覽。密碼政策與歷史不改。

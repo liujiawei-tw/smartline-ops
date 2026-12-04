@@ -262,6 +262,65 @@ public class MaintenanceWorkflowService {
         return accept(incident.id(), new AcceptRequest(incident.version(), request.clientRequestId()), authentication);
     }
 
+    /** 精確核對新發警報，在同一交易內完成接手或續修，不送出設備控制。 */
+    public ApiDtos.IncidentWorkflow reviewNewAlarms(UUID incidentId, ReviewRequest request, Authentication authentication) {
+        requireRole(authentication, "ENGINEER", "ADMIN");
+        validateMutationId(request == null ? null : request.clientRequestId());
+        if (request.version() == null || request.occurrenceIds() == null || request.occurrenceIds().isEmpty()
+                || request.occurrenceIds().stream().anyMatch(java.util.Objects::isNull)
+                || request.occurrenceIds().stream().distinct().count() != request.occurrenceIds().size()) {
+            throw ApiException.invalid("請核對完整的新警報清單。");
+        }
+        UUID actor = userId(authentication);
+        UUID stableId = derivedRequestId(actor, request.clientRequestId(), "review-new-alarms");
+        List<String> requested = request.occurrenceIds().stream().map(UUID::toString).sorted().toList();
+        transactions.executeWithoutResult(tx -> {
+            IncidentIdentity current = lockIncidentIdentity(incidentId);
+            String previous = jdbc.query("SELECT payload::text FROM maintenance_activity WHERE incident_id=? AND client_event_id=? AND kind='STATE_CHANGE'",
+                    rs -> rs.next() ? rs.getString(1) : null, incidentId, stableId);
+            if (previous != null) {
+                Map<String, Object> saved = jsonMap(previous);
+                if (!"REVIEW_NEW_ALARMS".equals(saved.get("requestKind")) || !requested.equals(saved.get("occurrenceIds"))
+                        || !request.version().toString().equals(text(saved.get("incidentVersion")))) {
+                    throw ApiException.conflict("相同請求已用於不同警報範圍，請重新核對。");
+                }
+                return;
+            }
+            if (request.version() != current.version() || "CLOSED".equals(current.status())) {
+                throw ApiException.conflict("維修事件已變更，請重新核對最新狀態。");
+            }
+            if (controlService.refreshPendingForWorkflow(incidentId, current.equipmentCode())) {
+                throw ApiException.conflict("設備控制仍待回覆，請等待最新狀態。");
+            }
+            // 沿用工業快照的交易鎖，確認範圍不能因時間差而擴大。
+            jdbc.queryForObject("SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE",
+                    (rs, row) -> rs.getObject("current_run_id", UUID.class));
+            UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=?",
+                    rs -> rs.next() ? rs.getObject(1, UUID.class) : null, current.equipmentCode());
+            if (equipmentId == null) throw ApiException.notFound("找不到設備。");
+            List<AlarmReference> active = activeAlarms(equipmentId);
+            Set<UUID> existing = maintenance.incidentAlarms(incidentId).stream()
+                    .map(ApiDtos.AlarmResponse::occurrenceId).collect(java.util.stream.Collectors.toSet());
+            List<AlarmReference> newlyRaised = active.stream().filter(value -> !existing.contains(value.occurrenceId())).toList();
+            List<String> actual = newlyRaised.stream().map(value -> value.occurrenceId().toString()).sorted().toList();
+            if (!requested.equals(actual)) throw associationRequired(incidentId);
+            linkCurrentAlarms(incidentId, equipmentId, newlyRaised);
+            Instant now = Instant.now();
+            jdbc.update("""
+                    UPDATE maintenance_incidents SET status='IN_REPAIR',assigned_user_id=COALESCE(assigned_user_id,?),
+                           started_at=COALESCE(started_at,?),version=version+1 WHERE id=? AND version=?
+                    """, actor, Timestamp.from(now), incidentId, current.version());
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("from", current.status()); payload.put("to", "IN_REPAIR");
+            payload.put("requestKind", "REVIEW_NEW_ALARMS");
+            payload.put("clientRequestId", request.clientRequestId().toString());
+            payload.put("incidentVersion", request.version()); payload.put("occurrenceIds", requested);
+            if ("OPEN".equals(current.status())) payload.put("transitions", List.of("OPEN", "DIAGNOSING", "IN_REPAIR"));
+            insertStateActivity(incidentId, actor, current.status(), "IN_REPAIR", now, stableId, payload);
+        });
+        return workflow(incidentId, authentication);
+    }
+
     public ApiDtos.IncidentWorkflow resume(UUID incidentId, ResumeRequest request, Authentication authentication) {
         requireRole(authentication, "ENGINEER", "ADMIN");
         validateMutationId(request == null ? null : request.clientRequestId());
@@ -380,7 +439,7 @@ public class MaintenanceWorkflowService {
         if ("CLOSED".equals(full.status())) allowed.add("VIEW_HISTORY");
         else if (!engineer) allowed.add("REPORT_OBSERVATION");
         else {
-            if (!newActive.isEmpty()) allowed.add("REVIEW_NEW_ALARMS");
+            if (!newActive.isEmpty() && !controlPending) allowed.add("REVIEW_NEW_ALARMS");
             if (("OPEN".equals(full.status()) || "DIAGNOSING".equals(full.status())) && newActive.isEmpty()) allowed.add("ACCEPT_INCIDENT");
             else if ("IN_REPAIR".equals(full.status())) {
                 allowed.add("ADD_NOTE"); allowed.add("PREPARE_REPORT"); allowed.add("COMPLETE_REPAIR");
@@ -409,6 +468,7 @@ public class MaintenanceWorkflowService {
             List<ApiDtos.AlarmResponse> active, List<ApiDtos.AlarmSummary> newAlarms,
             ApiDtos.MaintenanceRecordResponse latest, boolean canConfirm, boolean controlPending) {
         List<ApiDtos.WorkflowBlocker> blockers = new ArrayList<>();
+        if ("CLOSED".equals(incident.status())) return blockers;
         if (evidence == null || !evidence.available()) blockers.add(new ApiDtos.WorkflowBlocker("MONITORING_UNAVAILABLE", "目前沒有有效設備快照；可先保存維修成果，監控恢復後再交付。", "WAIT_FOR_MONITORING", null, null, null));
         else if (!evidence.fresh()) blockers.add(new ApiDtos.WorkflowBlocker("STALE_TELEMETRY", "設備資料已逾時；以下僅顯示最後已知狀態。", "WAIT_FOR_MONITORING", null, evidence.observedAt(), null));
         if (controlPending) blockers.add(new ApiDtos.WorkflowBlocker("CONTROL_PENDING", "設備控制命令尚待新快照確認；請先查看最新狀態，避免重複送出命令。", "WAIT_FOR_CONTROL_RESULT", null, evidence == null ? null : evidence.observedAt(), incident.version()));
@@ -418,7 +478,7 @@ public class MaintenanceWorkflowService {
         if (latest == null) blockers.add(new ApiDtos.WorkflowBlocker("REPORT_REQUIRED", "尚未保存本次維修成果；設備交付確認仍可稍後完成。", "PREPARE_REPORT", null, null, null));
         else if (!"RESOLVED".equals(latest.result())) blockers.add(new ApiDtos.WorkflowBlocker("REPORT_NOT_RESOLVED", "最新維修成果尚未確認故障已排除；可先保存紀錄並繼續維修。", "RESUME_REPAIR", null, latest.confirmedAt(), null));
         if ("RESOLVED".equals(incident.status()) && !canConfirm && latest != null && "RESOLVED".equals(latest.result())) {
-            blockers.add(new ApiDtos.WorkflowBlocker("DELIVERY_NOT_CONFIRMED", "完成報告與設備交付需分開確認；取得有效狀態後即可完成交付。", "WAIT_FOR_MONITORING", null, null, incident.version()));
+            blockers.add(new ApiDtos.WorkflowBlocker("DELIVERY_NOT_CONFIRMED", "維修成果已保存；設備符合交付條件後即可直接確認交付。", "WAIT_FOR_MONITORING", null, null, incident.version()));
         }
         return blockers;
     }
@@ -563,6 +623,7 @@ public class MaintenanceWorkflowService {
     public record AcceptRequest(Integer version, UUID clientRequestId) { }
     public record AcceptFromEquipment(String equipmentCode, UUID clientRequestId, UUID incidentId) { }
     public record ResumeRequest(Integer version, UUID clientRequestId) { }
+    public record ReviewRequest(Integer version, UUID clientRequestId, List<UUID> occurrenceIds) { }
     public record DeliveryRequest(UUID recordId, Integer version, UUID clientRequestId, DeliveryConfirmation deliveryConfirmation) { }
     public record DeliveryConfirmation(Boolean confirmed) { }
     public record RequestResponse(ApiDtos.IncidentResponse incident, boolean created, UUID requestActivityId, List<ApiDtos.IncidentResponse> candidateIncidents) { }

@@ -151,3 +151,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 - `GET /api/maintenance/drafts/{id}/alternates` 回本人可比較舊草稿；`POST .../{id}/reconcile` 接受 `{version,alternateDraftId,alternateVersion,payload,acknowledgements}`，以雙版本核對避免覆蓋；已有正式紀錄的舊草稿不得合併。
 - `POST /api/incidents/{id}/workspace-report` 只整理最新一次確認後的 NOTE／CHECK_RESULT，回 `{actionTaken,suggestedCause,activityCount,checkResultCount,noteCount}` 候選，不寫入正式紀錄；目前 `suggestedCause` 為 null，原因文字仍由工程師核對輸入。
 - `V9__canonical_maintenance_drafts.sql` 新增 canonical 與欄位明確確認旗標及索引，保留既有草稿 payload／歷史；部分已建立正式紀錄的草稿保留為恢復目標。
+
+
+## 2026-12-04 新警報核對（待本機驗證）
+POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientRequestId,occurrenceIds}，交易內核對完整新發 occurrence、關聯並接手／續修，保留舊 MR；範圍或版本不一致需重新核對，不解除警報、不自動復機。工作台以既有 statusGroup=ACTIVE/PENDING_CLOSE 的分頁取得未結案清單。

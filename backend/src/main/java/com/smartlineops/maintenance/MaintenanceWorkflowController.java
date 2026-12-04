@@ -49,6 +49,13 @@ public class MaintenanceWorkflowController {
         return workflow.accept(id, request, authentication);
     }
 
+    @PostMapping("/api/incidents/{id}/review-new-alarms")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.IncidentWorkflow reviewNewAlarms(@PathVariable UUID id,
+            @RequestBody MaintenanceWorkflowService.ReviewRequest request, Authentication authentication) {
+        return workflow.reviewNewAlarms(id, request, authentication);
+    }
+
     @PostMapping("/api/incidents/{id}/resume-repair")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ApiDtos.IncidentWorkflow resume(@PathVariable UUID id, @RequestBody MaintenanceWorkflowService.ResumeRequest request,

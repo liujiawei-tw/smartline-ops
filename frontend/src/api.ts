@@ -164,6 +164,22 @@ export const api = {
     if (equipmentCode) query.set("equipmentCode", equipmentCode);
     return request<Page<Incident>>("/api/incidents?" + query);
   },
+  activeIncidents: async (equipmentCode?: string): Promise<IncidentSummary[]> => {
+    const fetchGroup = async (statusGroup: "ACTIVE" | "PENDING_CLOSE") => {
+      const items: IncidentSummary[] = [];
+      for (let page = 0; ; page++) {
+        const query = new URLSearchParams({ page: String(page), size: "100", statusGroup, sort: "updatedDesc" });
+        if (equipmentCode) query.set("equipmentCode", equipmentCode);
+        const result = await request<Page<IncidentSummary>>("/api/incidents?" + query);
+        items.push(...result.items);
+        if (page + 1 >= result.totalPages) return items;
+      }
+    };
+    const groups = await Promise.all([fetchGroup("ACTIVE"), fetchGroup("PENDING_CLOSE")]);
+    return [...new Map(groups.flat().map(item => [item.id, item])).values()];
+  },
+  reviewNewAlarms: (id: string, input: { version: number; clientRequestId: string; occurrenceIds: string[] }) =>
+    request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/review-new-alarms`, { method: "POST", body: json(input) }),
   workflow: (id: string) => request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/workflow`),
   requestMaintenance: (input: { equipmentCode: string; description?: string; clientRequestId: string; incidentId?: string }) =>
     request<MaintenanceRequestResponse>("/api/maintenance/requests", { method: "POST", body: json(input) }),

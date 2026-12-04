@@ -1,5 +1,7 @@
 # SmartLine-Ops｜工業現場維修流程 V3.0 實作契約（Codex Luna）
 
+> **歷史文件，非現行 UI/UX 實作指令。** 2026-12-05 起，介面、導覽、工作累積及成果互動以 [Fluid Workspace 現行規格](UI_UX_SPEC.md) 與上層 EXECUTION_CONTRACT.md 最新增量為準。保留原文以追溯歷史決策與測試，原型結果不能作為新版驗收；未被取代的業務安全規則仍有效。
+
 - 日期：2026-12-03（Asia/Taipei）
 - 性質：GPT 已定案的產品、業務、權限、UI/UX、資料與 API 實作規格；Luna 直接實作，不重新提案。
 - 專案：SmartLine-Ops

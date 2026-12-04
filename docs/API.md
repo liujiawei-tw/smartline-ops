@@ -1,5 +1,7 @@
 # SmartLine-Ops｜API 實作契約與本機驗證
 
+> 現行契約：Fluid Workspace（2026-12-05）。新版前端使用 `SAVE_ATTEMPT`、`SAVE_REPAIR`、`COMPLETE_DELIVERY`；保留舊聊天確認所需相容路徑。正式紀錄的直接 POST 入口已移除；以下較早日期的紀錄屬歷史，不得優先於現行契約。
+
 以 EXECUTION_CONTRACT §4 與 PROJECT_HANDOFF §11、§14 為準。所有公開 API 同源 /api，JSON camelCase；UUID 為字串，UTC ISO8601，UI Asia/Taipei。以下是實作契約與代表性本機驗證紀錄，不是自動生成的 OpenAPI。
 
 ## 共通
@@ -103,7 +105,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 - 若單一未結案事件有尚未關聯的新作用中 occurrence，未帶 `incidentId` 的報修／接手請求回 `409 {code:"ALARM_ASSOCIATION_REQUIRED",candidateIncidents:[...],newActiveAlarms:[{occurrenceId,code,title,severity,raisedAt}]}`。UI 必須先列出新警報；使用者明確確認整批關聯到選定事件後，才帶 `incidentId` 重送。`incidentId` 表達選案及關聯確認，不支援隱藏關聯或部分清除範圍。
 - ENGINEER／ADMIN：`POST /api/maintenance/requests/accept` `{equipmentCode,clientRequestId,incidentId?}` 從設備一次接手；`POST /api/incidents/{id}/accept` `{version,clientRequestId}` 接手指定事件。接手內部可由 OPEN 經 DIAGNOSING 直接進 IN_REPAIR，不要求逐步點選後端狀態。
 - 所有登入角色可 `GET /api/incidents/{id}/workflow`。回應包含 `incident,displayStatus,equipment,linkedAlarms,newActiveAlarms,activeAlarms,latestRecord,delivery,allowedActions,blockers,nextAction,updatedAt`。`allowedActions` 是呈現可用操作的領域依據；待設備命令確認的控制回執會顯示 `CONTROL_PENDING` 並阻止重送／交付。最後已知監控狀態附 freshness，不可當成新快照。
-- ENGINEER／ADMIN 工作台在 `IN_REPAIR` 使用 `GET|POST /api/incidents/{id}/workspace-draft` 與 `POST /api/maintenance/drafts/{id}/confirm`。草稿依最新正式紀錄後的 NOTE、CHECK_RESULT、REPORT_REQUESTED 預填；結果初值 UNKNOWN。確認請求支援 `{version,intent:"SAVE_REPORT"|"SAVE_AND_COMPLETE",clientRequestId,incidentVersion,finalReportAcknowledged,deliveryConfirmation?,confirmStart?}`；完整報告確認一次即可保存。UNKNOWN／PARTIAL／FAILED 可保存後繼續處理；RESOLVED 最新紀錄才將事件推至等待交付。正式紀錄是每次實際維修的歷史，不覆寫舊紀錄；已存在最新 RESOLVED 紀錄時不另建空白草稿。
+- ENGINEER／ADMIN 工作台在 `IN_REPAIR` 使用 `GET|POST /api/incidents/{id}/workspace-draft` 與 `POST /api/maintenance/drafts/{id}/confirm`。草稿依最新正式紀錄後的 NOTE、CHECK_RESULT、REPORT_REQUESTED 預填；結果初值 UNKNOWN。確認請求支援 `{version,intent:"SAVE_ATTEMPT"|"SAVE_REPAIR"|"COMPLETE_DELIVERY",clientRequestId,incidentVersion,finalReportAcknowledged,deliveryConfirmation?,confirmStart?}`；完整報告確認一次即可保存。UNKNOWN／PARTIAL／FAILED 可保存後繼續處理；RESOLVED 最新紀錄才將事件推至等待交付。正式紀錄是每次實際維修的歷史，不覆寫舊紀錄；已存在最新 RESOLVED 紀錄時不另建空白草稿。
 - ENGINEER／ADMIN：`POST /api/incidents/{id}/alarm-clear/preview` `{occurrenceIds:[UUID],clientRequestId}` 回含 `previewId` 及有效時間的伺服器預覽；`POST /api/incidents/{id}/alarm-clear/confirm` `{previewId,clientRequestId}` 僅能確認同一使用者、同一事件、同一最新監控 run/警報 occurrence 的有效預覽。命令 accepted 不是設備已完成，回 `pending` 直到後續快照觀察。`POST /api/incidents/{id}/restore-operation` `{clientRequestId,confirmed:true}` 要求事件已有最新 RESOLVED 維修紀錄、零作用中警報、狀態 STOPPED 與新鮮快照；恢復也要等新快照觀察，不會自動結案。
 - ENGINEER／ADMIN：`POST /api/incidents/{id}/resume-repair` `{version,clientRequestId}` 明確恢復已解決事件維修，保留原正式紀錄並開始新一輪處理。直接 PATCH、Chat 或 MCP 不可繞過此操作把事件設為 RESOLVED／CLOSED。
 - ENGINEER／ADMIN：`POST /api/incidents/{id}/complete-delivery` `{recordId,version,clientRequestId,deliveryConfirmation:{confirmed:true}}` 只有最新正式紀錄為 RESOLVED、設備快照新鮮、零作用中警報、設備 RUNNING、控制回執已觀察且使用者明確確認時才結案。正式報告保存和設備交付可分開完成；沒有條件時先保存成果，稍後再交付。
@@ -174,3 +176,10 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - Chat 結果可含 `workNoteCandidate:{incidentId,text}`；僅已綁定案件之工程角色明確工作紀錄意圖可產生候選。人工核對後走既有活動 NOTE API，以訊息 UUID 作 clientEventId，禁止模型直接保存、結案或控制。
 
 - 無候選案件的待核對回報，可送 `POST /api/maintenance/pending-reports/{id}/resolve`，body `{"createNew":true}`；交易內確認同設備沒有未結案事件，建立案件與歸屬活動。若有新候選則 409 重整。
+
+### Fluid Workspace 確認語意（2026-12-05）
+
+- `SAVE_ATTEMPT`：本次未排除、部分完成或待確認；保留正式 MR，案件可續修。
+- `SAVE_REPAIR`：保存已排除成果，交付條件尚未完成時維持待交付。
+- `COMPLETE_DELIVERY`：確認成果並交付，須符合後端最新有效快照、RUNNING、零作用中警報與明確人工確認。已有最新 RESOLVED 正式紀錄時，使用既有 `/api/incidents/{id}/complete-delivery` 核對交付，不重建空報告。
+- `SAVE_REPORT` 與 `SAVE_AND_COMPLETE` 仍由後端相容解析供舊確認路徑使用，不是新版工作區的主契約。AI 整理請求必須含當前 `actionTaken`，不接受無正文舊生成流程。候選原因不是已確認事實。正式資料寫入仍經權限、版本、冪等與領域條件檢查；GET 正式紀錄與既有 `INPUT_FORM` 歷史資料不刪除。

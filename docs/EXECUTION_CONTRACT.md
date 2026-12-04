@@ -1,6 +1,12 @@
 # SmartLine-Ops｜V5.0 強制實作契約（Codex Luna）
 
-日期：2026-12-02。狀態：規劃已定案、尚未實作。此文件將 PROJECT_HANDOFF.md 的選項收斂為執行規則；若兩者衝突，本文件優先。AGENTS.md 定義操作安全邊界。使用者後續明確指令優先於本規格。
+## 2026-12-05 現行增量契約 — Fluid Workspace
+
+本段優先於下方較早的 UI/UX、分支及維修報告設計規則。使用者已明確確認情境式導覽、持續累積最後核對、允許重建前端及必要 API 調整；以核准示意圖為最低視覺目標，不以過時 V1 HTML 原型或舊規格比對。GPT 已獲授權直接在 `feature/maintenance-workflow-refinement` 實作並推送；不另開舊分支，不從 main 重建，不部署 VPS。保留既有技術棧、資料、角色權限、MCP、監控、警報關聯、復機及結案安全規則。角色首頁與視覺依 [UI_UX_SPEC.md](ui-ux/UI_UX_SPEC.md)，API 依 [API.md](API.md)。
+
+正文只維護同一份可核對內容；AI 為選用工具、只整理當前正文；原因候選須人工核對。正式紀錄經草稿確認建立，不使用已移除的直接 POST API。清理確認無呼叫依賴的前後端程式，不刪除既有 migration、歷史資料或仍被 MCP／聊天／驗收使用的入口。以真實任務及實際 React／API 驗收為完成門檻，CI 不能替代視覺驗收。2026-12-05 Fluid Workspace（現行分支：`feature/maintenance-workflow-refinement`）。程式基準 `7c2bdf1`；CI run [47404607154](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47404607154) 的 verify 與 publish-images 均成功。尚未執行此版真實登入、三角色端到端操作、實機視覺比對、Gemini／DB／語音整合或正式部署。
+
+原始契約日期：2026-12-02。下方為原始規劃，與上方增量契約衝突時以 2026-12-05 更新為準。此文件將 PROJECT_HANDOFF.md 的選項收斂為執行規則；若兩者衝突，本文件優先。AGENTS.md 定義操作安全邊界。使用者後續明確指令優先於本規格。
 
 2026-12-02 使用者後續變更：平台帳密改由資料庫管理，移除 ENV 平台登入密碼及其同步功能。首位管理員由受控主機 CLI 在空資料庫建立；既有管理員從使用者管理新增帳號、調整角色／啟用狀態與重設密碼。session／CSRF／BCrypt 保留；密碼與權限異動須撤銷舊登入並留無密碼內容的稽核。後續登入與管理 API 以 `docs/API.md` 的新契約執行。
 

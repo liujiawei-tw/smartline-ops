@@ -1,14 +1,34 @@
 # SmartLine-Ops
 
-智慧產線監控與 AI 設備維修平台｜MVP V5.0
+智慧產線監控與 AI 設備維修平台｜Fluid Workspace
 
 整合 FUXA 原生工業 HMI、內建 Node-RED、Java/Spring Boot、Gemini RAG/MCP、語音轉文字、維修紀錄與 PostgreSQL/pgvector。兩條產線六台設備，支援多重警報、獨立 AI 聊天及工程師確認後的維修知識閉環。
 
-**目前狀態：V3 維修工作流整合驗收中。** 本機 Docker 與合成產線環境用於開發及流程驗證，不連接實體工業控制系統，也不能作為實廠維修操作指引。驗收範圍與目前結果詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署。
+**目前狀態：Fluid Workspace 已提交，CI 建置／測試及私有映像發布成功；真實介面驗收尚未完成。** 本機 Docker 與合成產線環境用於開發及流程驗證，不連接實體工業控制系統，也不能作為實廠維修操作指引。驗收範圍與目前結果詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署。
 
-工程師可從「工作台」建立或接續維修事件，於同一工作區查看設備／警報、AI 排查、時間軸並撰寫文字或語音紀錄。工作台草稿依登入者與事件保存；短暫離線時，尚未送出的排查紀錄暫存於本機瀏覽器並於連線恢復後重送。正式維修紀錄仍由工程師確認後建立。手機、平板及桌面版依 [UI/UX 規格](docs/ui-ux/UI_UX_SPEC.md) 響應式呈現；API 變更與權限詳見 [API.md](docs/API.md)。
+新版採設備與任務中心設計：ADMIN 預設工廠總覽 `/overview`，可原地選取設備檢視異常與案件；ENGINEER 預設「我的工作」`/workspace`，在同一案件工作區查看設備、累積紀錄、呼叫情境 AI、核對成果；OPERATOR 預設 `/monitoring`，由設備辨識、通知維修及「我的報修」掌握進度。手機案件提供工作／設備／AI／成果工具列，報告切換保留編輯元件。草稿依登入者與事件保存，短暫離線使用本機暫存並在連線恢復後同步。正式維修紀錄必須人工確認並經後端核對。現行設計與驗收門檻見 [UI/UX 規格](docs/ui-ux/UI_UX_SPEC.md)，API 見 [API.md](docs/API.md)。
 
 聊天模型預設為 `gemini-3.8-flash`，語音轉寫仍獨立使用 `gemini-3.5-flash-lite`；可在 `backend/src/main/resources/application.yaml` 修改 `smartlineops.llm.model` 與 `smartlineops.speech.model`，API key 等秘密則只放在 Git 忽略的 `.env`，不寫入 YAML 或程式碼。
+
+## 更新既有本機專案（PowerShell）
+
+```powershell
+Set-Location 'C:\Users\z0976\OneDrive\桌面\dev-side\smartline-ops'
+git status --short
+git branch --show-current
+git remote -v
+```
+
+若有未提交修改，先檢查內容並自行提交，或以 `git stash push -u -m 'backup-before-fluid-workspace'` 暫存，保留 stash；不要直接 pop 舊修改覆蓋新版。若目前不在指定分支，先在乾淨工作樹執行 `git switch feature/maintenance-workflow-refinement`（本機尚無該分支時，先 fetch 後使用 `git switch --track origin/feature/maintenance-workflow-refinement`）。確認分支正確後：
+
+```powershell
+git pull --ff-only origin feature/maintenance-workflow-refinement
+git log -1 --oneline
+docker compose up -d --build
+docker compose ps
+```
+
+若 fast-forward 失敗，停止並檢查分支差異，不使用 reset --hard、clean 或強制合併。保留 `.env`、`data/postgres` 與其他資料掛載；更新不需要清空 DB 或 volume。前後端須一併重建，舊的直接建立正式紀錄 API 已移除。
 
 ## 本機啟動
 
@@ -43,6 +63,7 @@ docker compose restart backend
 | [AGENTS.md](AGENTS.md) | Codex Luna 必遵守的實作及安全規則 |
 | [EXECUTION_CONTRACT.md](docs/EXECUTION_CONTRACT.md) | 已收斂的決策、實作細節、fallback、部署及驗收 |
 | [PROJECT_HANDOFF.md](docs/PROJECT_HANDOFF.md) | 完整產品規格、架構、工業資料、RAG/MCP、API 及 Phase 0–6 |
+| [UI_UX_SPEC.md](docs/ui-ux/UI_UX_SPEC.md) | 現行 Fluid Workspace 角色、資訊架構、視覺、操作與驗收 |
 | [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) | 真實進度、阻塞及驗收紀錄 |
 | [API.md](docs/API.md) | API/DTO、權限及事件契約 |
 | [DEPENDENCIES.md](docs/DEPENDENCIES.md) | 固定版本線與 Phase 0 相容性驗證 |
@@ -53,6 +74,6 @@ docker compose restart backend
 
 工作台與維修報告的文字欄位可透過「語音輸入」錄音後轉寫，停止後可編輯文字；錄音需瀏覽器麥克風權限及 HTTPS 或 localhost。報告確認頁會整合同事件已保存的工作紀錄，已有處理草稿保留原文。
 
-報告確認頁可按「AI 整理工作紀錄為維修報告」，將已保存的案件活動整理至處理內容，核對及修改後才確認正式紀錄。工作台語音以麥克風／停止圖示操作。
+成果核對時由本輪紀錄預填實際維修內容，可直接修改。AI 整理（選用）只處理目前編輯正文，採用候選替換同一份正文；明確原因可擷取後由工程師核對，不需重複敘述。未排除可保存本次嘗試，排除與交付仍依設備狀態判定。舊 `POST /api/maintenance/records` 直接寫入入口已移除，歷史查詢與資料保留。工作台語音以麥克風／停止圖示操作。
 
 工作台「恢復運轉」經人工確認後使用私有 MCP 恢復單一無警報的模擬設備。管理者可在使用者編輯區永久刪除帳號，需輸入帳號再確認；歷史維修與稽核資料保留。

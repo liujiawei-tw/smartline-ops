@@ -506,3 +506,10 @@
 - 本次尚無真實 React/後端/瀏覽器實測結果；CI 尚待本批提交後確認。未完成跨裝置草稿、語音、真實 Gemini、資料庫、三角色實際操作及視覺保真度驗收。不可將程式提交當作產品驗收通過。
 - 前版 f6e378b 的 GitHub Actions verify job 已通過（後端、前端、合成資料及工業啟動程式語法）；本次新清理提交仍須重新執行 CI。
 - 後端清理：移除不再使用的直接寫入正式紀錄 POST /api/maintenance/records、專用 createRecord/冪等查重及 payload 比對；保留共用草稿確認的正式紀錄持久化與既有歷史資料。API 合約及本機真實報告 smoke script 已改用目前正文及正式確認 intent。既有其他 API（MCP、聊天、警報控制、歷史及測試腳本仍使用）保留；未執行刪表或資料移轉。新增最小正文一致性回歸測試，待 CI 實際執行。
+
+### 2026-12-05 文件同步與 CI 證據
+
+2026-12-05 Fluid Workspace（現行分支：`feature/maintenance-workflow-refinement`）。程式基準 `7c2bdf1`；CI run [47404607154](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47404607154) 的 verify 與 publish-images 均成功。尚未執行此版真實登入、三角色端到端操作、實機視覺比對、Gemini／DB／語音整合或正式部署。
+- 已核對 run 47404607154：後端 package、前端 npm ci/build/正文回歸測試/audit、合成資料及工業語法檢查所在 verify job 全數 success；Backend、Industrial、Web 私有 GHCR 發布 job success。並非實機驗收。
+- 更新 AGENTS、README、執行契約、交接、API、展示手冊、依賴／部署、現行 UI/UX 規格及歷史原型標示；不修改程式與資料庫。舊規格保留為歷史，不再指示代理重新實作過時 UI。
+- 本輪文檔提交未改動功能或依賴；新提交若觸發 CI，以該提交的 Actions 結果為準，不借用 7c2bdf1 的成功狀態。真實操作與視覺驗收仍 NOT_RUN。

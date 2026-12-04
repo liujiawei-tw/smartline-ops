@@ -1,5 +1,7 @@
 # SmartLine-Ops｜依賴版本與實際驗證
 
+> 2026-12-05 Fluid Workspace（現行分支：`feature/maintenance-workflow-refinement`）。程式基準 `7c2bdf1`；CI run [47404607154](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47404607154) 的 verify 與 publish-images 均成功。尚未執行此版真實登入、三角色端到端操作、實機視覺比對、Gemini／DB／語音整合或正式部署。 本輪沒有新增依賴或變更版本；新增 Node 24 原生 `node --test test/report-content.test.mjs` 回歸測試。舊日期的本機測試屬歷史證據。
+
 更新日期：2026-12-03。核心版本依規格鎖定；模組與全 Compose 曾建置啟動。Gemini 3.5 chat/embedding/audio、MCP/RAG、FUXA/Node-RED 及 S02/RESTORE 後端模擬控制皆有歷史本機通過紀錄；本輪將 chat 切換至 Gemini 3.8 Flash，但其真實 API／structured output 尚未連線驗證。
 
 | 元件 | 固定版本線 | 查證／參考 |

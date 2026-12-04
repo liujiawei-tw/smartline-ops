@@ -1,5 +1,7 @@
 # 原型測試紀錄｜2026-12-03
 
+> **歷史文件，非現行 UI/UX 實作指令。** 2026-12-05 起，介面、導覽、工作累積及成果互動以 [Fluid Workspace 現行規格](UI_UX_SPEC.md) 與上層 EXECUTION_CONTRACT.md 最新增量為準。保留原文以追溯歷史決策與測試，原型結果不能作為新版驗收；未被取代的業務安全規則仍有效。
+
 環境：容器 Chromium + Playwright，使用 `set_content` 載入同一 HTML。容器瀏覽器 policy 阻擋 file:// 與 localhost navigation，因此未宣稱已直接以 file:// 讀檔或驗證跨刷新 localStorage。Windows Chrome/Edge 使用者下載後可自行開啟；瀏覽器 localStorage 若不可用，重開後示範狀態可能重置。以下只是前端原型操作測試，不是正式 app、真實設備、音訊、資料庫或跨裝置測試。
 
 | 測試 | 實際結果 |

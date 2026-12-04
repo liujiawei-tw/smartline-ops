@@ -1,8 +1,17 @@
 # SmartLine-Ops — MVP V5.0 專案計畫暨開發交接規格
 
+## 現行交接摘要（2026-12-05）
+
+2026-12-05 Fluid Workspace（現行分支：`feature/maintenance-workflow-refinement`）。程式基準 `7c2bdf1`；CI run [47404607154](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47404607154) 的 verify 與 publish-images 均成功。尚未執行此版真實登入、三角色端到端操作、實機視覺比對、Gemini／DB／語音整合或正式部署。
+
+- 開發分支固定 `feature/maintenance-workflow-refinement`；GPT 可依已獲授權直接實作。舊文件中的 main 起新分支、V1 原型、VIEWER、強制排查及獨立報告 UI 不再是現行設計依據。
+- ADMIN 工廠總覽／ENGINEER 我的工作／OPERATOR 設備狀況，使用同一設計 token。案件採情境式工作區，桌面設備與工作並列、選用右側 AI；手機工作／設備／AI／成果。
+- 工作紀錄持續累積；核對時保留草稿及上下文，正文優先，AI 僅整理當前文字，工程師核對原因與結果。正式確認及交付安全由後端維持；直接正式紀錄 POST 已移除，既有歷史保留。
+- 現行程式索引、視覺規格、操作驗收見 [UI_UX_SPEC.md](ui-ux/UI_UX_SPEC.md)、[API.md](API.md)、[DEMO_RUNBOOK.md](DEMO_RUNBOOK.md)。過往 Phase 0–6 規格保留作為核心業務與技術背景，衝突以 EXECUTION_CONTRACT.md 的最新增量為準。
+
 - 中文名稱：智慧產線監控與 AI 設備維修平台
 - 版本：V5.0｜2026-12-02
-- 文件用途：獨立交接（Handoff），作為需求、架構、實作與驗收的唯一基準
+- 文件用途：原始產品與技術規格；現行交接須配合上方增量摘要與最新版執行契約
 - 狀態：本文件定義已收斂需求與架構；實際實作/驗收進度以 `docs/IMPLEMENTATION_STATUS.md` 為準。此文件中的規劃內容不宣稱實測成果。
 - 語言：介面、文件、必要程式註解使用台灣繁體中文；程式識別字、API、DB 使用英文
 - 專案正式名稱：SmartLine-Ops；repository：`liujiawei-tw/smartline-ops`；本機唯一根目錄：`C:\Users\z0976\OneDrive\桌面\dev-side\smartline-ops`；正式主機：Hetzner CX33 `159.69.186.207`。

@@ -1,5 +1,7 @@
 # SmartLine-Ops｜維修流程整合與 UI/UX 第二次改版（Luna 實作契約）
 
+> **歷史文件，非現行 UI/UX 實作指令。** 2026-12-05 起，介面、導覽、工作累積及成果互動以 [Fluid Workspace 現行規格](UI_UX_SPEC.md) 與上層 EXECUTION_CONTRACT.md 最新增量為準。保留原文以追溯歷史決策與測試，原型結果不能作為新版驗收；未被取代的業務安全規則仍有效。
+
 - 文件版本：V2.0｜2026-12-03（台灣時間）
 - 文件性質：已定案的增量實作規格；不是需求探索、不是請 Luna 重新規劃。
 - 專案根目錄：`C:\Users\z0976\OneDrive\桌面\dev-side\smartline-ops`

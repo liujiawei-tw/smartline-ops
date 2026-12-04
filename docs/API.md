@@ -159,3 +159,5 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - 既有事件追加報修／觀察只記錄 REPORT_REQUESTED 與當時警報證據；不隱式關聯新 occurrence。工程師使用 review-new-alarms。多候選仍回 AMBIGUOUS_INCIDENT，耐久待核對回報尚待實作。設備接手先解析現有案件，若已處理中或待交付直接回 workflow，不新增重複報修活動。
 
 - GET /api/incidents/{id}/workspace-report-sources：ENGINEER/ADMIN；只回本輪尚未形成正式紀錄的 NOTE/CHECK_RESULT。現場報修觀察仍保留於活動，不納入 AI 實際處理正文。編輯器不再等待完整歷史分頁。
+
+- GET /api/chat/sessions/{id}/messages 增加選用 order=desc（預設 asc 保持相容）；頁面以最新訊息優先讀取，畫面依時間正序呈現，仍由後端驗證 session owner。

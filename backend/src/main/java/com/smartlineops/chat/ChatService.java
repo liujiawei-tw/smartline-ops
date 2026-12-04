@@ -157,14 +157,21 @@ public class ChatService {
     }
 
     public ApiDtos.PageResponse<ApiDtos.ChatMessageListItem> messages(UUID sessionId, Authentication authentication, int page, int size) {
+        return messages(sessionId, authentication, page, size, "asc");
+    }
+
+    public ApiDtos.PageResponse<ApiDtos.ChatMessageListItem> messages(UUID sessionId, Authentication authentication, int page, int size, String order) {
         validatePage(page, size);
+        if (!Set.of("asc", "desc").contains(order)) throw ApiException.invalid("對話排序格式不正確。");
+        // 舊呼叫保持升冪；前端新入口可先取最近訊息。
+        String ordering = "desc".equals(order) ? "created_at DESC,id DESC" : "created_at,id";
         UUID user = userId(authentication.getName());
         verifyOwner(sessionId, user);
         Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM chat_messages WHERE session_id=?", Long.class, sessionId);
         List<ApiDtos.ChatMessageListItem> items = jdbcTemplate.query("""
                 SELECT id,role,content,structured_result,source_refs,created_at FROM chat_messages
-                 WHERE session_id=? ORDER BY created_at,id LIMIT ? OFFSET ?
-                """, (rs, row) -> {
+                 WHERE session_id=? ORDER BY
+                """ + ordering + " LIMIT ? OFFSET ?", (rs, row) -> {
             Map<String, Object> structured = readMap(rs.getString("structured_result"));
             List<ApiDtos.SourceRef> refs = readSourceRefs(rs.getString("source_refs"));
             List<Map<String, Object>> traces = readMapList(structured.get("toolTrace"));

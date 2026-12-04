@@ -133,10 +133,13 @@ export const api = {
     }),
   chat: {
     draft: (id: string) => request<MaintenanceDraft | null>(`/api/chat/sessions/${encodeURIComponent(id)}/draft`).then(value => value?.id ? value : null),
-    sessions: () => request<Page<ChatSession>>("/api/chat/sessions?page=0&size=100"),
+    sessions: (page = 0) => request<Page<ChatSession>>(`/api/chat/sessions?page=${page}&size=100`),
     createSession: (input: { equipmentCode?: string; incidentId?: string; alarmOccurrenceIds?: string[] }) =>
       request<ChatSession>("/api/chat/sessions", { method: "POST", body: json(input) }),
-    messages: (id: string) => request<Page<ChatMessage>>(`/api/chat/sessions/${encodeURIComponent(id)}/messages?page=0&size=100`),
+    messages: async (id: string, page = 0) => {
+      const result = await request<Page<ChatMessage>>(`/api/chat/sessions/${encodeURIComponent(id)}/messages?page=${page}&size=100&order=desc`);
+      return { ...result, items: [...result.items].reverse() };
+    },
     send: (id: string, input: { text: string; equipmentCode?: string; alarmOccurrenceIds?: string[]; clientRequestId?: string }) =>
       request<ChatReply>(`/api/chat/sessions/${encodeURIComponent(id)}/messages`, { method: "POST", body: json(input) }),
     updateDraft: (id: string, version: number, payload: MaintenanceDraft["payload"], acknowledgements?: { resultAcknowledged?: boolean; causeAcknowledged?: boolean }) =>

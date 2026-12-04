@@ -36,8 +36,9 @@ public class ChatController {
 
     @GetMapping("/sessions/{id}/messages")
     public ApiDtos.PageResponse<ApiDtos.ChatMessageListItem> messages(@PathVariable UUID id, Authentication authentication,
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return chatService.messages(id, authentication, page, size);
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "asc") String order) {
+        return chatService.messages(id, authentication, page, size, order);
     }
 
     @GetMapping("/sessions/{id}/draft")

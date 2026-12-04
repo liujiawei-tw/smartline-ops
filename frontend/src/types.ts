@@ -142,6 +142,7 @@ export interface MaintenanceDraftAlternate {
 }
 
 export interface ChatResult {
+  workNoteCandidate?: { incidentId: string; text: string };
   type: "ANSWER" | "DIAGNOSIS" | "NEEDS_INFO" | "DRAFT";
   text?: string;
   summary?: string;

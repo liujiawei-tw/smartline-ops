@@ -65,7 +65,7 @@ public class ChatService {
                 "limitations":{"type":"ARRAY","items":{"type":"STRING"}},
                 "missingFields":{"type":"ARRAY","items":{"type":"STRING"}},
                 "command":{"type":"OBJECT","properties":{
-                  "operation":{"type":"STRING","enum":["CREATE_INCIDENT","REPORT_REQUEST","QUERY_WORKFLOW","SAVE_DRAFT","SHOW_DRAFT","CONFIRM_RECORD","UPDATE_STATUS","PREVIEW_ALARM_CLEAR","CONFIRM_ALARM_CLEAR"]},
+                  "operation":{"type":"STRING","enum":["CREATE_INCIDENT","REPORT_REQUEST","QUERY_WORKFLOW","SAVE_WORK_NOTE","SAVE_DRAFT","SHOW_DRAFT","CONFIRM_RECORD","UPDATE_STATUS","PREVIEW_ALARM_CLEAR","CONFIRM_ALARM_CLEAR"]},
                   "speechAct":{"type":"STRING","enum":["REQUEST","CONFIRM","REPORT","NONE"]},
                   "evidenceQuote":{"type":"STRING"},
                   "payload":{"type":"OBJECT","properties":{
@@ -199,7 +199,6 @@ public class ChatService {
         if (session.incidentId() != null && equipmentCode != null && !equipmentCode.equals(session.equipmentCode())) {
             throw ApiException.invalid("對話關聯的維修事件與指定設備不一致。");
         }
-        if (chatModelProvider.getIfAvailable() == null) throw ApiException.unavailable("Gemini Chat 服務尚未設定或目前不可用。");
         List<String> requestedAlarmIds = request.alarmOccurrenceIds();
         if (requestedAlarmIds != null) {
             if (requestedAlarmIds.size() > 50) throw ApiException.invalid("alarmOccurrenceIds 不可超過 50 個。");
@@ -212,6 +211,10 @@ public class ChatService {
             }
         }
 
+        // 只將明確、完整匹配的唯讀查詢走快速路徑；其他語意一律維持模型與證據流程。
+        ApiDtos.ChatReply quick = quickRead(sessionId, user, session, request, equipmentCode, authentication);
+        if (quick != null) return quick;
+        if (chatModelProvider.getIfAvailable() == null) throw ApiException.unavailable("Gemini Chat 服務尚未設定或目前不可用。");
         String scope = mcpScopeRegistry.issue(authentication);
         List<Map<String, Object>> traces = new ArrayList<>();
         List<ApiDtos.SourceRef> sources = new ArrayList<>();
@@ -265,9 +268,13 @@ public class ChatService {
             context.put("equipmentInfo", equipmentData);
             sources.add(new ApiDtos.SourceRef("equipment:" + equipmentCode, "EQUIPMENT", equipmentCode, equipmentCode,
                     "後端即時設備資料", null, null, null, parseInstant(equipment.get("observedAt"))));
-            McpProtocolClient.ToolCallResult alarmCall = callMcp(scope, "list_active_alarms",
-                    Map.of("equipmentCode", equipmentCode), traces);
-            activeAlarms = mapList(data(alarmCall.data()));
+            // 設備詳情已有完整 activeAlarms，避免再次查同一批警報；舊契約缺欄位才呼叫工具。
+            if (equipment.get("activeAlarms") instanceof List<?>) activeAlarms = mapList(equipment.get("activeAlarms"));
+            else {
+                McpProtocolClient.ToolCallResult alarmCall = callMcp(scope, "list_active_alarms",
+                        Map.of("equipmentCode", equipmentCode), traces);
+                activeAlarms = mapList(data(alarmCall.data()));
+            }
             if (requestedAlarmIds != null && !requestedAlarmIds.isEmpty()) {
                 Set<String> selected = Set.copyOf(requestedAlarmIds);
                 List<Map<String, Object>> selectedEvidence = new ArrayList<>(activeAlarms.stream()
@@ -348,6 +355,20 @@ public class ChatService {
             if ("SHOW_DRAFT".equals(operation)) {
                 draft = pendingDraft;
                 result.put("text", draft == null ? "本對話沒有尚未到期的維修紀錄草稿。" : "已調出本對話的維修紀錄草稿，可直接描述要修改的欄位，或說「確認建立正式紀錄」。");
+            } else if ("SAVE_WORK_NOTE".equals(operation)) {
+                // 模型只能提出文字候選，保存仍由人確認並走共用活動 API。
+                String speechAct = text(command.get("speechAct"));
+                UUID bound = session.incidentId();
+                String note = blankToNull(text(asMap(command.get("payload")).get("actionTaken")));
+                if (!engineer || bound == null || !bound.equals(contextIncidentId) || !lookedUp.isEmpty()
+                        || !Set.of("REQUEST", "REPORT").contains(speechAct)
+                        || !containsQuote(request.text(), command.get("evidenceQuote")) || note == null) {
+                    result.put("type", "NEEDS_INFO");
+                    result.put("text", "請先開啟對應維修案件，再說明要記錄的實際工作。尚未儲存任何紀錄。");
+                } else {
+                    result.put("text", "已整理工作紀錄候選，請核對內容後儲存。");
+                    result.put("workNoteCandidate", Map.of("incidentId", bound.toString(), "text", boundText(note, 4000)));
+                }
             } else if (!engineer) {
                 String speechAct = text(command.get("speechAct"));
                 if ("QUERY_WORKFLOW".equals(operation)) {
@@ -572,6 +593,51 @@ public class ChatService {
         return new ApiDtos.ChatReply(messageId, sessionId, result, sources, traces, draft);
     }
 
+    private ApiDtos.ChatReply quickRead(UUID sessionId, UUID user, SessionState session, ChatMessageCreate request,
+                                        String equipmentCode, Authentication authentication) {
+        if (request.alarmOccurrenceIds() != null && !request.alarmOccurrenceIds().isEmpty()) return null;
+        String question = request.text().trim().replaceAll("[？?。！!]+$", "").trim();
+        boolean progress = Set.of("目前維修進度", "目前維修進度如何", "查詢維修進度", "現在維修進度", "這張工單目前進度").contains(question);
+        boolean status = equipmentCode != null && (Set.of("目前設備狀態", "設備目前狀態如何", "目前狀態如何").contains(question)
+                || Set.of(equipmentCode + " 目前狀態如何", equipmentCode + "目前狀態如何", equipmentCode + " 目前設備狀態").contains(question));
+        List<ApiDtos.SourceRef> sources = new ArrayList<>();
+        List<Map<String,Object>> traces = new ArrayList<>();
+        String answer;
+        if (progress && session.incidentId() != null && maintenanceWorkflowService != null) {
+            var workflow = maintenanceWorkflowService.workflow(session.incidentId(), authentication);
+            answer = workflowReply(workflow);
+            sources.add(new ApiDtos.SourceRef("incident:" + session.incidentId(), "MAINTENANCE_INCIDENT",
+                    workflow.incident().incidentNo(), "即時維修工作流程", answer, null, null, null, workflow.equipment().lastObservedAt()));
+        } else if (status) {
+            String scope = mcpScopeRegistry.issue(authentication);
+            var lookup = callMcp(scope, "get_equipment_info", Map.of("equipmentCode", equipmentCode), traces);
+            Map<String,Object> details = asMap(data(lookup.data()));
+            Map<String,Object> equipment = asMap(details.get("equipment"));
+            if (equipment.isEmpty()) equipment = details;
+            String state = text(equipment.get("operatingState"));
+            if (state == null) return null;
+            String stateLabel = switch(state) {case "RUNNING" -> "運轉中"; case "STOPPED" -> "已停機"; case "IDLE" -> "閒置"; default -> state;};
+            Instant observedAt = parseInstant(equipment.get("observedAt"));
+            answer = equipmentCode + "：" + stateLabel + "，作用中警報 " + (equipment.get("activeAlarmCount") == null ? "未知" : equipment.get("activeAlarmCount"))
+                    + "。資料" + (Boolean.TRUE.equals(equipment.get("stale")) ? "已過期，僅供參考" : "時間：" + (observedAt == null ? "未知" : observedAt.atZone(ZoneId.of("Asia/Taipei")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm 'UTC+8'")))) + "。";
+            sources.add(new ApiDtos.SourceRef("equipment:" + equipmentCode, "EQUIPMENT", equipmentCode, equipmentCode,
+                    answer, null, null, null, observedAt));
+        } else return null;
+        saveUserMessage(sessionId, request.text().trim());
+        UUID messageId = UUID.randomUUID();
+        Map<String,Object> result = new LinkedHashMap<>();
+        result.put("type","ANSWER"); result.put("text",answer);
+        Map<String,Object> stored = new LinkedHashMap<>(result); stored.put("toolTrace",traces);
+        Instant now=Instant.now();
+        jdbcTemplate.update("""
+                INSERT INTO chat_messages(id,session_id,role,content,structured_result,source_refs,created_at)
+                VALUES (?,?,'ASSISTANT',?,?::jsonb,?::jsonb,?)
+                """,messageId,sessionId,answer,json(stored),json(sources),Timestamp.from(now));
+        jdbcTemplate.update("UPDATE chat_sessions SET title=?,updated_at=? WHERE id=? AND user_id=?",
+                session.title().equals("新對話") ? truncate(request.text().trim(),68) : session.title(),Timestamp.from(now),sessionId,user);
+        return new ApiDtos.ChatReply(messageId,sessionId,result,sources,traces,null);
+    }
+
     private Map<String, Object> generateStructured(String question, Map<String, Object> evidence, String equipmentCode,
                                                     String modelCode, List<Map<String, Object>> alarms,
                                                     List<ApiDtos.SourceRef> sources) {
@@ -583,7 +649,7 @@ public class ChatService {
                 僅回傳一個 JSON object，不要 Markdown code fence。type 為 ANSWER 時含 text；有設備警報需診斷時 type 為 DIAGNOSIS 並含 summary、possibleCauses（含 priority/cause/reason/check）、recommendedActions、limitations；資訊缺失時 type 為 NEEDS_INFO 並含 text、missingFields。
                 維修事件是報修案件（INC），維修紀錄是一次處理（MR），草稿是尚未正式提交的維修紀錄。
                 自然語言維修操作回 type COMMAND, command:{operation,speechAct,evidenceQuote,payload,status,closeRequested,closeQuote,recoveryQuote,clarification}。
-                speechAct 必填 REQUEST（請求操作，包括「可以幫我…嗎」）、CONFIRM（承接上一輪明確待確認操作的「好」「對」「就這台」）、REPORT（回報目前案件進度）、NONE（否定、教學詢問、假設或歧義，不能操作）。evidenceQuote 必須逐字引用本輪使用者表達此意圖的一段原話，不可引用歷史或文件。operation 可為 CREATE_INCIDENT、REPORT_REQUEST（產線使用者明確報修或追加現場觀察；不建立維修草稿）、QUERY_WORKFLOW（詢問案件目前進度或還差什麼；只讀共用 workflowSnapshot），或工程師專用的 SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR。產線使用者說「不用存草稿」或只是詢問如何處理時不得建立草稿或新增報修。
+                speechAct 必填 REQUEST（請求操作，包括「可以幫我…嗎」）、CONFIRM（承接上一輪明確待確認操作的「好」「對」「就這台」）、REPORT（回報目前案件進度）、NONE（否定、教學詢問、假設或歧義，不能操作）。evidenceQuote 必須逐字引用本輪使用者表達此意圖的一段原話，不可引用歷史或文件。operation 可為 CREATE_INCIDENT、REPORT_REQUEST（產線使用者明確報修或追加現場觀察；不建立維修草稿）、QUERY_WORKFLOW（詢問案件目前進度或還差什麼；只讀共用 workflowSnapshot），或工程師專用的 SAVE_WORK_NOTE（僅提出本輪已實際完成的工作文字候選，由使用者確認後寫入工作紀錄；不是正式維修報告）、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR。產線使用者說「不用存草稿」或只是詢問如何處理時不得建立草稿或新增報修。
                 currentRole 為 OPERATOR 時，僅能 REPORT_REQUEST（需本輪明確報修／回報）或 QUERY_WORKFLOW；只查詢時必須用 workflowSnapshot 的實際狀態及 blockers，不修改草稿、不呼叫任何寫入工具、不提供解除或復機操作。OPERATOR 回報觀察時保留原文，不能將其改寫為已執行維修。
                 先綜合 conversation、currentEquipmentCode、selectedIncident、pendingDraft 理解本輪意圖，不能要求使用者照固定句型或重複已知設備／案件。指令與確認必須來自本輪；歷史只用於解讀指代、承接上一輪問題與提取使用者先前回報，不能重播舊指令。
                 使用者查詢「目前正式維修紀錄／正式記錄」時是查詢，不是查看草稿；以 selectedIncident.records 或 incidentCandidates 中正式紀錄回答。沒有正式紀錄就直接說尚未建立，並可補充目前草稿狀態。只有明確問「草稿／未提交內容」才用 SHOW_DRAFT。
@@ -640,7 +706,7 @@ public class ChatService {
     private JsonNode parseJsonWithOneRepair(ChatModel model, String system, String user, String response) {
         JsonNode parsed = tryParse(response);
         if (validStructuredResponse(parsed)) return parsed;
-        String repair = "請把以下回覆修正為符合系統要求的單一 JSON object，只回 JSON，不可補造證據。command 必須有 operation、speechAct、evidenceQuote；operation 可為 CREATE_INCIDENT、REPORT_REQUEST、QUERY_WORKFLOW、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR；payload 只能用 camelCase：equipmentCode,incidentId,description,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback，禁止 action_taken 等資料庫欄位名；未提供的欄位請省略，feedback 只能是 {helpful:boolean,comment:string} 物件或省略；status 只可為合法事件狀態或省略：\n" + truncate(response, 8000);
+        String repair = "請把以下回覆修正為符合系統要求的單一 JSON object，只回 JSON，不可補造證據。command 必須有 operation、speechAct、evidenceQuote；operation 可為 CREATE_INCIDENT、REPORT_REQUEST、QUERY_WORKFLOW、SAVE_WORK_NOTE、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR；payload 只能用 camelCase：equipmentCode,incidentId,description,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback，禁止 action_taken 等資料庫欄位名；未提供的欄位請省略，feedback 只能是 {helpful:boolean,comment:string} 物件或省略；status 只可為合法事件狀態或省略：\n" + truncate(response, 8000);
         JsonNode repaired = tryParse(model.call(structuredPrompt(system, user + "\n\n" + repair))
                 .getResult().getOutput().getText());
         return validStructuredResponse(repaired) ? repaired : null;
@@ -663,7 +729,7 @@ public class ChatService {
         if (!"COMMAND".equals(type)) return true;
         JsonNode command = parsed.path("command");
         return command.isObject()
-                && Set.of("CREATE_INCIDENT", "REPORT_REQUEST", "QUERY_WORKFLOW", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS", "PREVIEW_ALARM_CLEAR", "CONFIRM_ALARM_CLEAR").contains(command.path("operation").asText())
+                && Set.of("CREATE_INCIDENT", "REPORT_REQUEST", "QUERY_WORKFLOW", "SAVE_WORK_NOTE", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS", "PREVIEW_ALARM_CLEAR", "CONFIRM_ALARM_CLEAR").contains(command.path("operation").asText())
                 && Set.of("REQUEST", "CONFIRM", "REPORT", "NONE").contains(command.path("speechAct").asText())
                 && command.path("evidenceQuote").isTextual() && !command.path("evidenceQuote").asText().isBlank()
                 && validCommandFields(command)

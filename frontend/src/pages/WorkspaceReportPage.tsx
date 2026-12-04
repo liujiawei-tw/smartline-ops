@@ -5,6 +5,7 @@ import { ErrorNotice, LoadingState } from "../components/LoadingState";
 import { ReportConfirmForm } from "../components/maintenance/ReportConfirmForm";
 import { listPending } from "../lib/workspaceOutbox";
 import { useReportDraft, type DraftAcknowledgements } from "../lib/useReportDraft";
+import { applyReportCandidate, extractExplicitCause } from "../lib/reportContent";
 import { timeLabel } from "../lib/presentation";
 import type { DraftPayload, Incident, IncidentActivity, MaintenanceDraft, MaintenanceRecord, User, WorkflowSnapshot } from "../types";
 
@@ -42,10 +43,14 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
   const [online, setOnline] = useState(navigator.onLine);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [actionSource, setActionSource] = useState<"由工作紀錄帶入" | "由你的回報帶入" | "手動填寫">("由工作紀錄帶入");
+  const [actionSource, setActionSource] = useState<"AI 已整理，請核對" | "由工作紀錄帶入" | "由你的回報帶入" | "手動填寫">("由工作紀錄帶入");
   const [composePreview, setComposePreview] = useState<ComposeResult | null>(null);
   const [previousAction, setPreviousAction] = useState<string | null>(null);
   const [suggestedCause, setSuggestedCause] = useState<string | null>(null);
+  const composeSource = useRef("");
+  const operation = useRef(false);
+  const payloadRef = useRef(payload);
+  payloadRef.current = payload;
   const [submission, setSubmission] = useState<MaintenanceRecord | null>(null);
   const [confirmation, setConfirmation] = useState<ConfirmationStatus | null>(null);
   const [recoveredSubmission, setRecoveredSubmission] = useState(false);
@@ -135,42 +140,59 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
   });
 
   const compose = async () => {
-    if (!canEditReport || workflowUnavailable || !workflow?.allowedActions.includes("PREPARE_REPORT") || !online || busy) return;
+    if (!canEditReport || workflowUnavailable || !workflow?.allowedActions.includes("PREPARE_REPORT") || !online || operation.current || sync.state === "conflict" || sync.recovering) return;
+    const source = payloadRef.current.actionTaken || "";
+    if (source.trim().length < 2 || source.length > 4000) { setError("請先填寫 2 至 4000 字的實際維修內容。"); return; }
+    operation.current = true; setBusy(true);
+    try {
     const pending = await listPending(user.id, incidentId);
     if (pending.length) { setError("此事件有未同步工作紀錄。請先回工作台同步，再使用 AI 整理；你仍可直接編輯報告內容。"); return; }
-    setBusy(true); setError(""); setNotice("");
-    try {
-      const result = await api.composeWorkspaceReport(incidentId);
+    setError(""); setNotice("");
+      const result = await api.composeWorkspaceReport(incidentId, source);
       if (!result.actionTaken?.trim()) throw new Error("目前工作紀錄不足以整理報告，可直接編輯實際處理內容。");
-      setComposePreview(result); setSuggestedCause(result.suggestedCause?.trim() || null);
+      if (activeIncident.current !== incidentId) return;
+      composeSource.current = source;
+      setComposePreview(result);
     } catch (cause) { setError(`${errorText(cause)} 可重試或直接編輯。`); }
-    finally { setBusy(false); }
+    finally { operation.current = false; setBusy(false); }
   };
 
   const adoptSuggestion = () => {
-    if (!composePreview) return;
-    setPreviousAction(payload.actionTaken || "");
-    setPayload((current) => ({ ...current, actionTaken: composePreview.actionTaken }));
-    setActionSource("手動填寫"); setComposePreview(null); setNotice("已採用 AI 整理版本；原始工作紀錄仍保留，可還原原稿。");
+    if (!composePreview || operation.current || sync.recovering || sync.conflictDraft || !canEditReport) return;
+    if ((payloadRef.current.actionTaken || "") !== composeSource.current) { setComposePreview(null); setError("正文已變更，請重新整理，避免覆蓋你的新內容。"); return; }
+    setPreviousAction(payloadRef.current.actionTaken || "");
+    const next = applyReportCandidate(payloadRef.current, composePreview.actionTaken);
+    payloadRef.current = next; setPayload(next);
+    setSuggestedCause(composePreview.suggestedCause?.trim() || null);
+    setActionSource("AI 已整理，請核對"); setComposePreview(null); setNotice("已將核對內容替換至實際維修內容；原始工作紀錄仍保留，可還原原稿。");
+    window.requestAnimationFrame(() => document.getElementById("rcf-action")?.focus({ preventScroll: true }));
   };
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (operation.current || sync.recovering || sync.conflictDraft || !canEditReport) return;
+    if (composePreview) { setError("請先採用或取消 AI 候選，確保送出的就是目前核對的正文。"); return; }
     if (!draft || !incident || !workflow || !online) { setError("目前無法連線至伺服器，內容仍留在本頁，恢復連線後可重試。"); return; }
     if (workflowUnavailable) { setError("暫時無法核對維修事件，請等最新狀態恢復後再正式確認；草稿仍可編輯。"); return; }
     if (!workflow.allowedActions.includes("COMPLETE_REPAIR") || controlPending) { setError("控制命令仍在等待設備回覆；請先保存工作紀錄，收到回覆後再完成維修。"); return; }
     if (incident.status !== "IN_REPAIR") { setError("此事件目前不在維修中，請返回工作台確認最新狀態。"); return; }
-    const pending = await listPending(user.id, incidentId);
-    if (pending.length) { setError("此裝置仍有未同步工作紀錄。請先返回工作台同步後再正式確認。"); return; }
-    const latest = await sync.flush();
-    if (!latest) { setError(sync.syncError || "草稿尚未同步完成，請稍後重試。"); return; }
-    if (!payload.actionTaken?.trim() || payload.actionTaken.trim().length < 2) { setError("請填寫至少 2 個字的實際處理內容。"); return; }
-    if (payload.actionTaken.length > 4000) { setError("實際處理內容超過 4000 字，請修正後再確認。"); return; }
-    if (payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim()) { setError("原因已選為確認，請填寫已核實的原因或改選尚未確認。"); return; }
-    const intent = payload.result === "RESOLVED" ? canCompleteNow ? "COMPLETE_DELIVERY" : "SAVE_REPAIR" : "SAVE_ATTEMPT";
-    const requestKey = `report:${latest.id}:${latest.version}:${intent}`;
-    setBusy(true); setError(""); setNotice(""); setRecoveredSubmission(false);
+    const target = payloadRef.current;
+    if (!target.actionTaken?.trim() || target.actionTaken.trim().length < 2) { setError("請填寫至少 2 個字的實際處理內容。"); return; }
+    if (target.actionTaken.length > 4000) { setError("實際處理內容超過 4000 字，請修正後再確認。"); return; }
+    if (target.causeStatus === "CONFIRMED" && !target.confirmedCause?.trim()) { setError("原因已選為確認，請核對已核實原因或改選尚未確認。"); return; }
+    operation.current = true; setBusy(true); setError(""); setNotice(""); setRecoveredSubmission(false);
+    let latest: MaintenanceDraft | null = null;
+    let requestKey = "";
     try {
+      const pending = await listPending(user.id, incidentId);
+      if (pending.length) { setError("此裝置仍有未同步工作紀錄。請先返回工作台同步後再正式確認。"); return; }
+      latest = await sync.flush();
+      if (!latest) { setError("草稿尚未同步完成，請稍後重試。"); return; }
+      // 正式提交只能使用伺服器已保存且與眼前正文相符的同一版本。
+      const savedPayload = latest.payload;
+      if (savedPayload.actionTaken !== target.actionTaken || savedPayload.result !== target.result || savedPayload.causeStatus !== target.causeStatus || (savedPayload.confirmedCause || "") !== (target.confirmedCause || "") || (savedPayload.notes || "") !== (target.notes || "")) { setError("草稿內容已變更，請核對目前內容後再確認。"); return; }
+      const intent = savedPayload.result === "RESOLVED" ? canCompleteNow ? "COMPLETE_DELIVERY" : "SAVE_REPAIR" : "SAVE_ATTEMPT";
+      requestKey = `report:${latest.id}:${latest.version}:${intent}`;
       await sync.markSubmitting(latest.version);
       const result = await api.confirmMaintenanceDraft(latest.id, {
         version: latest.version,
@@ -190,18 +212,19 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
       setNotice(intent === "COMPLETE_DELIVERY" ? next?.incident.status === "CLOSED" ? "本次維修成果與現場恢復已確認，事件已完成交付。" : "維修成果已保存，請核對最新交付狀態。" : intent === "SAVE_REPAIR" ? `已保存維修成果 ${saved.recordNo}，目前等待設備交付。` : `已保存本次處理紀錄 ${saved.recordNo}，維修仍可繼續。`);
       onWorkflowRefresh?.();
     } catch (cause) {
-      const confirmationStatus = await api.confirmation(latest.id).catch(() => null);
+      const confirmationStatus = latest ? await api.confirmation(latest.id).catch(() => null) : null;
       if (confirmationStatus?.record) {
         mutationIds.current.delete(requestKey);
         setSubmission(confirmationStatus.record); setConfirmation(confirmationStatus); setRecoveredSubmission(true); await sync.completeSubmission();
         setNotice(`已從伺服器確認紀錄 ${confirmationStatus.record.recordNo}，沒有重複建立。`);
         const next = await api.workflow(incidentId).catch(() => null); if (next) setWorkflow(next); onWorkflowRefresh?.();
       } else setError(errorText(cause));
-    } finally { setBusy(false); }
+    } finally { operation.current = false; setBusy(false); }
   };
 
   const confirmDelivery = async () => {
-    if (workflowUnavailable || !workflow?.latestRecord || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || !online || busy) return;
+    if (workflowUnavailable || !workflow?.latestRecord || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || !online || operation.current) return;
+    operation.current = true;
     const requestKey = `delivery:${workflow.latestRecord.id}:${workflow.incident.version}`;
     setBusy(true); setError(""); setNotice("");
     try {
@@ -213,7 +236,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
       });
       mutationIds.current.delete(requestKey); setWorkflow(next); setNotice("已確認設備交付，維修事件已結案。"); onWorkflowRefresh?.();
     } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
+    finally { operation.current = false; setBusy(false); }
   };
 
   if (loading) return <section className={embedded ? "wrr-inline" : "page workspace-report-refined"}><LoadingState label="正在載入完成維修資料…" /></section>;
@@ -222,7 +245,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
   const isResolved = workflow.incident.status === "RESOLVED";
   const isClosed = workflow.incident.status === "CLOSED";
   const latestRecord = workflow.latestRecord;
-  const readOnly = !canEditReport || !draft || draft.state !== "PENDING" || Boolean(sync.conflictDraft);
+  const readOnly = !canEditReport || !draft || draft.state !== "PENDING" || Boolean(sync.conflictDraft) || sync.recovering;
   const submitLabel = payload.result !== "RESOLVED"
     ? "儲存本次處理紀錄"
     : canCompleteNow
@@ -248,10 +271,7 @@ export function WorkspaceReportPage({ user, embedded = false, workflow: supplied
       {pendingActivityCount > 0 && <p className="wrr-warning" role="status">有工作紀錄尚未同步。可繼續編輯及保存草稿，正式確認前請返回工作台完成同步。</p>}
       {controlPending && <p className="wrr-warning" role="status">控制命令仍在等待設備回覆。你可以繼續編輯並保存草稿；收到回覆前無法正式確認維修或交付。</p>}
       {activitiesForReport.length > 0 && <details className="wrr-work-log"><summary>查看已帶入的工作紀錄（{activitiesForReport.length}）</summary><ol>{activitiesForReport.map((activity) => <li key={activity.id}><span>{activity.kind === "CHECK_RESULT" ? "排查結果" : "工作紀錄"} · {activity.actor || "未提供操作者"} · {timeLabel(activity.occurredAt)}（台灣時間 UTC+8）</span><p>{activityText(activity)}</p></li>)}</ol></details>}
-      {workflow.allowedActions.includes("PREPARE_REPORT") && <div className="wrr-ai-row"><button type="button" className="button button-secondary" disabled={!online || busy || workflowUnavailable} onClick={() => void compose()}>{busy ? "正在整理…" : "AI 整理（選用）"}</button><span>可直接修改已帶入內容，不需要使用 AI。</span></div>}
-      {composePreview && <section className="wrr-compose-preview"><h3>AI 候選內容</h3><p>依 {composePreview.sourceActivityIds?.length ?? composePreview.activityCount ?? 0} 筆本次工作紀錄整理 · {composePreview.timezone === "Asia/Taipei" ? "台灣時間（UTC+8）" : composePreview.timezone || "時間以伺服器回傳為準"}。以下內容尚未保存，請核對是否符合實際處理。</p><label>目前正文（採用後可還原）<textarea readOnly rows={3} value={payload.actionTaken || ""} /></label><label>AI 候選<textarea readOnly rows={4} value={composePreview.actionTaken} /></label><div className="wrr-preview-actions"><button type="button" className="button button-secondary" onClick={() => setComposePreview(null)}>先不採用</button><button type="button" className="button button-primary" onClick={adoptSuggestion}>以候選內容替換目前正文</button></div></section>}
-      {previousAction !== null && <button type="button" className="button button-secondary" disabled={busy || readOnly} onClick={() => { setPayload(current => ({ ...current, actionTaken: previousAction })); setPreviousAction(null); setNotice("已還原採用前的正文。"); }}>還原採用前正文</button>}
-      <ReportConfirmForm payload={payload} acknowledgements={acknowledgements} actionSource={actionSource} suggestedCause={suggestedCause} previousCause={incident.confirmedCause} startedAt={incident.startedAt} readOnly={readOnly} busy={busy} onChange={setPayload} onAcknowledgements={setAcknowledgements} onSubmit={(event) => void submit(event)} syncLabel={sync.syncLabel} syncError={sync.state === "failed" || sync.state === "memory" ? sync.syncError : ""} submitLabel={controlPending ? "等待設備回覆" : submitLabel} submitDisabled={controlPending || workflowUnavailable} />
+      <ReportConfirmForm payload={payload} acknowledgements={acknowledgements} actionSource={actionSource} suggestedCause={extractExplicitCause(payload.actionTaken) || suggestedCause} actionTools={<div className="report-action-tools">{workflow.allowedActions.includes("PREPARE_REPORT") && <div className="wrr-ai-row"><button type="button" className="button button-secondary" disabled={readOnly || !online || busy || workflowUnavailable || (payload.actionTaken || "").trim().length < 2} onClick={() => void compose()}>{busy && !composePreview ? "處理中…" : "AI 整理（選用）"}</button><span>只整理上方目前正文，不改變實際結果。</span></div>}{composePreview && <section className="wrr-compose-preview"><h3>核對整理內容</h3><p>採用後會替換上方正文，不會自動儲存正式紀錄。</p><textarea readOnly rows={5} aria-label="AI 整理候選" value={composePreview.actionTaken} />{composePreview.suggestedCause && <p>原因候選：{composePreview.suggestedCause}（由工程師確認）</p>}<div className="wrr-preview-actions"><button type="button" className="button button-secondary" onClick={() => setComposePreview(null)}>不採用</button><button type="button" className="button button-primary" disabled={readOnly || busy} onClick={adoptSuggestion}>採用核對後內容（替換目前文字）</button></div></section>}{previousAction !== null && <button type="button" className="button button-secondary" disabled={busy || readOnly} onClick={() => { const next = { ...payloadRef.current, actionTaken: previousAction }; payloadRef.current = next; setPayload(next); setSuggestedCause(null); setComposePreview(null); setPreviousAction(null); setActionSource("手動填寫"); setNotice("已還原採用前正文。"); }}>還原採用前正文</button>}</div>} previousCause={incident.confirmedCause} startedAt={incident.startedAt} readOnly={readOnly} busy={busy} onChange={(next) => { if (operation.current || sync.recovering) return; if (next.actionTaken !== payloadRef.current.actionTaken) { setComposePreview(null); setSuggestedCause(null); setActionSource("手動填寫"); } payloadRef.current = next; setPayload(next); }} onAcknowledgements={setAcknowledgements} onSubmit={(event) => void submit(event)} syncLabel={sync.syncLabel} syncError={sync.state === "failed" || sync.state === "memory" ? sync.syncError : ""} submitLabel={controlPending ? "等待設備回覆" : submitLabel} submitDisabled={controlPending || workflowUnavailable || Boolean(composePreview) || !online} />
       {sync.state === "memory" && <p className="wrr-warning" role="status">內容僅暫存在此頁，重新整理可能遺失。請複製尚未同步的文字並保持頁面。</p>}
     </>}
 

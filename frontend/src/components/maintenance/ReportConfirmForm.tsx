@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { VoiceInput } from "../VoiceInput";
 import { timeLabel } from "../../lib/presentation";
 import type { DraftPayload } from "../../types";
+import { extractExplicitCause, appendReportText } from "../../lib/reportContent";
 import type { DraftAcknowledgements } from "../../lib/useReportDraft";
 
 type Props = {
@@ -9,6 +10,7 @@ type Props = {
   acknowledgements: DraftAcknowledgements;
   actionSource: "AI 已整理，請核對" | "由工作紀錄帶入" | "由你的回報帶入" | "手動填寫";
   suggestedCause?: string | null;
+  actionTools?: ReactNode;
   previousCause?: string | null;
   startedAt?: string | null;
   readOnly: boolean;
@@ -29,10 +31,11 @@ const results = [
   { value: "UNKNOWN", title: "待確認", detail: "尚未完成確認或測試。" },
 ] as const;
 
-export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
+export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, actionTools, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
   const [notesOpen, setNotesOpen] = useState(Boolean(payload.notes?.trim()));
   useEffect(() => { if (payload.notes?.trim()) setNotesOpen(true); }, [payload.notes]);
   const actionLength = payload.actionTaken?.length ?? 0;
+  const candidateCause = extractExplicitCause(payload.actionTaken) || suggestedCause || "";
   const causeLength = payload.confirmedCause?.length ?? 0;
   const actionInvalid = actionLength > 0 && actionLength < 2 || actionLength > 4000;
   const causeMissing = payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim();
@@ -40,20 +43,12 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
   const missing = actionMissing || causeMissing;
   const readOnlyReason = readOnly ? "此事件目前唯讀，請返回工作台查看狀態。" : "";
   const addVoice = (key: "actionTaken" | "confirmedCause" | "notes", text: string) => {
-    onChange({ ...payload, [key]: payload[key]?.trim() ? `${payload[key]}\n${text}` : text });
+    onChange({ ...payload, [key]: appendReportText(payload[key], text) });
   };
   const patch = <K extends keyof DraftPayload>(key: K, value: DraftPayload[K]) => onChange({ ...payload, [key]: value });
 
   return <form className="report-confirm-form" onSubmit={onSubmit}>
     {readOnlyReason && <p className="rcf-readonly" role="status">{readOnlyReason}</p>}
-    <section className="rcf-field" aria-labelledby="rcf-action-title">
-      <div className="rcf-field-heading"><label id="rcf-action-title" htmlFor="rcf-action">實際維修內容 <span aria-hidden="true">*</span></label><span className="rcf-source">{actionSource}</span></div>
-      <textarea id="rcf-action" rows={5} value={payload.actionTaken || ""} disabled={readOnly || busy} aria-describedby="rcf-action-help rcf-action-error" onChange={(event) => patch("actionTaken", event.target.value)} placeholder="描述本次實際完成的檢查或處理" />
-      <div className="rcf-field-foot"><span id="rcf-action-help">至少 2 個字，最多 4000 字。只記錄本次實際完成的內容。</span><span>{actionLength} 字</span></div>
-      {actionInvalid && <p className="rcf-error" id="rcf-action-error">{actionLength > 4000 ? "內容超過 4000 字，請修正後再儲存。" : "請至少輸入 2 個字。"}</p>}
-      <VoiceInput remaining={Math.max(0, 4000 - actionLength - (actionLength ? 1 : 0))} disabled={readOnly || busy || actionLength >= 4000} onText={(text) => addVoice("actionTaken", text)} />
-    </section>
-
     <fieldset className="rcf-field rcf-result" disabled={readOnly || busy}>
       <legend>本次處理結果 <span aria-hidden="true">*</span></legend>
       <p>請依本次檢查與處理結果選擇；事件狀態會另外核對。</p>
@@ -69,20 +64,30 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     <fieldset className="rcf-field rcf-cause" disabled={readOnly || busy}>
       <legend>是否已確認故障原因？ <span aria-hidden="true">*</span></legend>
       <div className="rcf-cause-options">
-        <button type="button" aria-pressed={payload.causeStatus === "CONFIRMED"} className={payload.causeStatus === "CONFIRMED" ? "is-selected" : ""} onClick={() => { onChange({ ...payload, causeStatus: "CONFIRMED" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>已確認</button>
+        <button type="button" aria-pressed={payload.causeStatus === "CONFIRMED"} className={payload.causeStatus === "CONFIRMED" ? "is-selected" : ""} onClick={() => { onChange({ ...payload, causeStatus: "CONFIRMED", confirmedCause: payload.confirmedCause?.trim() || candidateCause }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>已確認</button>
         <button type="button" aria-pressed={payload.causeStatus !== "CONFIRMED"} className={payload.causeStatus !== "CONFIRMED" ? "is-selected" : ""} onClick={() => { onChange({ ...payload, causeStatus: "UNCONFIRMED", confirmedCause: "" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>尚未確認</button>
       </div>
       {!acknowledgements.causeAcknowledged && <p className="rcf-pending">目前顯示「{payload.causeStatus === "CONFIRMED" ? "已確認" : "尚未確認"}」；按下最終確認時會一併確認此狀態。</p>}
-      {acknowledgements.causeAcknowledged && payload.causeStatus === "CONFIRMED" && <div className="rcf-confirmed-cause">
+      {payload.causeStatus === "CONFIRMED" && <div className="rcf-confirmed-cause">
         {previousCause && <p className="rcf-info">先前確認原因：{previousCause}。請核對本次是否適用。</p>}
-        {suggestedCause && !payload.confirmedCause?.trim() && <div className="rcf-suggestion"><span>AI 整理候選：{suggestedCause}</span><button type="button" onClick={() => patch("confirmedCause", suggestedCause)}>填入原因文字</button></div>}
+        {candidateCause && candidateCause !== payload.confirmedCause?.trim() && <div className="rcf-suggestion"><span>從正文擷取：{candidateCause}</span><button type="button" onClick={() => patch("confirmedCause", candidateCause)}>採用正文中的原因</button></div>}
         <label htmlFor="rcf-cause-text">工程師確認的原因</label>
+        {payload.confirmedCause?.trim() ? <p className="rcf-info">確認下方原因即可，不必重述正文。</p> : <p className="rcf-info">正文沒有可可靠擷取的原因時，才需要補充；不知道就選尚未確認。</p>}
         <textarea id="rcf-cause-text" rows={3} value={payload.confirmedCause || ""} disabled={readOnly || busy} onChange={(event) => patch("confirmedCause", event.target.value)} placeholder="填寫已核實的故障原因" />
         <span className="rcf-field-foot">{causeLength} 字</span>
         <VoiceInput remaining={Math.max(0, 4000 - causeLength - (causeLength ? 1 : 0))} disabled={readOnly || busy || causeLength >= 4000} onText={(text) => addVoice("confirmedCause", text)} />
         {causeMissing && <p className="rcf-error">原因已選為確認，請填寫原因內容。</p>}
       </div>}
     </fieldset>
+
+    <section className="rcf-field" aria-labelledby="rcf-action-title">
+      <div className="rcf-field-heading"><label id="rcf-action-title" htmlFor="rcf-action">實際維修內容 <span aria-hidden="true">*</span></label><span className="rcf-source">{actionSource}</span></div>
+      <textarea id="rcf-action" rows={5} value={payload.actionTaken || ""} disabled={readOnly || busy} aria-describedby="rcf-action-help rcf-action-error" onChange={(event) => patch("actionTaken", event.target.value)} placeholder="描述本次實際完成的檢查或處理" />
+      <div className="rcf-field-foot"><span id="rcf-action-help">至少 2 個字，最多 4000 字。只記錄本次實際完成的內容。</span><span>{actionLength} 字</span></div>
+      {actionInvalid && <p className="rcf-error" id="rcf-action-error">{actionLength > 4000 ? "內容超過 4000 字，請修正後再儲存。" : "請至少輸入 2 個字。"}</p>}
+      {actionTools}
+      <VoiceInput remaining={Math.max(0, 4000 - actionLength - (actionLength ? 1 : 0))} disabled={readOnly || busy || actionLength >= 4000} onText={(text) => addVoice("actionTaken", text)} />
+    </section>
 
     <details className="rcf-optional" open={notesOpen} onToggle={(event) => setNotesOpen(event.currentTarget.open)}>
       <summary>補充紀錄（選填）{payload.notes?.trim() && <span>已有內容</span>}</summary>

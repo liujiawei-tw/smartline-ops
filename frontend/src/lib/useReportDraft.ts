@@ -24,6 +24,28 @@ type Options = {
   onAcknowledgements: (acknowledgements: DraftAcknowledgements) => void;
 };
 
+type DraftSnapshot = { payload: DraftPayload; acknowledgements: DraftAcknowledgements };
+const ackOf = (draft: MaintenanceDraft): DraftAcknowledgements => ({
+  resultAcknowledged: draft.resultAcknowledged === true, causeAcknowledged: draft.causeAcknowledged === true,
+});
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+// 只自動合併互不衝突的自由文字；結果、根因、關聯及確認旗標不自動決定。
+const mergeable = new Set(["actionTaken", "notes"]);
+export function mergeReportDraft(base: DraftSnapshot, local: DraftSnapshot, remote: MaintenanceDraft) {
+  const result = { ...remote.payload } as Record<string, unknown>;
+  const b = base.payload as Record<string, unknown>, l = local.payload as Record<string, unknown>, r = remote.payload as Record<string, unknown>;
+  const conflicts: string[] = [];
+  for (const key of new Set([...Object.keys(b), ...Object.keys(l), ...Object.keys(r)])) {
+    if (same(l[key], r[key]) || same(l[key], b[key])) continue;
+    if (!mergeable.has(key) || !same(r[key], b[key])) conflicts.push(key);
+    else result[key] = l[key];
+  }
+  if (!same(local.acknowledgements, ackOf(remote)) && !same(local.acknowledgements, base.acknowledgements)) conflicts.push("acknowledgements");
+  // 若遠端改了受保護欄位而本機改正文，也需人工核對，避免沿用過期確認。
+  if (!same(local.payload, base.payload) && Object.keys(r).some(key => !mergeable.has(key) && !same(r[key], b[key]))) conflicts.push("protected");
+  return { payload: result as DraftPayload, acknowledgements: ackOf(remote), conflicts };
+}
+
 export function useReportDraft(options: Options) {
   const { userId, incidentId, draft, payload, acknowledgements, enabled, online, locked, onDraft, onPayload, onAcknowledgements } = options;
   const [state, setState] = useState<ReportSyncState>("saved");
@@ -34,6 +56,7 @@ export function useReportDraft(options: Options) {
   const localTimer = useRef<number | undefined>(undefined);
   const queue = useRef<Promise<MaintenanceDraft | null>>(Promise.resolve(null));
   const savedSnapshot = useRef("");
+  const baseSnapshot = useRef<DraftSnapshot | null>(null);
   const generation = useRef(0);
   const storageMode = useRef<"indexeddb" | "memory">("indexeddb");
 
@@ -46,6 +69,7 @@ export function useReportDraft(options: Options) {
     setSyncError("");
     setState("saved");
     savedSnapshot.current = JSON.stringify({ payload, acknowledgements });
+    baseSnapshot.current = draft ? { payload: draft.payload, acknowledgements: ackOf(draft) } : null;
     return () => {
       generation.current++;
       window.clearTimeout(pendingTimer.current);
@@ -63,12 +87,23 @@ export function useReportDraft(options: Options) {
       if (!alive || !item) return;
       if (item.baseVersion !== draft.version) {
         const remote = await api.draft(draft.id).catch(() => null);
+        if (!alive) return;
+        const local = { payload: { ...item.payload, equipmentCode: draft.payload.equipmentCode, incidentId } as DraftPayload, acknowledgements: item.acknowledgements };
+        if (remote && item.basePayload && item.baseAcknowledgements && !item.submissionRecovery && remote.state === "PENDING") {
+          const merged = mergeReportDraft({ payload: item.basePayload as DraftPayload, acknowledgements: item.baseAcknowledgements }, local, remote);
+          if (!merged.conflicts.length) {
+            baseSnapshot.current = { payload: remote.payload, acknowledgements: ackOf(remote) };
+            savedSnapshot.current = JSON.stringify(baseSnapshot.current);
+            onDraft(remote); onPayload(merged.payload); onAcknowledgements(merged.acknowledgements);
+            setState("local"); setSyncError("已合併互不衝突的文字修改，等待同步。"); return;
+          }
+        }
         if (remote) onDraft(remote);
         setConflictDraft(remote);
         setState("conflict");
         setSyncError("此裝置有尚未同步的內容，伺服器草稿也已更新。請比較版本後選擇保留哪一份。");
-        onPayload({ ...item.payload, equipmentCode: draft.payload.equipmentCode, incidentId });
-        onAcknowledgements(item.acknowledgements);
+        onPayload(local.payload);
+        onAcknowledgements(local.acknowledgements);
         return;
       }
       onPayload({ ...item.payload, equipmentCode: draft.payload.equipmentCode, incidentId });
@@ -100,6 +135,8 @@ export function useReportDraft(options: Options) {
         incidentId,
         payload: target.payload as Record<string, unknown>,
         baseVersion: active.draft.version,
+        basePayload: baseSnapshot.current?.payload as Record<string, unknown> | undefined,
+        baseAcknowledgements: baseSnapshot.current?.acknowledgements,
         acknowledgements: target.acknowledgements,
         updatedAt: new Date().toISOString(),
       };
@@ -110,13 +147,33 @@ export function useReportDraft(options: Options) {
         if (generation.current !== currentGeneration || latest.current.draft?.id !== active.draft.id) return null;
         onDraft(updated);
         savedSnapshot.current = JSON.stringify(target);
-        await removePendingDraft(entry.id);
+        baseSnapshot.current = { payload: updated.payload, acknowledgements: ackOf(updated) };
+        // 若同步期間有新輸入，保留新版本機副本，不因舊請求成功而清除。
+        const newest = latest.current;
+        if (same(newest.payload, target.payload) && same(newest.acknowledgements, target.acknowledgements)) await removePendingDraft(entry.id);
+        else await savePendingDraft({ ...entry, payload: newest.payload as Record<string, unknown>, acknowledgements: newest.acknowledgements,
+          baseVersion: updated.version, basePayload: updated.payload as Record<string, unknown>, baseAcknowledgements: ackOf(updated) });
         setSyncError("");
         setState("saved");
         return updated;
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 409) {
           const remote = await api.draft(active.draft.id).catch(() => null);
+          if (generation.current !== currentGeneration) return null;
+          const newest = latest.current;
+          const base = baseSnapshot.current;
+          if (remote && base && remote.state === "PENDING") {
+            const merged = mergeReportDraft(base, { payload: newest.payload, acknowledgements: newest.acknowledgements }, remote);
+            if (!merged.conflicts.length) {
+              await savePendingDraft({ ...entry, payload: merged.payload as Record<string, unknown>, acknowledgements: merged.acknowledgements,
+                baseVersion: remote.version, basePayload: remote.payload as Record<string, unknown>, baseAcknowledgements: ackOf(remote) });
+              baseSnapshot.current = { payload: remote.payload, acknowledgements: ackOf(remote) };
+              savedSnapshot.current = JSON.stringify(baseSnapshot.current);
+              onDraft(remote); onPayload(merged.payload); onAcknowledgements(merged.acknowledgements);
+              setState("local"); setSyncError("已合併互不衝突的文字修改，等待同步。");
+              return null;
+            }
+          }
           if (remote) onDraft(remote);
           setConflictDraft(remote);
           setState("conflict");
@@ -130,7 +187,7 @@ export function useReportDraft(options: Options) {
     });
     queue.current = queued;
     return queued;
-  }, [userId, incidentId, conflictDraft, onDraft]);
+  }, [userId, incidentId, conflictDraft, onDraft, onPayload, onAcknowledgements]);
 
   useEffect(() => {
     if (!draft || !enabled || locked || conflictDraft || savedSnapshot.current === snapshot) return;
@@ -146,6 +203,8 @@ export function useReportDraft(options: Options) {
         incidentId,
         payload: current.payload as Record<string, unknown>,
         baseVersion: current.draft.version,
+        basePayload: baseSnapshot.current?.payload as Record<string, unknown> | undefined,
+        baseAcknowledgements: baseSnapshot.current?.acknowledgements,
         acknowledgements: current.acknowledgements,
         updatedAt: new Date().toISOString(),
       };
@@ -177,7 +236,8 @@ export function useReportDraft(options: Options) {
     onAcknowledgements({ resultAcknowledged: remote.resultAcknowledged === true, causeAcknowledged: remote.causeAcknowledged === true });
     await removePendingDraft(entryId);
     setConflictDraft(null); setSyncError(""); setState("saved");
-    savedSnapshot.current = JSON.stringify({ payload: remote.payload, acknowledgements: { resultAcknowledged: remote.resultAcknowledged === true, causeAcknowledged: remote.causeAcknowledged === true } });
+    baseSnapshot.current = { payload: remote.payload, acknowledgements: ackOf(remote) };
+    savedSnapshot.current = JSON.stringify(baseSnapshot.current);
   }, [conflictDraft, userId, incidentId, onDraft, onPayload, onAcknowledgements]);
 
   const chooseLocal = useCallback(async () => {
@@ -191,6 +251,7 @@ export function useReportDraft(options: Options) {
       const updated = await api.chat.updateDraft(remote.id, remote.version, current.payload, current.acknowledgements);
       onDraft(updated);
       savedSnapshot.current = JSON.stringify({ payload: current.payload, acknowledgements: current.acknowledgements });
+      baseSnapshot.current = { payload: updated.payload, acknowledgements: ackOf(updated) };
       await removePendingDraft(`${userId}:${incidentId}:${remote.id}`);
       setConflictDraft(null); setSyncError(""); setState("saved");
       return updated;

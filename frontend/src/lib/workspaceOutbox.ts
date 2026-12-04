@@ -23,6 +23,9 @@ export type PendingReportDraft = {
   incidentId: string;
   payload: Record<string, unknown>;
   baseVersion: number;
+  // 舊版 IndexedDB 資料無共同基準時，不自動合併。
+  basePayload?: Record<string, unknown>;
+  baseAcknowledgements?: { resultAcknowledged: boolean; causeAcknowledged: boolean };
   acknowledgements: { resultAcknowledged: boolean; causeAcknowledged: boolean };
   updatedAt: string;
   submissionRecovery?: { version: number; startedAt: string } | null;

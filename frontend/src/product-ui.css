@@ -89,6 +89,8 @@ body {font-size:14px;line-height:1.6;color:var(--ink);}
 .workflow-workspace .workflow-observed {background:#f8fafb;border-top:1px solid var(--line);padding:6px 16px;font-size:12px;color:var(--muted);}
 .workflow-workspace .task-command-bar {display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;padding:8px 0;}
 .workflow-workspace .workflow-main-action,.workflow-workspace .workflow-tool-links {display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+.workflow-workspace .task-command-bar .workflow-tool-links {order:-1;}
+.workflow-workspace .task-command-bar .workflow-main-action {margin-left:auto;}
 .workflow-workspace .workflow-main-action .button,.workflow-workspace .workflow-tool-links .button {min-width:0;width:auto;}
 .workflow-workspace .task-workspace-grid {display:grid;grid-template-columns:minmax(300px,0.95fr) minmax(0,1.45fr);gap:16px;align-items:start;}
 .workflow-workspace .task-work-column {display:flex;flex-direction:column;gap:14px;min-width:0;}
@@ -129,7 +131,7 @@ body {font-size:14px;line-height:1.6;color:var(--ink);}
 .workflow-workspace :is(.rcf-field,.wrr-compose-preview,.wrr-conflict) {min-width:0;overflow-wrap:anywhere;}
 /* Contextual chat is a single panel, not a second nested application shell. */
 .workflow-workspace .task-ai-panel[hidden] {display:none!important;}
-.workflow-workspace .task-ai-panel {padding:0;overflow:hidden;}
+.workflow-workspace .task-ai-panel {padding:0;overflow:hidden;scroll-margin-top:74px;}
 .workspace-inline-assistant .inline-ai-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-bottom:1px solid var(--line);}
 .workspace-inline-assistant .inline-ai-heading h2 {font-size:17px;margin:0;}
 .workspace-inline-assistant .inline-ai-heading p {font-size:12px;color:var(--muted);margin:4px 0 0;}
@@ -205,8 +207,9 @@ body {font-size:14px;line-height:1.6;color:var(--ink);}
  .workflow-workspace .workflow-equipment-state > div:nth-child(2) {border-right:0;}
  .workflow-workspace .workflow-equipment-state > div:last-child {grid-column:1/-1;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;}
  .workflow-workspace .workflow-equipment-state strong {font-size:20px;}
- .workflow-workspace .task-command-bar {padding:0;display:grid;gap:8px;}
- .workflow-workspace .workflow-main-action {display:flex;}
+ .workflow-workspace .task-command-bar {padding:0;display:grid;grid-template-columns:minmax(0,1fr);justify-content:stretch;gap:8px;}
+ .workflow-workspace .task-command-bar > div {width:100%;min-width:0;}
+ .workflow-workspace .workflow-main-action {display:flex;margin-left:0;}
  .workflow-workspace .workflow-main-action .button {flex:1;}
  .workflow-workspace .workflow-tool-links {display:flex;}
  .workflow-workspace .workflow-tool-links .button {flex:1;}
@@ -228,6 +231,6 @@ body {font-size:14px;line-height:1.6;color:var(--ink);}
  .workspace-home .engineer-task-row > .button {align-self:stretch;}
  .workflow-workspace .task-heading {flex-wrap:wrap;}
  .workflow-workspace .workflow-control-actions .button {flex-basis:100%;}
- .workflow-workspace .workflow-tool-links .button {font-size:12px;}
+ .workflow-workspace .workflow-tool-links .button {font-size:13px;min-width:0;}
 }
 @media(prefers-reduced-motion:reduce) {.route-content * {scroll-behavior:auto!important;transition:none!important;}}

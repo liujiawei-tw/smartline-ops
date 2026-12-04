@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { useState, type FormEvent } from "react";
 import { api } from "../api";
 import { Icon } from "./Icon";
@@ -74,9 +74,15 @@ export function Shell({ user, onLogout }: { user: User; onLogout: () => Promise<
 }
 
 function NavigationLink({ item, mobile = false, onNavigate }: { item: NavigationItem; mobile?: boolean; onNavigate?: () => void }) {
-  return <NavLink to={item.to} end={false} onClick={onNavigate} className={({ isActive }) => `${mobile ? "mobile-nav-item" : "nav-link"}${isActive ? " active" : ""}`}>
+  const location = useLocation();
+  const [path, query] = item.to.split("?");
+  const mine = new URLSearchParams(location.search).get("mine") === "1";
+  const active = path === "/maintenance"
+    ? (location.pathname === path || location.pathname.startsWith(path + "/")) && (query ? mine : !mine)
+    : location.pathname === path || location.pathname.startsWith(path + "/") || (path === "/monitoring" && location.pathname.startsWith("/equipment/"));
+  return <Link to={item.to} aria-current={active ? "page" : undefined} onClick={onNavigate} className={`${mobile ? "mobile-nav-item" : "nav-link"}${active ? " active" : ""}`}>
     {mobile ? <><Icon name={item.icon} size={19} /><small>{item.short}</small></> : <><span className="nav-icon"><Icon name={item.icon} /></span><span>{item.label}</span></>}
-  </NavLink>;
+  </Link>;
 }
 
 function roleLabel(role: User["role"]) {

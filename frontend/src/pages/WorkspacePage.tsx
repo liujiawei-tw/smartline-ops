@@ -175,6 +175,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [assistantMounted, setAssistantMounted] = useState(false);
+  const assistantPanelRef = useRef<HTMLElement>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
   const [splitSelection, setSplitSelection] = useState<string[]>([]);
@@ -260,6 +261,11 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     return () => { close(); window.clearInterval(polling); window.clearTimeout(refreshTimer.current); refreshTimer.current=undefined; ++loadSequence.current; ++activitySequence.current; window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
   }, [refresh, replayOutbox]);
   useEffect(() => { void updateOutbox(); }, [updateOutbox]);
+  useEffect(() => {
+    if (!assistantOpen || !window.matchMedia("(max-width: 900px)").matches) return;
+    const frame = window.requestAnimationFrame(() => assistantPanelRef.current?.scrollIntoView({block:"start",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"}));
+    return () => window.cancelAnimationFrame(frame);
+  }, [assistantOpen]);
   useEffect(() => { if (!offline) void replayOutbox(); }, [offline, replayOutbox]);
   useEffect(() => {
     if (!completePanel || loading || !workflow) return;
@@ -461,7 +467,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
       {!isClosed && <a className="text-link" href="#workspace-equipment-controls">查看設備與警報操作</a>}
       {pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>請先恢復連線並完成同步，再正式確認維修結果。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}
       {controlPending ? <div className="workflow-control-blocker" role="status"><p>控制命令仍在等待設備回覆。此期間不能再送控制命令或正式確認維修；仍可編輯草稿與新增紀錄。收到有效回報後會自動重新核對。</p>{can("ADD_NOTE") && <button type="button" className="button button-secondary" onClick={() => { setNoteOpen(true); setTimeout(() => { noteInput.current?.focus(); noteInput.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, 0); }}>新增工作紀錄</button>}</div> : null}<WorkspaceReportPage key={incidentId} user={user} embedded workflow={workflow} workflowUnavailable={workflowUnavailable} onWorkflowRefresh={() => void refresh()} /></section>}
-    {assistantMounted && !isClosed && <section hidden={!assistantOpen} className="task-ai-panel" aria-label="本次維修 AI 助手"><AssistantPage key={incidentId} user={user} embeddedContext={{ incidentId, equipmentCode }} onSaveWorkNote={async text => pushActivity({ text, source: "TEXT" })} /></section>}
+    {assistantMounted && !isClosed && <section ref={assistantPanelRef} hidden={!assistantOpen} className="task-ai-panel" aria-label="本次維修 AI 助手"><AssistantPage key={incidentId} user={user} embeddedContext={{ incidentId, equipmentCode }} onSaveWorkNote={async text => pushActivity({ text, source: "TEXT" })} /></section>}
     <section className="workflow-activity-section"><div className="workflow-section-heading"><div><h2 ref={activityHeading} tabIndex={-1}>工作紀錄</h2><p>已保存的現場觀察、狀態更新、控制結果與正式報告</p></div><span>{activities.length + pendingEvents.length} 筆</span></div>{pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>正式確認前請先恢復連線並同步。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}<ActivityTimeline activities={activities} hasMore={false} loadingMore={false} onLoadMore={() => undefined} recordPath={(recordId) => `/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(recordId)}`} />{activities.length === 0 && pendingEvents.length === 0 && <EmptyState title="目前尚無工作紀錄" detail="接手後可直接新增紀錄，也可以完成時一次補充。" />}</section>
     {workflow.latestRecord && <section className="workflow-latest-record"><div><h2>最近正式紀錄</h2><p>{workflow.latestRecord.recordNo} · {resultLabel(workflow.latestRecord.result)} · {timeLabel(workflow.latestRecord.confirmedAt)}</p><p>{workflow.latestRecord.actionTaken}</p></div><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(workflow.latestRecord.id)}`}>查看正式紀錄</Link></section>}
     </div>

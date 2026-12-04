@@ -98,6 +98,15 @@ public class MaintenanceController {
         return draft == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(draft);
     }
 
+    @GetMapping("/api/incidents/{id}/workspace-report-sources")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public java.util.List<ApiDtos.MaintenanceActivityResponse> reportSources(@PathVariable UUID id) {
+        // 只取本輪尚未形成正式紀錄的工作來源，而非整份歷史。
+        return maintenanceService.reportSourceActivities(id).stream()
+                .filter(activity -> "NOTE".equals(activity.kind()) || "CHECK_RESULT".equals(activity.kind()))
+                .toList();
+    }
+
     @PostMapping("/api/incidents/{id}/workspace-report")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public WorkspaceReportService.ComposeResponse composeReport(@PathVariable UUID id) {

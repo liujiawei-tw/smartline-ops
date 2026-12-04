@@ -196,6 +196,8 @@ export const api = {
     request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=${page}&size=${size}&order=${order}`),
   createIncidentActivity: (id: string, input: { clientEventId: string; kind: "NOTE" | "CHECK_RESULT"; payload: Record<string, unknown> }) =>
     request<IncidentActivity>(`/api/incidents/${encodeURIComponent(id)}/activities`, { method: "POST", body: json(input) }),
+  workspaceReportSources: (id: string) =>
+    request<IncidentActivity[]>(`/api/incidents/${encodeURIComponent(id)}/workspace-report-sources`),
   composeWorkspaceReport: (id: string) => request<{ actionTaken: string; suggestedCause?: string | null; activityCount?: number; checkResultCount?: number; sourceActivityIds?: string[]; timezone?: string }>(`/api/incidents/${encodeURIComponent(id)}/workspace-report`, { method: "POST" }),
   restoreOperation: (id: string, input: { clientRequestId: string; confirmed: true }) =>
     request<AlarmClearResult>(`/api/incidents/${encodeURIComponent(id)}/restore-operation`, { method: "POST", body: json(input) }),

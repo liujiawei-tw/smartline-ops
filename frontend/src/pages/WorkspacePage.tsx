@@ -133,6 +133,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
   const { incidentId = "" } = useParams();
   const [search, setSearch] = useSearchParams();
   const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(null);
+  const [workflowUnavailable, setWorkflowUnavailable] = useState(false);
   const [activities, setActivities] = useState<IncidentActivity[]>([]);
   const [pendingEvents, setPendingEvents] = useState<PendingWorkspaceEvent[]>([]);
   const [connected, setConnected] = useState(false);
@@ -173,11 +174,13 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     const results = await Promise.allSettled([api.workflow(incidentId), api.incidentActivities(incidentId, 0, 50, "desc")]);
     if (sequence !== loadSequence.current) return;
     if (results[0].status === "rejected") {
+      setWorkflowUnavailable(true);
       setWorkflow((current) => current ? { ...current, equipment: { ...current.equipment, freshness: "UNAVAILABLE" },
         delivery: { ...current.delivery, monitoringValid: false, canConfirmDelivery: false },
-        allowedActions: current.allowedActions.filter(action => action === "ADD_NOTE" || action === "VIEW_HISTORY") } : null);
+        allowedActions: current.allowedActions.filter(action => action === "ADD_NOTE" || action === "VIEW_HISTORY" || action === "PREPARE_REPORT" || action === "COMPLETE_REPAIR") } : null);
       setError(errorText(results[0].reason)); setLoading(false); return;
     }
+    setWorkflowUnavailable(false);
     setWorkflow(results[0].value);
     if (results[1].status === "fulfilled") setActivities([...results[1].value.items].reverse());
     else setError(errorText(results[1].reason));
@@ -391,7 +394,7 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     {completePanel && <section className="workflow-completion-panel" aria-labelledby="workspace-completion-heading"><div className="workflow-completion-heading"><div><h2 ref={completionHeading} id="workspace-completion-heading" tabIndex={-1}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "完成交付" : "完成本次維修"}</h2><p>處理內容、結果和設備交付狀態都在這裡核對。</p></div><button type="button" className="button button-secondary" onClick={() => updatePanel(false)}>返回工作內容</button></div><div className="workflow-delivery-summary"><strong>設備交付狀態：{deliveryFreshnessLabel}</strong><span>{isFresh ? stateLabelText : `最後已知${stateLabelText}`} · {isFresh ? `${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報（非目前數量）`}</span>{workflow.blockers.map((blocker, index) => <p key={`${blocker.code}:${index}`}>{blocker.message}</p>)}{isFresh && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p>監控符合交付條件。送出最終確認會同時核對本次報告與現場恢復結果。</p>}</div>
       {!isClosed && <a className="text-link" href="#workspace-equipment-controls">查看設備與警報操作</a>}
       {pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>請先恢復連線並完成同步，再正式確認維修結果。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}
-      {controlPending ? <div className="workflow-control-blocker" role="status"><p>控制命令仍在等待設備回覆。此期間不能再送控制命令或完成維修；收到有效回報後會自動重新核對。</p>{can("ADD_NOTE") && <button type="button" className="button button-secondary" onClick={() => { setNoteOpen(true); setTimeout(() => { noteInput.current?.focus(); noteInput.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, 0); }}>新增工作紀錄</button>}</div> : <WorkspaceReportPage user={user} embedded workflow={workflow} onWorkflowRefresh={() => void refresh()} />}</section>}
+      {controlPending ? <div className="workflow-control-blocker" role="status"><p>控制命令仍在等待設備回覆。此期間不能再送控制命令或正式確認維修；仍可編輯草稿與新增紀錄。收到有效回報後會自動重新核對。</p>{can("ADD_NOTE") && <button type="button" className="button button-secondary" onClick={() => { setNoteOpen(true); setTimeout(() => { noteInput.current?.focus(); noteInput.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }, 0); }}>新增工作紀錄</button>}</div> : null}<WorkspaceReportPage key={incidentId} user={user} embedded workflow={workflow} workflowUnavailable={workflowUnavailable} onWorkflowRefresh={() => void refresh()} /></section>}
     {!completePanel && !isClosed && <p className="workflow-next-hint">可隨時記錄，也可完成後一次補充；工作紀錄與維修狀態不會要求逐項操作。</p>}
   </main>;
 }

@@ -32,8 +32,9 @@ public class WorkspaceReportService {
         List<ApiDtos.MaintenanceActivityResponse> sourceActivities = maintenanceService.reportSourceActivities(id);
         List<SourceActivity> entries = new ArrayList<>();
         for (ApiDtos.MaintenanceActivityResponse activity : sourceActivities) {
-            Object raw = "REPORT_REQUESTED".equals(activity.kind())
-                    ? activity.payload().get("description") : activity.payload().get("text");
+            // 現場報修描述保留在原活動，不交給模型當作已完成的維修動作。
+            if (!"NOTE".equals(activity.kind()) && !"CHECK_RESULT".equals(activity.kind())) continue;
+            Object raw = activity.payload().get("text");
             String content = raw == null ? "" : raw.toString().trim();
             if (content.isEmpty()) continue;
             entries.add(new SourceActivity(activity.id(), activity.kind(), activity.occurredAt(),
@@ -61,7 +62,7 @@ public class WorkspaceReportService {
     }
 
     private static final class SetKinds {
-        private static final java.util.Set<String> NOTES = java.util.Set.of("NOTE", "REPORT_REQUESTED");
+        private static final java.util.Set<String> NOTES = java.util.Set.of("NOTE");
     }
 
     private record SourceActivity(UUID id, String kind, java.time.Instant occurredAt, String occurredAtTaipei, String content) { }

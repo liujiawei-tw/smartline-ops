@@ -172,7 +172,7 @@ export function useReportDraft(options: Options) {
           if (generation.current !== currentGeneration) return null;
           const newest = latest.current;
           const base = baseSnapshot.current;
-          if (remote && base && remote.state === "PENDING") {
+          if (remote && base && remote.state === "PENDING" && !remote.recordId) {
             const merged = mergeReportDraft(base, { payload: newest.payload, acknowledgements: newest.acknowledgements }, remote);
             if (!merged.conflicts.length) {
               await savePendingDraft({ ...entry, payload: merged.payload as Record<string, unknown>, acknowledgements: merged.acknowledgements,
@@ -248,7 +248,21 @@ export function useReportDraft(options: Options) {
         const remote=await api.draft(local.draft.id);
         if(generation.current!==currentGeneration||latest.current.draft?.id!==local.draft.id)return null;
         if(remote.recordId){
-          // record_id 可先於狀態切換寫入，版本未必變更；正式紀錄已存在時立即轉為唯讀。
+          // 已有正式紀錄時不得合併或覆蓋；本機另有未提交文字則保留供人工核對。
+          const newest=latest.current;
+          const dirty=savedSnapshot.current!==JSON.stringify({payload:newest.payload,acknowledgements:newest.acknowledgements})
+            && (!same(newest.payload,remote.payload)||!same(newest.acknowledgements,ackOf(remote)));
+          if(dirty){
+            try {
+              await savePendingDraft({id:`${userId}:${incidentId}:${remote.id}`,draftId:remote.id,userId,incidentId,
+                payload:newest.payload as Record<string,unknown>,baseVersion:local.draft.version,
+                basePayload:baseSnapshot.current?.payload as Record<string,unknown>|undefined,
+                baseAcknowledgements:baseSnapshot.current?.acknowledgements,acknowledgements:newest.acknowledgements,updatedAt:new Date().toISOString()});
+            } catch { /* 保留本頁文字，不宣稱已儲存。 */ }
+            latest.current={...latest.current,draft:remote,locked:true,conflict:true};
+            onDraft(remote);setConflictDraft(remote);setState("conflict");
+            setSyncError("正式紀錄已建立；本機另有未提交文字，請先核對並保留所需內容。");return remote;
+          }
           latest.current={...latest.current,draft:remote,locked:true};
           onDraft(remote);onPayload(remote.payload);onAcknowledgements(ackOf(remote));
           setState("saved");setSyncError("");return remote;
@@ -296,6 +310,7 @@ export function useReportDraft(options: Options) {
     if (!conflictDraft || !navigator.onLine) return null;
     const remote = await api.draft(conflictDraft.id);
     if (!remote) { setSyncError("無法重新取得伺服器草稿，請重試。"); return null; }
+    if (remote.recordId || remote.state !== "PENDING") { setConflictDraft(remote);setSyncError("正式紀錄已建立或草稿已結束，不能覆蓋；請核對並保留本機文字。");return null; }
     onDraft(remote);
     const current = latest.current;
     setState("saving");
@@ -333,7 +348,7 @@ export function useReportDraft(options: Options) {
   }, [userId, incidentId]);
 
   const completeSubmission = useCallback(async () => {
-    if (!latest.current.draft) return;
+    if (!latest.current.draft || latest.current.conflict) return;
     await removePendingDraft(`${userId}:${incidentId}:${latest.current.draft.id}`);
   }, [userId, incidentId]);
 

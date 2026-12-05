@@ -582,7 +582,8 @@ public class MaintenanceService {
             byte[] tokenBytes = new byte[32];
             secureRandom.nextBytes(tokenBytes);
             String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes)
-                    + (incidentVersion == null ? "" : "." + incidentVersion);
+                    + "." + (incidentVersion == null ? "-" : incidentVersion.toString())
+                    + "." + Instant.now().plusSeconds(300).getEpochSecond();
             jdbcTemplate.update("UPDATE maintenance_drafts SET confirmation_hash=? WHERE id=? AND user_id=? AND version=? AND state='PENDING'",
                     hashToken(token), id, user, version);
             return new DraftPrepareResult(token, false);
@@ -618,8 +619,8 @@ public class MaintenanceService {
             if (!incidentId.equals(parseUuid(readMap(draft.payload()).get("incidentId"))))
                 throw ApiException.conflict("草稿所屬案件已變更，請重新核對。");
             if (draft.recordId() != null) return draft.recordId();
-            int separator = confirmationToken.indexOf('.');
-            if (separator >= 0 && !String.valueOf(lockedVersion).equals(confirmationToken.substring(separator + 1)))
+            String reviewedVersion = confirmationToken.split("\\.", -1)[1];
+            if (!"-".equals(reviewedVersion) && !String.valueOf(lockedVersion).equals(reviewedVersion))
                 throw ApiException.conflict("案件已更新，請重新核對維修成果。");
             // 所有提交入口均受同一案件鎖保護；前端按鈕停用不是安全邊界。
             UUID controlledEquipment = jdbcTemplate.queryForObject("SELECT equipment_id FROM maintenance_incidents WHERE id=?", UUID.class, incidentId);
@@ -787,6 +788,15 @@ public class MaintenanceService {
         byte[] expected = draft.confirmationHash().getBytes(StandardCharsets.US_ASCII);
         byte[] provided = hashToken(token).getBytes(StandardCharsets.US_ASCII);
         if (!MessageDigest.isEqual(expected, provided)) throw ApiException.forbidden("草稿確認 token 無效或已使用。");
+        // 草稿可以長期保存，但人工確認授權只保留五分鐘；續作原紀錄時重新簽發。
+        String[] parts = token.split("\\.", -1);
+        if (parts.length != 3) throw ApiException.forbidden("草稿確認授權已失效，請重新確認。");
+        try {
+            if (Long.parseLong(parts[2]) <= Instant.now().getEpochSecond())
+                throw ApiException.forbidden("草稿確認授權已逾時，請重新確認或續作原紀錄。");
+        } catch (NumberFormatException cause) {
+            throw ApiException.forbidden("草稿確認授權格式不正確。");
+        }
     }
 
     private UUID feedbackIdForDraft(DraftFull draft) {

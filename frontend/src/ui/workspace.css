@@ -1747,3 +1747,18 @@
 
 .workspace-home .fluid-management-search{display:grid;gap:6px;margin-bottom:12px;max-width:520px}.workspace-home .fluid-management-search input{min-height:48px;width:100%}.workspace-home .management-case-directory{border:0;border-radius:var(--radius);background:var(--card);padding:24px}.workspace-home .queue-mine .engineer-task-row,.workspace-home .queue-delivery .engineer-task-row{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}.workspace-home .queue-mine,.workspace-home .queue-delivery{background:var(--card);border:0;border-radius:var(--radius);padding:20px}
 @media(max-width:767px){.workspace-home .management-case-directory,.workspace-home .queue-mine,.workspace-home .queue-delivery{padding:16px}}
+
+/* 現場任務入口及大尺寸操作，不依賴底部分頁記憶。 */
+.fluid-desk .field-next-action { min-height:56px; font-size:1.125rem; white-space:normal; }
+.fluid-desk .workflow-tools > .field-next-action { width:100%; margin-top:16px; }
+.fluid-desk .workflow-note-form textarea { min-height:9rem; font-size:1.25rem; line-height:1.6; }
+.fluid-desk .workflow-control-panel .button,.fluid-desk .workflow-completion-controls .button { min-height:48px; font-size:1rem; white-space:normal; }
+.fluid-desk .workflow-alarm-selection label { min-height:48px; }
+@media(max-width:767px) {
+ .fluid-desk .task-command-bar .workflow-main-action { width:100%; }
+ .fluid-desk .task-command-bar .field-next-action { width:100%; }
+ .fluid-desk .fluid-task-dock button { font-size:.875rem; min-height:56px; }
+ .fluid-desk .workflow-note-form label,.fluid-desk .workflow-control-panel p,.fluid-desk .workflow-delivery-summary { font-size:1.125rem; line-height:1.6; }
+ .fluid-desk .note-actions { flex-wrap:wrap; gap:12px; }
+ .fluid-desk .note-actions .button { min-height:48px; font-size:1.125rem; }
+}

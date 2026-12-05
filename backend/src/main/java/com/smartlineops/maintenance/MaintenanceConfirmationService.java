@@ -36,7 +36,7 @@ public class MaintenanceConfirmationService {
         UUID clientRequestId = request.clientRequestId() == null ? legacyRequestId(draftId) : request.clientRequestId();
         boolean finalAcknowledged = Boolean.TRUE.equals(request.finalReportAcknowledged())
                 || request.finalReportAcknowledged() == null && request.confirmStart() != null;
-        if (!finalAcknowledged) throw ApiException.invalid("請先核對畫面上完整的維修內容、結果及原因，再一次確認儲存。");
+        if (!finalAcknowledged) throw ApiException.invalid("請先核對畫面上完整的維修內容及結果，再一次確認儲存。");
 
         ApiDtos.MaintenanceDraftResponse current = maintenanceService.getDraft(draftId, authentication);
         Object incidentValue = current.payload().get("incidentId");
@@ -80,7 +80,7 @@ public class MaintenanceConfirmationService {
         }
 
         // 舊草稿不可在正式確認時悄悄改寫已核對的內容。
-        if (!ReportCause.matches(current.payload())) throw ApiException.conflict("原因已改為由實際維修內容帶入，請重新開啟維修成果核對並保存草稿。");
+
         // 首次確認必須對應使用者實際核對的草稿版本；不得用新的伺服器版本替代。
         if (!request.version().equals(current.version())) throw ApiException.conflict("草稿已被更新，請重新核對完整維修成果後再確認。");
         ApiDtos.IncidentResponse incident = maintenanceService.getIncident(incidentId);

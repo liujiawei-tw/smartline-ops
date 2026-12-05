@@ -796,3 +796,15 @@
  .report-confirm-form .rcf-submit-actions { flex-direction:column; align-items:stretch; }
  .report-confirm-form .rcf-submit-bar .button { width:100%; }
 }
+
+/* 成果正文與結果按鈕以現場手機可讀性為基準。 */
+.report-confirm-form #rcf-action { min-height:11rem; font-size:1.125rem; line-height:1.65; }
+.report-confirm-form .rcf-choice { min-height:56px; font-size:1.125rem; }
+.report-confirm-form .rcf-submit-bar .button { min-height:56px; font-size:1.125rem; white-space:normal; }
+@media(max-width:767px) {
+ .report-confirm-form #rcf-action { font-size:1.25rem; }
+ .report-confirm-form .rcf-result-options { grid-template-columns:1fr; gap:12px; }
+ .report-confirm-form .rcf-field-heading label,.report-confirm-form legend { font-size:1.125rem; }
+ .report-confirm-form .rcf-field-foot,.report-confirm-form .rcf-source,.report-confirm-form .rcf-next-step { font-size:.9375rem; }
+ .wrr-delivery-result .button,.wrr-ai-row .button { min-height:48px; font-size:1.125rem; }
+}

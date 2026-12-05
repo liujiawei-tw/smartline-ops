@@ -599,7 +599,7 @@ public class MaintenanceService {
             }
             if (version == null || version != draft.version()) throw ApiException.conflict("草稿版本已更新，請重新載入。");
             Map<String, Object> payload = readMap(draft.payload());
-            if (draft.recordId() == null && !ReportCause.matches(payload)) throw ApiException.conflict("原因已改為由實際維修內容帶入，請重新開啟維修成果核對並保存草稿。");
+
             List<String> missing = draft(id, user).missingFields();
             if (draft.recordId() == null && draft(id, user).legacyConflictCount() > 0) throw ApiException.conflict("此事件仍有舊草稿待比較，請先完成草稿 reconciliation。");
             if (draft.recordId() == null && !missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位：" + String.join("、", missing));
@@ -954,7 +954,7 @@ public class MaintenanceService {
         List<String> alarmIds = payload.get("alarmOccurrenceIds") instanceof List<?> list
                 ? list.stream().map(String::valueOf).toList() : List.of();
         return new RecordCreate(text(payload.get("equipmentCode")), UUID.fromString(text(payload.get("incidentId"))), alarmIds,
-                text(payload.get("causeStatus")), text(payload.get("confirmedCause")), text(payload.get("actionTaken")),
+                "UNCONFIRMED", "", text(payload.get("actionTaken")),
                 text(payload.get("result")), parsePayloadInstant(payload.get("startedAt")), parsePayloadInstant(payload.get("finishedAt")),
                 parseDowntimeMinutes(payload.get("downtimeMinutes")),
                 text(payload.get("notes")), feedback);
@@ -1461,15 +1461,12 @@ public class MaintenanceService {
 
     private List<String> missingFields(Map<String, Object> payload, boolean resultAcknowledged, boolean causeAcknowledged) {
         List<String> missing = new ArrayList<>();
-        for (String field : List.of("equipmentCode", "incidentId", "causeStatus", "actionTaken")) {
+        for (String field : List.of("equipmentCode", "incidentId", "actionTaken")) {
             Object value = payload.get(field);
             if (value == null || value.toString().isBlank()) missing.add(field);
         }
         if (payload.get("actionTaken") != null && payload.get("actionTaken").toString().trim().length() < 2) missing.add("actionTaken");
         if (!payload.containsKey("result") || !resultAcknowledged) missing.add("result");
-        // 原因由正文產生，正式確認時一併核對，不要求額外點擊。
-        if ("CONFIRMED".equals(payload.get("causeStatus")) && (payload.get("confirmedCause") == null
-                || payload.get("confirmedCause").toString().isBlank())) missing.add("confirmedCause");
         return missing;
     }
 

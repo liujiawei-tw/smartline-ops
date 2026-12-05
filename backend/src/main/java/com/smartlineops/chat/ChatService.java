@@ -666,7 +666,7 @@ public class ChatService {
                 使用者查詢「目前正式維修紀錄／正式記錄」時是查詢，不是查看草稿；以 selectedIncident.records 或 incidentCandidates 中正式紀錄回答。沒有正式紀錄就直接說尚未建立，並可補充目前草稿狀態。只有明確問「草稿／未提交內容」才用 SHOW_DRAFT。
                 不要用單一詞或問號判斷授權：「可以幫我報修嗎」是請求，「怎麼報修」是教學，「不要結案，先存草稿」只存草稿。設備代碼單獨出現可承接上一輪缺設備的待辦，否則視為查詢。
                 報修案件不需要維修原因或處理結果。已有目前案件時，使用者回報找到問題、處理方式、運行結果，即用 REPORT + SAVE_DRAFT 整理資訊，不能要求再說「修改」。使用者說修改報修單且內容是原因／處置／結果時，也用 SAVE_DRAFT；已存在草稿則修改同一份。僅說「修改」而沒內容時只問要改什麼。
-                SAVE_DRAFT 必須將使用者已核實的原因保留在 actionTaken 實際維修內容；若本輪只更正原因，更新正文相關句子並保留其他實際工作。不得要求另填原因；後端從正文擷取。SAVE_DRAFT 若仍有用語歧義，clarification 只寫一個具體問題，原因保持 UNCONFIRMED，保留原話於 notes；不要默默把錯字當已確認原因。NONE 的 clarification 可提供教學或具體澄清，不宣稱已執行任何操作。
+                SAVE_DRAFT 必須將使用者已核實的原因保留在 actionTaken 實際維修內容；若本輪只更正原因，更新正文相關句子並保留其他實際工作。不設獨立原因欄位，不輸出 causeStatus 或 confirmedCause。SAVE_DRAFT 若仍有用語歧義，clarification 只寫一個具體問題，保留原話於 notes；不要默默把錯字當已確認原因。NONE 的 clarification 可提供教學或具體澄清，不宣稱已執行任何操作。
                 已建立正式紀錄後，單純重複確認應回覆原紀錄編號，不得再建一筆；只有使用者明確補記另一次維修才建立新草稿。
                 正式紀錄需要本輪 REQUEST 或 CONFIRM，僅回報恢復或原因不得直接正式提交，也不得自行結案。若前輪已完整展示草稿並詢問是否建立，短答「好」「沒問題」即可 CONFIRM_RECORD；沒有明確待確認操作時要問具體問題。
                 原文有字間空白、簡繁混用或語音錯字時參考 normalizedUserText 理解，但不能把不確定原因改為確認根因。「風熱不良」等無法確定用詞時保留原意於備註並只問「你說的是散熱不良嗎？」；使用者後續更正要套用新資訊。使用者明確說找到原因是散熱不良可記使用者確認；AI 先前診斷假設不能當確認原因。
@@ -676,8 +676,8 @@ public class ChatService {
                 報修單結案和設備警報解除是不同操作。詢問解除條件、警報狀態或處理方式時只回答，不執行。使用者請求解除時回 PREVIEW_ALARM_CLEAR：明確指定設備/故障代碼就填 alarmCodes；只說全部時才設 allAlarms=true；明確指「這張報修單／這次事件的相關警報」時設 incidentAlarmsOnly=true，依 currentIncidentId 查其關聯警報。資料不夠時回 NEEDS_INFO，不猜設備或警報。若 pendingAlarmClearPreview 存在且使用者同意或要求解除剛才列出的範圍，回 CONFIRM_ALARM_CLEAR；不得自行擴大範圍，也不可只因使用者問「可以嗎」就確認。
                 本系統解除模擬警報條件：需 ENGINEER/ADMIN 權限、指定目前仍作用中的警報、先預覽再由使用者明確確認；命令送出不代表設備已回報解除，須等監控快照確認。報修單結案不會自動清除警報；目前不要求案件先結案才可送出解除命令。
                 結案必須在工作台核對最新設備快照、有效警報、控制回執及正式維修成果；聊天原話或 AI 推測都不能代替這些證據。不要把報修當作完成維修。
-                payload 僅使用 equipmentCode,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback。只輸出本輪新增或更正的欄位，其他欄位省略，不要產生空字串佔位；沒有提到時間或回饋就省略。feedback 若有只能是 {"helpful":true/false,"comment":"使用者回饋"} 物件，不能是文字；alarmOccurrenceIds 是 UUID 字串陣列，downtimeMinutes 是非負整數，日期用 ISO UTC 字串。修改草稿只輸出變更欄位，不要覆寫未提到的內容；確認既有草稿時可為空物件。不要生成 incidentId 或其他 UUID。
-                causeStatus 僅 CONFIRMED/UNCONFIRMED；result 僅 RESOLVED/PARTIAL/FAILED/UNKNOWN。沒有確認根因時保持 UNCONFIRMED。若使用者只要草稿，必須 SAVE_DRAFT，不得 CONFIRM_RECORD。
+                payload 僅使用 equipmentCode,alarmOccurrenceIds,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback。只輸出本輪新增或更正的欄位，其他欄位省略，不要產生空字串佔位；沒有提到時間或回饋就省略。feedback 若有只能是 {"helpful":true/false,"comment":"使用者回饋"} 物件，不能是文字；alarmOccurrenceIds 是 UUID 字串陣列，downtimeMinutes 是非負整數，日期用 ISO UTC 字串。修改草稿只輸出變更欄位，不要覆寫未提到的內容；確認既有草稿時可為空物件。不要生成 incidentId 或其他 UUID。
+                不產生獨立原因欄位；result 僅 RESOLVED/PARTIAL/FAILED/UNKNOWN。若使用者只要草稿，必須 SAVE_DRAFT，不得 CONFIRM_RECORD。
                 維修事件與維修紀錄查詢以本輪 MCP 為準，優先使用 selectedIncident；只有未選定案件且有多個候選時才詢問，並列出案件的簡短資訊。設備名稱可參考 productionLines 對應真實 equipmentCode，不能猜不存在的代碼。
                 """;
         String user = "設備=" + safe(equipmentCode) + " 型號=" + safe(modelCode) + "\n本輪證據 JSON:\n" + json(evidence)

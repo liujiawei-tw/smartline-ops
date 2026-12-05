@@ -166,8 +166,11 @@ public class MaintenanceControlService {
         payload.put("initialSnapshotIdentity", snapshotIdentity(incident.equipmentCode()).toString());
 
         ControlEvent reserved = reserveConfirm(incidentId, request.previewId(), request.clientRequestId(), actorId, payload);
+        requireSameActor(reserved, actorId);
         if (!reserved.id().equals(UUID.fromString(text(payload.get("eventId"))))) {
-            if ("ALARM_CLEAR".equals(text(reserved.payload().get("action")))) return refreshReceipt(reserved, incident.equipmentCode());
+            if ("ALARM_CLEAR".equals(text(reserved.payload().get("action")))
+                    && request.previewId().toString().equals(text(reserved.payload().get("previewId"))))
+                return refreshReceipt(reserved, incident.equipmentCode());
             throw ApiException.conflict("此警報預覽已由另一筆請求使用，請重新查詢作用中的警報。");
         }
 
@@ -216,10 +219,14 @@ public class MaintenanceControlService {
         payload.put("requestedAt",Instant.now().toString());
         boolean[] created = {false};
         ControlEvent reserved = transactionTemplate.execute(tx -> {
+            String linkedIncident = text(preview.get("incidentId"));
+            UUID linkedIncidentId = linkedIncident == null || linkedIncident.isBlank() ? null : UUID.fromString(linkedIncident);
+            if (linkedIncidentId != null) lockIncident(linkedIncidentId);
             lockEquipmentControl(equipmentId);
             ControlEvent existing = eventById(commandId);
             if (existing != null) return existing;
             assertNoPendingEquipment(equipmentId);
+            lockSnapshotEvidence();
             ApiDtos.EquipmentDetails equipment = requireFreshEquipment(equipmentCode);
             verifySameSnapshotRun(preview,equipmentCode);
             if (text(preview.get("snapshotRunId")) == null || text(preview.get("snapshotRunId")).isBlank())
@@ -228,10 +235,11 @@ public class MaintenanceControlService {
             if (!Set.copyOf(stringList(preview.get("equipmentBaselineOccurrenceIds"))).containsAll(active)
                     || !active.containsAll(stringList(payload.get("targetOccurrenceIds"))))
                 throw ApiException.conflict("警報範圍已變更，請重新預覽。");
-            String linkedIncident = text(preview.get("incidentId"));
-            if (linkedIncident != null && !linkedIncident.isBlank()) {
-                UUID incidentId = UUID.fromString(linkedIncident);
+            if (linkedIncidentId != null) {
+                UUID incidentId = linkedIncidentId;
                 ApiDtos.IncidentResponse incident = requireOpenIncident(incidentId);
+                ensureControlStatus(incident);
+                ensureNoNewAlarmsOnEquipment(incidentId, equipment);
                 if (!equipmentCode.equals(incident.equipmentCode())) throw ApiException.conflict("事件與設備不一致。");
                 Set<String> linked = maintenance.incidentAlarms(incidentId).stream().filter(value->"ACTIVE".equals(value.status()))
                         .map(value->value.occurrenceId().toString()).collect(java.util.stream.Collectors.toSet());
@@ -298,6 +306,7 @@ public class MaintenanceControlService {
         payload.put("requestedAt", Instant.now().toString());
         payload.put("initialSnapshotIdentity", snapshotIdentity(incident.equipmentCode()).toString());
         ControlEvent reserved = reserveOperation(incidentId, actorId, request.clientRequestId(), payload);
+        requireSameActor(reserved, actorId);
         if (!reserved.id().equals(UUID.fromString(text(payload.get("eventId"))))) {
             if ("RESTORE_OPERATION".equals(text(reserved.payload().get("action")))) return refreshReceipt(reserved, incident.equipmentCode());
             throw ApiException.conflict("此設備已有待確認的控制操作，請先重新讀取設備狀態。");
@@ -505,6 +514,24 @@ public class MaintenanceControlService {
                 throw ApiException.conflict("警報預覽已逾時，請重新查詢作用中的警報。");
             }
             ensureNoPendingControl(incidentId);
+            // 預留命令時持鎖重新核對，避免之前的案件或設備狀態已經失效。
+            ApiDtos.IncidentResponse incident = requireOpenIncident(incidentId);
+            ensureControlStatus(incident);
+            lockSnapshotEvidence();
+            ApiDtos.EquipmentDetails equipment = requireFreshEquipment(incident.equipmentCode());
+            verifySameSnapshotRun(preview.payload(), incident.equipmentCode());
+            ensureNoNewAlarmsOnEquipment(incidentId, equipment);
+            Set<String> active = equipment.activeAlarms().stream().map(value -> value.occurrenceId().toString())
+                    .collect(java.util.stream.Collectors.toSet());
+            if (preview.payload().get("equipmentBaselineOccurrenceIds") == null
+                    || !Set.copyOf(stringList(preview.payload().get("equipmentBaselineOccurrenceIds"))).containsAll(active)
+                    || !active.containsAll(stringList(payload.get("targetOccurrenceIds"))))
+                throw ApiException.conflict("警報範圍已變更，請重新預覽。");
+            Set<String> linked = maintenance.incidentAlarms(incidentId).stream().filter(value -> "ACTIVE".equals(value.status()))
+                    .map(value -> value.occurrenceId().toString()).collect(java.util.stream.Collectors.toSet());
+            if (!linked.containsAll(stringList(payload.get("targetOccurrenceIds"))))
+                throw ApiException.conflict("警報已不屬於此事件，請重新預覽。");
+            payload.put("initialSnapshotIdentity",snapshotIdentity(incident.equipmentCode()).toString());
             String payloadJson = json(payload);
             jdbc.update("""
                     INSERT INTO maintenance_activity(id,incident_id,actor_user_id,actor_username_snapshot,kind,client_event_id,occurred_at,payload)
@@ -530,6 +557,18 @@ public class MaintenanceControlService {
             ControlEvent existing = eventByRequest(incidentId, requestId);
             if (existing != null) return existing;
             ensureNoPendingControl(incidentId);
+            ApiDtos.IncidentResponse incident = requireOpenIncident(incidentId);
+            ensureControlStatus(incident);
+            lockSnapshotEvidence();
+            ApiDtos.EquipmentDetails equipment = requireFreshEquipment(incident.equipmentCode());
+            if (!equipment.activeAlarms().isEmpty() || !"STOPPED".equals(equipment.operatingState()))
+                throw ApiException.conflict("設備狀態已變更，請重新核對後再恢復運轉。");
+            if ("RESOLVED".equals(incident.status())) {
+                UUID recordId=maintenance.latestRecordId(incidentId);
+                if(recordId==null || !"RESOLVED".equals(maintenance.getRecord(recordId).result()))
+                    throw ApiException.conflict("目前維修成果尚未確認排除。");
+            }
+            payload.put("initialSnapshotIdentity",snapshotIdentity(incident.equipmentCode()).toString());
             jdbc.update("""
                     INSERT INTO maintenance_activity(id,incident_id,actor_user_id,actor_username_snapshot,kind,client_event_id,occurred_at,payload)
                     VALUES (?,?,?,?,'CONTROL_ACTION',?,?,?::jsonb)
@@ -610,6 +649,15 @@ public class MaintenanceControlService {
         return event.payload();
     }
 
+    private void ensureControlStatus(ApiDtos.IncidentResponse incident) {
+        if (!Set.of("IN_REPAIR","RESOLVED").contains(incident.status()))
+            throw ApiException.conflict("事件已離開可控制狀態，請回工作台重新核對。");
+    }
+
+    private void lockSnapshotEvidence() {
+        jdbc.query("SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE", rs -> null);
+    }
+
     private ApiDtos.IncidentResponse requireOpenIncident(UUID incidentId) {
         ApiDtos.IncidentResponse incident = maintenance.getIncident(incidentId);
         if ("CLOSED".equals(incident.status())) throw ApiException.conflict("此事件已結案，不能再操作設備；若故障復發，請建立新報修。");
@@ -627,8 +675,8 @@ public class MaintenanceControlService {
     private void verifySameSnapshotRun(Map<String, Object> preview, String equipmentCode) {
         SnapshotIdentity current = snapshotIdentity(equipmentCode);
         String previewRunId = text(preview.get("snapshotRunId"));
-        if (previewRunId != null && !previewRunId.isBlank() && current.runId() != null
-                && !previewRunId.equals(current.runId().toString())) {
+        if (previewRunId == null || previewRunId.isBlank() || current.runId() == null
+                || !previewRunId.equals(current.runId().toString())) {
             throw ApiException.conflict("設備監控已重新啟動，舊警報預覽失效；請重新查詢。");
         }
     }

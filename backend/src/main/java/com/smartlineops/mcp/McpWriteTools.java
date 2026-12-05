@@ -117,15 +117,21 @@ public class McpWriteTools {
         return output(result, List.of("equipment:"+preview.get("equipmentCode")));
     }
 
-    @McpTool(name = "restore_equipment_operation", description = "人工確認後恢復單一模擬設備運轉；設備必須無作用中警報，不會結案。", generateOutputSchema = true)
+    @McpTool(name = "restore_equipment_operation", description = "人工核對指定維修事件後恢復模擬設備運轉；使用共用控制回執，不會結案。", generateOutputSchema = true)
     public Map<String,Object> restoreEquipmentOperation(
+            @McpToolParam(description = "人工核對的事件 UUID") String incidentId,
+            @McpToolParam(description = "後端穩定操作 UUID") String clientRequestId,
             @McpToolParam(description = "設備代碼") String equipmentCode,
             @McpToolParam(description = "後端短效使用者 scope") String userScope,
-            @McpToolParam(description = "綁設備與工具的一次性授權") String writeGrant) {
+            @McpToolParam(description = "綁定事件、設備及操作的一次性授權") String writeGrant) {
         var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope,
-                "restore_equipment_operation", Map.of("equipmentCode", equipmentCode));
-        var result = alarmClearService.restore(equipmentCode, authentication);
-        return output(Map.of("commandId", result.commandId(), "accepted", result.accepted()), List.of("equipment:" + equipmentCode));
+                "restore_equipment_operation", Map.of("incidentId",incidentId,"clientRequestId",clientRequestId,"equipmentCode",equipmentCode));
+        UUID incident=parseId(incidentId,"incidentId");
+        if (!equipmentCode.equals(maintenanceService.getIncident(incident).equipmentCode()))
+            throw ApiException.conflict("事件與設備不一致，請重新核對。");
+        var result = controlService.restore(incident,
+                new MaintenanceControlService.RestoreRequest(parseId(clientRequestId,"clientRequestId"),true),authentication);
+        return output(result, List.of("equipment:" + equipmentCode,"incident:"+incidentId));
     }
 
     @McpTool(name = "create_maintenance_record", description = "在人工確認草稿後建立正式維修紀錄；需短效一次性確認 token。", generateOutputSchema = true)

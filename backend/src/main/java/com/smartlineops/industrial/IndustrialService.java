@@ -173,7 +173,9 @@ public class IndustrialService {
                         throw ApiException.unavailable("工業模擬服務目前無法接受命令。");
                     }).toEntity(Map.class);
             Object accepted = response.getBody() == null ? null : response.getBody().get("accepted");
-            if (!Boolean.TRUE.equals(accepted)) {
+            Object echoedId = response.getBody() == null ? null : response.getBody().get("commandId");
+            // 不接受其他命令的回覆；未知回覆交由持久回執續作核對。
+            if (!Boolean.TRUE.equals(accepted) || !commandId.toString().equals(String.valueOf(echoedId))) {
                 log.warn("工業模擬服務回覆未接受 status={} bodyPresent={}", response.getStatusCode().value(), response.getBody() != null);
                 throw ApiException.unavailable("工業模擬服務尚未接受命令。");
             }

@@ -167,6 +167,7 @@ public class KnowledgeService {
     public void index(UUID id) {
         DocumentToIndex document = loadForIndex(id);
         if (document == null) throw ApiException.notFound("找不到指定知識文件。");
+        if ("INACTIVE".equals(document.status())) return;
         try {
             if (!embeddingService.available()) throw ApiException.unavailable("尚未設定 Gemini API Key，知識索引目前無法使用。");
             // 重建 READY 文件時，既有向量保留可讀直到新索引交易成功。
@@ -206,11 +207,15 @@ public class KnowledgeService {
                          WHERE logical_document_id=? AND current_version=true AND status='READY'
                            AND version>(SELECT version FROM knowledge_documents WHERE id=?))
                         """, Boolean.class, document.logicalDocumentId(), id));
-                if (!newerReady) {
+                // 重建歷史 READY 版本只更新自身索引，不重新啟用；目前版本停用時也不暗中回退。
+                boolean historicalReady = "READY".equals(currentStatus) && !Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                        "SELECT current_version FROM knowledge_documents WHERE id=?",Boolean.class,id));
+                boolean promote = !newerReady && !historicalReady;
+                if (promote) {
                     jdbcTemplate.update("UPDATE knowledge_documents SET current_version=false WHERE logical_document_id=? AND id<>? AND current_version=true",
                             document.logicalDocumentId(), id);
                 }
-                jdbcTemplate.update("UPDATE knowledge_documents SET status='READY',current_version=?,error_summary=NULL WHERE id=?", !newerReady, id);
+                jdbcTemplate.update("UPDATE knowledge_documents SET status='READY',current_version=?,error_summary=NULL WHERE id=?", promote, id);
             });
         } catch (Exception exception) {
             markFailed(id, safeError(exception), document.status());
@@ -338,9 +343,11 @@ public class KnowledgeService {
     public void indexJobFinished(UUID id) { scheduledIndexes.remove(id); }
 
     private void markFailed(UUID id, String message, String priorStatus) {
-        String status = "READY".equals(priorStatus) ? "READY" : "FAILED";
-        jdbcTemplate.update("UPDATE knowledge_documents SET status=?,error_summary=? WHERE id=? AND status<>'INACTIVE'",
-                status, message, id);
+        // 避免較晚完成的失敗覆蓋已成功的 READY 版本。
+        jdbcTemplate.update("""
+                UPDATE knowledge_documents SET status=CASE WHEN status='READY' THEN 'READY' ELSE 'FAILED' END,
+                       error_summary=? WHERE id=? AND status<>'INACTIVE'
+                """,message,id);
     }
 
     private void updateStatus(UUID id, String status, String error) {

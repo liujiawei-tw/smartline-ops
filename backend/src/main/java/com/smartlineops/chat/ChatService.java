@@ -682,8 +682,13 @@ public class ChatService {
                 + "\n警報證據數=" + alarms.size() + "\n使用者問題：" + question;
         ChatModel model = chatModelProvider.getIfAvailable();
         if (model == null) throw ApiException.unavailable("Gemini Chat 服務尚未設定或目前不可用。");
-        String response = model.call(structuredPrompt(system, user)).getResult().getOutput().getText();
-        JsonNode parsed = parseJsonWithOneRepair(model, system, user, response);
+        JsonNode parsed;
+        try {
+            String response = model.call(structuredPrompt(system, user)).getResult().getOutput().getText();
+            parsed = parseJsonWithOneRepair(model, system, user, response);
+        } catch (Exception cause) {
+            throw ApiException.unavailable("Gemini 服務暫時無法使用，請重試；人工維修及監控仍可獨立操作。");
+        }
         if (parsed == null || !parsed.isObject()) throw ApiException.unavailable("Gemini 回覆格式暫時無法驗證，請重試。");
         String type = parsed.path("type").asText("ANSWER");
         Map<String, Object> result = new LinkedHashMap<>();

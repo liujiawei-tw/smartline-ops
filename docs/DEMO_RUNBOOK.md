@@ -44,3 +44,6 @@ docker compose -f compose.yaml -f industrial\compose.hmi-local.yaml port industr
 - 本機資料庫目前保留 30 份 READY 文件與 429 個 chunks；Gemini chat/RAG/MCP、768 維 embedding 與語音轉寫已有代表性真實呼叫成功紀錄。
 - 完整 E01–E20、gold 30 題與 A/B/C 評估、手機真機錄音、24 小時運行及正式機備份還原並未全部執行；精確狀態見 `IMPLEMENTATION_STATUS.md`，不可把未測項目當成功。
 - 只使用合成產線資料，不連接 PLC/實體設備。不要把模型推測當成已確認根因或實廠維修指引。
+
+### 全站瀏覽器回歸（CI 隔離環境）
+GitHub Actions `browser-acceptance` 啟動真實四服務並使用隔離測試帳號；`scripts/validate/fluid-browser-acceptance.py` 不可直接對既有本機 DB 或正式端執行。下載 Actions 的 `fluid-browser-acceptance` artifact 查看實際截圖、逐項結果與未執行項目。此自動化不替代實機語音、Gemini 與真人視覺驗收。

@@ -60,9 +60,51 @@ jobs:
       - name: 驗證既有 V1-V13 歷史檔名與 checksum
         run: python3 scripts/restore-migration-history.py --verify-only
 
+  browser-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [migration-history]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝隔離瀏覽器驗收工具
+        run: |
+          python -m pip install playwright==1.51.0 bcrypt==4.3.0
+          python -m playwright install --with-deps chromium
+      - name: 啟動真實四服務（獨立 CI runner，不連正式端）
+        shell: bash
+        run: |
+          umask 077
+          for name in DB_PASSWORD INDUSTRIAL_SHARED_SECRET MCP_INTERNAL_SECRET APP_SESSION_SECRET FUXA_ADMIN_PASSWORD FUXA_SECRET_CODE; do
+            secret=$(openssl rand -hex 32)
+            echo "::add-mask::$secret"
+            printf '%s=%s\n' "$name" "$secret" >> .env
+          done
+          docker compose up -d --build
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:18080/api/auth/csrf >/dev/null; then exit 0; fi
+            sleep 3
+          done
+          docker compose logs --tail=100 backend
+          exit 1
+      - name: 三角色真實瀏覽器操作與 RWD 驗收
+        run: python -u scripts/validate/fluid-browser-acceptance.py
+      - name: 保存截圖及真實驗收結果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluid-browser-acceptance
+          path: qa-artifacts/
+          if-no-files-found: warn
+      - name: 隔離環境停止服務
+        if: always()
+        run: docker compose stop
+
   publish-images:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')
-    needs: [verify, migration-history]
+    needs: [verify, migration-history, browser-acceptance]
     runs-on: ubuntu-latest
     permissions:
       contents: read

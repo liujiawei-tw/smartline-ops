@@ -98,3 +98,6 @@ docker compose logs --tail=100 backend
 ```
 
 CI 在原文尚未找回前會阻止映像發布，恢復後才可通過 migration-history gate。對於已經執行遠端錯誤 V11 的其他環境，不得套用本機流程後直接啟動，須先各自核對其 Flyway 歷史。
+
+### 全站前端驗收
+本分支加入真實 Docker + Chromium 的 `browser-acceptance` CI 發布門檻，涵蓋角色登入、所有主要頁面、三種寬度、報修及維修成果一致性。GitHub Actions 提供 `fluid-browser-acceptance` 截圖與結果；未取得實際結果前不宣稱已通過。

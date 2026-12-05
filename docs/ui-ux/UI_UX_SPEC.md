@@ -73,3 +73,6 @@ OPERATOR：報修結果以伺服器成功回應及後續真實進度為準；不
 2026-12-05 Fluid Workspace（現行分支：`feature/maintenance-workflow-refinement`）。程式基準 `7c2bdf1`；CI run [47404607154](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47404607154) 的 verify 與 publish-images 均成功。尚未執行此版真實登入、三角色端到端操作、實機視覺比對、Gemini／DB／語音整合或正式部署。
 
 真實介面、實機及完整閉環的現行結果見 [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)。舊 HTML 原型驗收不能替代本版。
+
+## 7. 全站剩餘頁面（2026-12-05 更新）
+登入以品牌與表單為核心；設備明細合併設備、目前案件、警報與量測；我的報修以進度與責任人為主，歷史搜尋以表格及正式成果為主。知識庫先搜尋文件、管理功能按需展開，支援整庫篩選與分頁；帳號管理的重設密碼及永久刪除收進編輯情境，保留必要確認；模擬以情境或設備為主，命令受理與實際快照分離。AI 對話歷史與設備情境可收合，案件成果回到同一核對區。真實瀏覽器自動驗收及截圖由 CI browser-acceptance 提供；沒有取得驗收證據不得標記通過。

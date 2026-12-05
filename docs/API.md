@@ -183,3 +183,6 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - `SAVE_REPAIR`：保存已排除成果，交付條件尚未完成時維持待交付。
 - `COMPLETE_DELIVERY`：確認成果並交付，須符合後端最新有效快照、RUNNING、零作用中警報與明確人工確認。已有最新 RESOLVED 正式紀錄時，使用既有 `/api/incidents/{id}/complete-delivery` 核對交付，不重建空報告。
 - `SAVE_REPORT` 與 `SAVE_AND_COMPLETE` 仍由後端相容解析供舊確認路徑使用，不是新版工作區的主契約。AI 整理請求必須含當前 `actionTaken`，不接受無正文舊生成流程。候選原因不是已確認事實。正式資料寫入仍經權限、版本、冪等與領域條件檢查；GET 正式紀錄與既有 `INPUT_FORM` 歷史資料不刪除。
+
+### 知識文件完整搜尋（Fluid Workspace）
+`GET /api/knowledge/documents?page=0&size=100&q=...&documentType=...`：選用 q（文件標題、檔名、型號，不區分大小寫的字串包含）及 documentType（類型精確比對），空值不篩選。資料與總數使用同一資料庫條件，原本無篩選的 GET 仍相容；權限及原始文件保留規則不變。

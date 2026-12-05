@@ -30,17 +30,20 @@ export function MonitoringPage({ user, management = false }: { user: User; manag
   const [requestMessage, setRequestMessage] = useState<{ text: string; incidentId?: string; incidentNo?: string; candidates?: MaintenanceRequestCandidate[]; equipmentCode?: string; association?: AlarmAssociationPrompt | null; isError?: boolean } | null>(null);
   const requestIds = useRef(new Map<string, string>());
 
-  const inFlight = useRef(new Set<string>());
+  const inFlight = useRef(new Map<string, Promise<void>>());
   const load = useCallback(async (scope: "all"|"equipment"|"alarms"|"cases" = "all") => {
     const jobs: Promise<void>[]=[];
     const run=(key:string,job:()=>Promise<void>)=>{
-      if(inFlight.current.has(key))return;
-      inFlight.current.add(key);jobs.push(job().finally(()=>inFlight.current.delete(key)));
+      const existing = inFlight.current.get(key);
+      if (existing) { jobs.push(existing); return; }
+      const pending = job().finally(() => inFlight.current.delete(key));
+      inFlight.current.set(key, pending);
+      jobs.push(pending);
     };
     if(scope==="all"||scope==="equipment")run("equipment",async()=>{try{setLines(await api.lines());setLineError("");}catch(cause){setLineError(errorText(cause));}});
     if(scope==="all"||scope==="alarms")run("alarms",async()=>{try{const first=await api.alarms();const all=[...first.items];for(let page=1;page<first.totalPages;page++){all.push(...(await api.alarms(undefined,page)).items);}setAlarms([...new Map(all.map(item=>[item.occurrenceId,item])).values()]);setAlarmError("");}catch(cause){setAlarmError(errorText(cause));}});
     if(scope==="all"||scope==="cases")run("cases",async()=>{try{const [cases,pending]=await Promise.all([api.activeIncidents(),user.role === "OPERATOR" ? api.pendingReports() : Promise.resolve([])]);setActiveCases(cases);setPendingReports(pending);setReported({});setCaseLoaded(true);setCaseError("");}catch(cause){setCaseError(errorText(cause));}});
-    await Promise.allSettled(jobs);setLoading(false);
+    await Promise.allSettled(jobs);if(scope==="all")setLoading(false);
   }, [user.role]);
   useEffect(()=>{
     void load();let timer:number|undefined;let live=false,lastReconcile=Date.now();

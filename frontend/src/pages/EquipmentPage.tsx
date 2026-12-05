@@ -28,6 +28,8 @@ function EquipmentDetail({user,code}:{user:User;code:string}) {
   const [activeCases, setActiveCases] = useState<IncidentSummary[]>([]);
   const activeCode = useRef(code);
   activeCode.current = code;
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const [casesUnavailable,setCasesUnavailable] = useState(true);
   const [trendUnavailable,setTrendUnavailable] = useState(false);
   const equipmentSequence = useRef(0);
@@ -105,7 +107,7 @@ function EquipmentDetail({user,code}:{user:User;code:string}) {
     setRequestBusy(true); setRequestError(""); setRequestedIncident(null); setPendingReportNotice("");
     try {
       const result = await api.requestMaintenance({ equipmentCode: equipment.code, description: description || undefined, clientRequestId: requestId.current, incidentId });
-      if(activeCode.current!==equipment.code)return;
+      if(!mounted.current || activeCode.current!==equipment.code)return;
       if (result.incident) setRequestedIncident({ id: result.incident.id, incidentNo: result.incident.incidentNo, status: result.incident.status });
       else setPendingReportNotice("已保存現場回報，等待工程師核對歸屬。");
       const seq = ++caseSequence.current; void api.activeIncidents(equipment.code).then(items => { if (activeCode.current === equipment.code && seq === caseSequence.current) {setActiveCases(items);setCasesUnavailable(false);} }).catch(() => {if(seq === caseSequence.current)setCasesUnavailable(true);});
@@ -126,10 +128,11 @@ function EquipmentDetail({user,code}:{user:User;code:string}) {
     setRequestBusy(true); setAcceptError(""); setAcceptCandidates([]);
     try {
       const workflow = await api.acceptMaintenanceRequest({ equipmentCode: equipment.code, clientRequestId: acceptRequestId.current });
-      if(activeCode.current!==equipment.code)return;
+      if(!mounted.current || activeCode.current!==equipment.code)return;
       acceptRequestId.current = crypto.randomUUID();
       navigate(`/workspace/${workflow.incident.id}`);
     } catch (cause) {
+      if (!mounted.current) return;
       if (cause instanceof ApiError && cause.code === "ALARM_ASSOCIATION_REQUIRED" && cause.candidateIncidents?.length === 1) {
         navigate(`/workspace/${cause.candidateIncidents[0].id}`);
       } else if (cause instanceof ApiError && cause.candidateIncidents?.length) {

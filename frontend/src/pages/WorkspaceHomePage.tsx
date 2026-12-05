@@ -33,13 +33,15 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
     requestIds.current.set(key, next);
     return next;
   };
-  const loadingScopes = useRef(new Set<string>());
+  const loadingScopes = useRef(new Map<string, Promise<void>>());
   const load = useCallback(async (scope: "all"|"equipment"|"cases" = "all") => {
     const jobs: Promise<void>[] = [];
     const run = (key:string, task:()=>Promise<void>) => {
-      if (loadingScopes.current.has(key)) return;
-      loadingScopes.current.add(key);
-      jobs.push(task().finally(()=>loadingScopes.current.delete(key)));
+      const existing = loadingScopes.current.get(key);
+      if (existing) { jobs.push(existing); return; }
+      const pending = task().finally(() => loadingScopes.current.delete(key));
+      loadingScopes.current.set(key, pending);
+      jobs.push(pending);
     };
     if (scope !== "cases") run("equipment",async()=>{try{setLines(await api.lines());setEquipmentError("");}catch(cause){setEquipmentError(errorText(cause));}});
     if (scope !== "equipment") run("cases",async()=>{
@@ -49,7 +51,7 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
     const failure=results.find(item=>item.status==="rejected");
     if(failure?.status==="rejected")setError(errorText(failure.reason));
 
-    setLoading(false);
+    if (scope === "all") setLoading(false);
   }, []);
   useEffect(() => {
     void load();
@@ -66,7 +68,9 @@ export function WorkspaceHomePage({ user }: WorkspaceProps) {
       },500);
     },connected=>{live=connected;});
     const poll=window.setInterval(()=>{if(document.visibilityState==="visible"&&(!live||Date.now()-lastReconcile>15000)){lastReconcile=Date.now();void load();}},5000);
-    return()=>{close();window.clearTimeout(timer);window.clearInterval(poll);};
+    const focus=()=>{if(document.visibilityState==="visible")void load();};
+    document.addEventListener("visibilitychange",focus);
+    return()=>{close();window.clearTimeout(timer);window.clearInterval(poll);document.removeEventListener("visibilitychange",focus);};
   },[load]);
 
   const equipment = lines?.lines.flatMap((line) => line.equipment) ?? [];

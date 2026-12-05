@@ -78,12 +78,32 @@ async function request<T>(path: string, init: RequestInit = {}, addCsrf = true):
   if (init.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
-  if (response.status === 401) {
-    csrf = undefined;
-    if (!["/api/auth/login", "/api/auth/csrf", "/api/auth/me", "/api/auth/logout"].includes(path)) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  const readOnly = ["GET", "HEAD", "OPTIONS"].includes(method);
+  const slow = init.body instanceof FormData || /\/chat\/sessions\/[^/]+\/messages$|\/workspace-report$|\/speech\/transcribe$/.test(path);
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (init.signal?.aborted) abort();
+  else init.signal?.addEventListener("abort", abort, { once: true });
+  // 包含讀取回應內容；避免網路中斷時永久鎖住畫面，AI 與上傳保留較長期限。
+  const timeout = window.setTimeout(abort, readOnly ? 12000 : slow ? 120000 : 45000);
+  try {
+    const response = await fetch(path, { ...init, headers, signal: controller.signal, credentials: "same-origin" });
+    if (response.status === 401) {
+      csrf = undefined;
+      if (!["/api/auth/login", "/api/auth/csrf", "/api/auth/me", "/api/auth/logout"].includes(path)) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    }
+    return await readResponse<T>(response);
+  } catch (cause) {
+    if (cause instanceof ApiError) throw cause;
+    if (controller.signal.aborted || cause instanceof TypeError) {
+      // 取消 HTTP 等待不代表後端交易已撤銷，不自動重送任何寫入操作。
+      throw new ApiError(0, { code: "CONNECTION_UNCERTAIN", message: readOnly ? "暫時無法取得最新資料，請稍後重新整理。" : "連線中斷或回應逾時，操作結果尚未確認；請先查看最新狀態，再決定是否重試。" });
+    }
+    throw cause;
+  } finally {
+    window.clearTimeout(timeout);
+    init.signal?.removeEventListener("abort", abort);
   }
-  return readResponse<T>(response);
 }
 
 const json = (body: unknown): string => JSON.stringify(body);

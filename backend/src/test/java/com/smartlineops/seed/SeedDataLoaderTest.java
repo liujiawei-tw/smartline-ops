@@ -12,7 +12,7 @@ import tools.jackson.databind.ObjectMapper;
 import com.smartlineops.config.SmartLineOpsProperties;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.context.ApplicationEventPublisher;
+import com.smartlineops.knowledge.KnowledgeService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -23,7 +23,7 @@ class SeedDataLoaderTest {
     void seedStatusAndTelemetryJsonUsePostgresJsonbCasts() throws Exception {
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         SeedDataLoader loader = new SeedDataLoader(jdbcTemplate, new ObjectMapper(), mock(TransactionTemplate.class),
-                mock(ApplicationEventPublisher.class), new SmartLineOpsProperties());
+                mock(KnowledgeService.class), new SmartLineOpsProperties());
         ObjectMapper mapper = new ObjectMapper();
         var statuses = mapper.readTree("""
                 [{"equipmentId":"22222222-2222-4222-8222-222222222222","operatingState":"RUNNING",

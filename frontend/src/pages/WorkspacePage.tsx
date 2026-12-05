@@ -1,167 +1,120 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { api, ApiError, openMonitoringStream } from "../api";
-import { AlarmPill, StatePill } from "../components/StatePill";
 import { EmptyState, ErrorNotice, LoadingState } from "../components/LoadingState";
 import { VoiceInput } from "../components/VoiceInput";
-import { Icon } from "../components/Icon";
-import { metricLabel, metricUnit, timeLabel } from "../lib/presentation";
-import type { Alarm, ChatReply, EquipmentDetails, Incident, IncidentActivity, KnowledgeDocument, LinesResponse, MaintenanceRecord, User } from "../types";
+import { ActivityTimeline } from "../components/maintenance/ActivityTimeline";
+import { timeLabel } from "../lib/presentation";
+import type { Incident, IncidentSummary, IncidentActivity, MaintenanceRecord, User, WorkflowAction, WorkflowSnapshot } from "../types";
 import { addPending, clearPending, listPending, type PendingWorkspaceEvent } from "../lib/workspaceOutbox";
+import { WorkspaceReportPage } from "./WorkspaceReportPage";
+import { AssistantPage } from "./AssistantPage";
+import { ContextAssistantPanel } from "../components/maintenance/ContextAssistantPanel";
+import { WorkspaceEquipmentReadout } from "../components/equipment/WorkspaceEquipmentReadout";
+import { Icon } from "../components/Icon";
 
-const activeStatuses = new Set<Incident["status"]>(["OPEN", "DIAGNOSING", "IN_REPAIR", "RESOLVED"]);
 type WorkspaceProps = { user: User };
+type AlarmPreviewState = { previewId: string; expiresAt: string; alarms: Array<{ occurrenceId: string; code: string; title: string; severity: "WARNING" | "FAULT" }> };
 
-export function WorkspaceHomePage({ user }: WorkspaceProps) {
-  const navigate = useNavigate();
-  const [search] = useSearchParams();
-  const startTarget = search.get("equipment") || "";
-  const startDialogRef = useRef<HTMLElement>(null);
-  const handledStartTarget = useRef("");
-  const [lines, setLines] = useState<LinesResponse | null>(null);
-  const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [startChoice, setStartChoice] = useState<{ code: string; alarms: Alarm[] } | null>(null);
-  const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
-  const canWrite = user.role !== "VIEWER";
-  const load = useCallback(async () => {
-    const results = await Promise.allSettled([api.lines(), api.incidents()]);
-    if (results[0].status === "fulfilled") setLines(results[0].value);
-    if (results[1].status === "fulfilled") setIncidents(results[1].value.items);
-    const failure = results.find((item) => item.status === "rejected");
-    setError(failure?.status === "rejected" ? errorText(failure.reason) : "");
-    setLoading(false);
-  }, []);
-  useEffect(() => { void load(); const close = openMonitoringStream(() => void load(), () => undefined); return close; }, [load]);
-  useEffect(() => { if (startChoice) startDialogRef.current?.querySelector<HTMLElement>("button, input")?.focus(); }, [startChoice]);
-  useEffect(() => {
-    if (loading || !startTarget || !canWrite || handledStartTarget.current === startTarget) return;
-    handledStartTarget.current = startTarget;
-    const existing = incidents.filter((item) => item.equipmentCode === startTarget && activeStatuses.has(item.status));
-    if (existing.length === 1) navigate(`/workspace/${existing[0].id}`);
-    else if (existing.length === 0) void (async () => {
-      try { const current = await api.equipment(startTarget); setStartChoice({ code: startTarget, alarms: current.activeAlarms }); setSelectedAlarmIds(current.activeAlarms.map((alarm) => alarm.occurrenceId)); }
-      catch (cause) { setError(errorText(cause)); }
-    })();
-  }, [loading, startTarget, canWrite, incidents, navigate]);
 
-  const equipment = lines?.lines.flatMap((line) => line.equipment) ?? [];
-  const inProgress = incidents.filter((incident) => activeStatuses.has(incident.status));
-  const unresolvedByEquipment = new Map<string, Incident[]>();
-  inProgress.forEach((incident) => unresolvedByEquipment.set(incident.equipmentCode, [...(unresolvedByEquipment.get(incident.equipmentCode) ?? []), incident]));
-  const pendingEquipment = equipment.filter((item) => item.activeAlarmCount > 0 || item.stale || item.operatingState === "OFFLINE").sort((a, b) => severityRank(a.alarmLevel) - severityRank(b.alarmLevel) || a.code.localeCompare(b.code));
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-  const closedToday = incidents.filter((item) => item.status === "CLOSED" && (item.closedAt || "").slice(0, 10) === today).length;
-
-  const prepareStart = async (code: string) => {
-    if (!canWrite || busy) return;
-    setBusy(true); setError("");
-    try {
-      const current = await api.equipment(code);
-      setStartChoice({ code, alarms: current.activeAlarms });
-      setSelectedAlarmIds(current.activeAlarms.map((alarm) => alarm.occurrenceId));
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
-  const confirmStart = async () => {
-    if (!startChoice || !canWrite || busy) return;
-    setBusy(true); setError("");
-    try {
-      const incident = await api.createIncident({ equipmentCode: startChoice.code, alarmOccurrenceIds: selectedAlarmIds });
-      const diagnosing = await api.updateIncident(incident.id, { version: incident.version, status: "DIAGNOSING" });
-      navigate(`/workspace/${diagnosing.id}`);
-    } catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
-
-  if (loading) return <main className="page"><LoadingState label="正在載入現場任務…" /></main>;
-  return <main className="page workspace-home">
-    <header className="workspace-heading"><div><h1>現場工作台</h1><p>查看進行中的維修與待處理設備</p></div><Link className="button button-secondary" to="/monitoring">查看產線設備</Link></header>
-    {error && <ErrorNotice message={error} onRetry={() => void load()} />}
-    <section className="workspace-summary" aria-label="今日工作摘要"><div><span>進行中維修</span><strong>{inProgress.length}</strong></div><div><span>待處理設備</span><strong>{pendingEquipment.length}</strong></div><div><span>今日已結案</span><strong>{closedToday}</strong></div></section>
-    <section className="workspace-section"><div className="workspace-section-title"><h2>進行中的維修</h2><Link to="/maintenance">查看歷史紀錄</Link></div>
-      {inProgress.length === 0 ? <EmptyState title="目前沒有進行中的維修" detail={canWrite ? "從待處理設備選擇一台開始檢查。" : "工程師開始維修後，相關任務會顯示在這裡。"} /> : <div className="incident-cards">{inProgress.map((incident) => <IncidentCard key={incident.id} incident={incident} equipment={equipment.find((item) => item.code === incident.equipmentCode)?.name} onClick={() => navigate(`/workspace/${incident.id}`)} />)}</div>}
-    </section>
-    <section className="workspace-section"><div className="workspace-section-title"><h2>待處理設備</h2><span>{pendingEquipment.length} 台</span></div>
-      {pendingEquipment.length === 0 ? <EmptyState title="目前沒有待處理設備" detail="設備狀態與警報會在此即時更新。" /> : <div className="pending-equipment-list">{pendingEquipment.map((item) => {
-        const incidentsForItem = unresolvedByEquipment.get(item.code) ?? [];
-        return <article className="pending-equipment-row" key={item.code}><div className="pending-copy"><div className="equipment-overline">{item.lineCode} · {item.code}</div><strong>{item.name}</strong><div className="equipment-tags"><StatePill state={item.operatingState} stale={item.stale} /><AlarmPill level={item.alarmLevel} /><span>{item.activeAlarmCount} 組作用中警報</span></div></div><div className="pending-actions">{incidentsForItem.length === 1 ? <button className="button button-primary" onClick={() => navigate(`/workspace/${incidentsForItem[0].id}`)}>繼續維修</button> : incidentsForItem.length > 1 ? incidentsForItem.map((incident) => <button className="button button-secondary" key={incident.id} onClick={() => navigate(`/workspace/${incident.id}`)}>{incident.incidentNo} · 接續</button>) : canWrite ? <button className="button button-primary" disabled={busy} onClick={() => void prepareStart(item.code)}>{busy ? "讀取告警…" : "開始維修"}</button> : <Link className="button button-secondary" to={`/equipment/${encodeURIComponent(item.code)}`}>查看設備</Link>}</div></article>;
-      })}</div>}
-    </section>
-    {startChoice && <div className="workspace-dialog-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setStartChoice(null); }}><section ref={startDialogRef} className="workspace-dialog" role="dialog" aria-modal="true" aria-labelledby="start-title" onKeyDown={(event) => { if (event.key === "Escape") setStartChoice(null); if (event.key === "Tab") { const items = [...(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled)'))]; const first = items[0], last = items[items.length - 1]; if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); } else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); } } }}><div className="workspace-dialog-header"><h2 id="start-title">開始維修</h2><button className="icon-button" aria-label="關閉" onClick={() => setStartChoice(null)}><Icon name="close" size={19} /></button></div><p>設備 {startChoice.code} · 請確認要關聯至本次維修的作用中告警。</p>{startChoice.alarms.length === 0 ? <p className="field-help">目前沒有作用中告警。仍可建立無告警維修事件。</p> : <div className="start-alarm-list">{startChoice.alarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" checked={selectedAlarmIds.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarmIds((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} /><span><strong>{alarm.code} · {alarm.title}</strong><small>{alarm.modelCode} · {timeLabel(alarm.raisedAt)}</small></span></label>)}</div>}<div className="workspace-dialog-actions"><button className="button button-secondary" onClick={() => setStartChoice(null)}>取消</button><button className="button button-primary" disabled={busy} onClick={() => void confirmStart()}>{busy ? "正在建立…" : "確認並進入排查"}</button></div></section></div>}
-  </main>;
-}
-
-function IncidentCard({ incident, equipment, onClick }: { incident: Incident; equipment?: string; onClick: () => void }) {
-  return <button className="incident-card" onClick={onClick}><div className="incident-card-main"><span className="equipment-overline">{incident.equipmentCode}{equipment ? ` · ${equipment}` : ""}</span><strong>{incident.incidentNo}</strong><span>{incident.alarmOccurrenceIds.length} 組關聯警報 · {statusLabel(incident.status)}</span></div><div className="incident-card-side"><span>{incident.startedAt ? `開始於 ${timeLabel(incident.startedAt)}` : `建立於 ${timeLabel(incident.openedAt)}`}</span><span>開啟工作台　<Icon name="chevron" size={17} /></span></div></button>;
-}
-
-type TabId = "checklist" | "timeline" | "documents";
-type Diagnosis = { messageId: string; reply: ChatReply };
 export function WorkspacePage({ user }: WorkspaceProps) {
   const { incidentId = "" } = useParams();
-  const [incident, setIncident] = useState<Incident | null>(null);
-  const [lines, setLines] = useState<LinesResponse | null>(null);
-  const [equipmentCode, setEquipmentCode] = useState("");
-  const [equipmentDetails, setEquipmentDetails] = useState<EquipmentDetails | null>(null);
-  const [alarms, setAlarms] = useState<Alarm[]>([]);
+  return <WorkspaceTask key={incidentId} user={user} incidentId={incidentId} />;
+}
+
+function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: string }) {
+  const [search, setSearch] = useSearchParams();
+  const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(null);
+  const [workflowUnavailable, setWorkflowUnavailable] = useState(false);
   const [activities, setActivities] = useState<IncidentActivity[]>([]);
+  const [activityTotal,setActivityTotal]=useState(0);
+  const [activityPage,setActivityPage]=useState(0);
+  const [olderLoading,setOlderLoading]=useState(false);
   const [pendingEvents, setPendingEvents] = useState<PendingWorkspaceEvent[]>([]);
-  const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
-  const [records, setRecords] = useState<MaintenanceRecord[]>([]);
-  const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null);
-  const [tab, setTab] = useState<TabId>("checklist");
+  const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [note, setNote] = useState("");
+  const noteSubmitting = useRef(false);
+  const replaying = useRef(false);
+  const [mobileView, setMobileView] = useState<"work" | "device">("work");
+  const [reportMounted, setReportMounted] = useState(search.get("panel") === "complete");
+  const [newWork, setNewWork] = useState<{ id: string; text: string }[]>([]);
+  const reportMountedRef = useRef(reportMounted); reportMountedRef.current = reportMounted;
+  const rememberWork = (id: string, payload: Record<string, unknown>) => { if (reportMountedRef.current && typeof payload.text === "string") { const text = payload.text; setNewWork(current => current.some(item=>item.id===id) ? current : [...current,{id,text}]); } };
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantMounted, setAssistantMounted] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
+  const [splitSelection, setSplitSelection] = useState<string[]>([]);
+  const [splitTargets, setSplitTargets] = useState<IncidentSummary[]>([]);
+  const [splitTarget, setSplitTarget] = useState("");
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitResult, setSplitResult] = useState<{id:string;no:string}|null>(null);
+  const [alarmPreview, setAlarmPreview] = useState<AlarmPreviewState | null>(null);
   const [offline, setOffline] = useState(!navigator.onLine);
-  const canWrite = user.role !== "VIEWER";
+  const canWrite = user.role === "ENGINEER" || user.role === "ADMIN";
+  const loadSequence = useRef(0);
+  const refreshTimer = useRef<number | undefined>(undefined);
+  const noteInput = useRef<HTMLTextAreaElement>(null);
+  const completionHeading = useRef<HTMLHeadingElement>(null);
+  const activityHeading = useRef<HTMLHeadingElement>(null);
+  const completePanelWasOpen = useRef(false);
+  const mutationIds = useRef(new Map<string, string>());
+  const mutationIdFor = (key: string) => {
+    const existing = mutationIds.current.get(key);
+    if (existing) return existing;
+    const next = crypto.randomUUID();
+    mutationIds.current.set(key, next);
+    return next;
+  };
+  const completePanel = search.get("panel") === "complete";
+  const returnSession = search.get("from")==="assistant" ? search.get("session") : null;
+  const returnAssistant = returnSession ? `/assistant?session=${encodeURIComponent(returnSession)}&incident=${encodeURIComponent(incidentId)}` : null;
+  const updatePanel = (open: boolean) => {
+    const next = new URLSearchParams(search);
+    if (open) { setReportMounted(true); next.set("panel", "complete"); } else next.delete("panel");
+    setMobileView("work");
+    setSearch(next, { replace: false });
+  };
 
-  const refresh = useCallback(async () => {
-    const results = await Promise.allSettled([api.incident(incidentId), api.incidentActivities(incidentId), api.lines(), api.records()]);
-    if (results[0].status === "rejected") { setError(errorText(results[0].reason)); setLoading(false); return; }
-    const loadedIncident = results[0].value;
-    setIncident(loadedIncident); setEquipmentCode(loadedIncident.equipmentCode);
-    if (results[1].status === "fulfilled") setActivities(results[1].value.items);
-    if (results[2].status === "fulfilled") setLines(results[2].value);
-    if (results[3].status === "fulfilled") setRecords(results[3].value.items.filter((record) => record.incidentId === incidentId));
-    const details = await Promise.allSettled([api.equipment(loadedIncident.equipmentCode), api.knowledge.documents()]);
-    if (details[0].status === "fulfilled") { setEquipmentDetails(details[0].value); setAlarms(details[0].value.activeAlarms); }
-    if (details[1].status === "fulfilled") setDocuments(details[1].value.items);
-    setError(""); setLoading(false);
+  const activitySequence = useRef(0);
+  const currentEquipment = useRef("");
+  currentEquipment.current = workflow?.equipment.code || "";
+  const refresh = useCallback(async (includeActivities = true) => {
+    const sequence = ++loadSequence.current;
+    const activityRequest = includeActivities ? ++activitySequence.current : null;
+    const results = await Promise.allSettled([api.workflow(incidentId), includeActivities ? api.incidentActivities(incidentId, 0, 50, "desc") : Promise.resolve(null)]);
+    // 工作紀錄與監控更新分開核對請求世代，避免更晚的純監控更新丟棄最新歷程。
+    if (activityRequest !== null && activityRequest === activitySequence.current) {
+      if (results[1].status === "fulfilled" && results[1].value) { const page=results[1].value; setActivityTotal(page.totalElements); setActivities(current=>Array.from(new Map([...current,...page.items].map(item=>[item.id,item])).values()).sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt)||a.id.localeCompare(b.id))); }
+      else if (results[1].status === "rejected") setError(errorText(results[1].reason));
+    }
+    if (sequence !== loadSequence.current) return;
+    if (results[0].status === "rejected") {
+      setWorkflowUnavailable(true);
+      setWorkflow((current) => current ? { ...current, equipment: { ...current.equipment, freshness: "UNAVAILABLE" },
+        delivery: { ...current.delivery, monitoringValid: false, canConfirmDelivery: false },
+        allowedActions: current.allowedActions.filter(action => action === "ADD_NOTE" || action === "VIEW_HISTORY" || action === "PREPARE_REPORT" || action === "COMPLETE_REPAIR") } : null);
+      setError(errorText(results[0].reason)); setLoading(false); return;
+    }
+    setWorkflowUnavailable(false);
+    setWorkflow(results[0].value);
+    setLoading(false);
   }, [incidentId]);
 
-  useEffect(() => {
-    void refresh();
-    const close = openMonitoringStream(() => void refresh(), () => undefined);
-    const sync = () => { setOffline(!navigator.onLine); if (navigator.onLine) void replayOutbox(); };
-    const focus = () => { if (document.visibilityState === "visible") void refresh(); };
-    window.addEventListener("online", sync); window.addEventListener("offline", sync); document.addEventListener("visibilitychange", focus);
-    return () => { close(); window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
-  }, [refresh]);
-
-  useEffect(() => {
-    void api.chat.sessions().then(async (page) => {
-      const related = page.items.filter((session) => session.incidentId === incidentId).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-      for (const session of related) {
-        const history = await api.chat.messages(session.id);
-        const last = [...history.items].reverse().find((message) => message.role === "ASSISTANT" && message.structuredResult?.type === "DIAGNOSIS");
-        if (last?.structuredResult) {
-          setDiagnosis({ messageId: last.id, reply: { messageId: last.id, sessionId: session.id, result: last.structuredResult, sources: last.sourceRefs ?? [], toolTrace: last.toolTrace ?? [] } });
-          break;
-        }
-      }
-    }).catch(() => undefined);
-  }, [incidentId]);
-
-  const updateOutbox = async () => setPendingEvents(await listPending(user.id, incidentId));
-  useEffect(() => { void updateOutbox(); }, [user.id, incidentId]);
-
-  const replayOutbox = async () => {
+  const loadOlderActivities = async () => {
+    if(olderLoading||activities.length>=activityTotal)return;
+    setOlderLoading(true);
+    try {const next=await api.incidentActivities(incidentId,activityPage+1,50,"desc");setActivityTotal(next.totalElements);setActivityPage(activityPage+1);setActivities(current=>Array.from(new Map([...current,...next.items].map(item=>[item.id,item])).values()).sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt)||a.id.localeCompare(b.id)));}catch(cause){setError(errorText(cause));}finally{setOlderLoading(false);}
+  };
+  const updateOutbox = useCallback(async () => setPendingEvents(await listPending(user.id, incidentId)), [user.id, incidentId]);
+  const replayOutbox = useCallback(async () => {
+    if (replaying.current) return;
+    replaying.current = true;
+    try {
     const pending = await listPending(user.id, incidentId);
     for (const item of pending) {
       try { await api.createIncidentActivity(incidentId, item); await clearPending(item.id); }
@@ -169,126 +122,257 @@ export function WorkspacePage({ user }: WorkspaceProps) {
     }
     await updateOutbox();
     if (pending.length) await refresh();
-  };
-  useEffect(() => { if (!offline && incident) void replayOutbox(); }, [offline, incident?.id]);
+    } finally { replaying.current = false; }
+  }, [incidentId, refresh, updateOutbox, user.id]);
 
-  const pushActivity = async (kind: "NOTE" | "CHECK_RESULT", payload: Record<string, unknown>) => {
-    if (!incident || !canWrite || incident.status === "CLOSED") return;
-    const item: PendingWorkspaceEvent = { id: crypto.randomUUID(), incidentId, kind, payload, clientEventId: crypto.randomUUID(), userId: user.id, createdAt: new Date().toISOString() };
+  useEffect(() => {
+    void refresh();
+    let live=false, needsActivities=false, lastReconcile=Date.now();
+    const close = openMonitoringStream(event => {
+      if(event.equipmentCodes?.length && currentEquipment.current && !event.equipmentCodes.includes(currentEquipment.current)) return;
+      if(event.type==="snapshot"||event.type==="maintenance.changed")needsActivities=true;
+      if(refreshTimer.current===undefined)refreshTimer.current=window.setTimeout(()=>{
+        refreshTimer.current=undefined;
+        if(document.visibilityState==="visible"){const include=needsActivities;needsActivities=false;void refresh(include);}
+      },400);
+    }, connected=>{live=connected;setConnected(connected);});
+    const polling = window.setInterval(() => { if (document.visibilityState === "visible" && (!live||Date.now()-lastReconcile>15000)) {lastReconcile=Date.now();void refresh();} }, 5000);
+    const sync = () => { setOffline(!navigator.onLine); if (navigator.onLine) void replayOutbox(); };
+    const focus = () => { if (document.visibilityState === "visible") void refresh(); };
+    window.addEventListener("online", sync); window.addEventListener("offline", sync); document.addEventListener("visibilitychange", focus);
+    return () => { close(); window.clearInterval(polling); window.clearTimeout(refreshTimer.current); refreshTimer.current=undefined; ++loadSequence.current; ++activitySequence.current; window.removeEventListener("online", sync); window.removeEventListener("offline", sync); document.removeEventListener("visibilitychange", focus); };
+  }, [refresh, replayOutbox]);
+  useEffect(() => { void updateOutbox(); }, [updateOutbox]);
+  useEffect(() => { if (!offline) void replayOutbox(); }, [offline, replayOutbox]);
+  useEffect(() => { if (completePanel) { setReportMounted(true); setMobileView("work"); } }, [completePanel]);
+  useEffect(() => {
+    if (!completePanel || loading || !workflow) return;
+    const heading = completionHeading.current;
+    if (!heading) return;
+    const frame = window.requestAnimationFrame(() => {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView({ block: "start", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [completePanel, loading, workflow?.incident.id]);
+  useEffect(() => {
+    if (completePanelWasOpen.current && !completePanel && !loading) {
+      const heading = activityHeading.current;
+      if (heading) {
+        const frame = window.requestAnimationFrame(() => {
+          heading.focus({ preventScroll: true });
+          heading.scrollIntoView({ block: "start", behavior: "smooth" });
+        });
+        completePanelWasOpen.current = false;
+        return () => window.cancelAnimationFrame(frame);
+      }
+    }
+    completePanelWasOpen.current = completePanel;
+  }, [completePanel, loading]);
+
+  const pushActivity = async (payload: Record<string, unknown>) => {
+    if (!workflow || !canWrite || workflow.incident.status === "CLOSED" || !workflow.allowedActions.includes("ADD_NOTE")) return false;
+    const item: PendingWorkspaceEvent = { id: crypto.randomUUID(), incidentId, kind: "NOTE", payload, clientEventId: crypto.randomUUID(), userId: user.id, createdAt: new Date().toISOString() };
     if (!navigator.onLine) {
-      try { await addPending(item); setNotice("已保存在此裝置，連線後會重新同步。"); }
-      catch { setError("此裝置暫存空間不足；請先複製紀錄文字，恢復連線後再送出。"); }
-      await updateOutbox();
-      return;
+      try { await addPending(item); rememberWork(item.id, payload); setNotice("已保存在此裝置，連線後會重新同步。請在正式確認前同步完成。"); await updateOutbox().catch(() => undefined); return true; }
+      catch { setError("此裝置暫存空間不足；請先複製紀錄文字，恢復連線後再送出。"); return false; }
     }
     setBusy(true); setError(""); setNotice("");
-    try { await api.createIncidentActivity(incidentId, item); setNotice("紀錄已同步至維修事件。"); await refresh(); }
+    try { await api.createIncidentActivity(incidentId, item); rememberWork(item.id, payload); setNotice("紀錄已保存至維修事件。"); await refresh(); return true; }
     catch (cause) {
       if (!(cause instanceof ApiError) || cause.status >= 500) {
-        try { await addPending(item); setNotice("伺服器連線中斷，紀錄已暫存在此裝置。"); await updateOutbox(); }
-        catch { setError("紀錄未能送達且裝置暫存空間已滿，請複製內容並重試。"); }
-      } else setError(errorText(cause));
+        try { await addPending(item); rememberWork(item.id, payload); setNotice("伺服器連線中斷，紀錄已暫存在此裝置。"); await updateOutbox().catch(() => undefined); return true; }
+        catch { setError("紀錄未能送達且裝置暫存空間已滿，請複製內容並重試。"); return false; }
+      } else { setError(errorText(cause)); return false; }
     } finally { setBusy(false); }
   };
 
-  const requestDiagnosis = async () => {
-    if (!canWrite || !incident || offline) return;
-    setBusy(true); setError(""); setNotice("");
+  const accept = async () => {
+    const canReviewAssociation = Boolean(workflow && workflow.newActiveAlarms.length > 0 && workflow.allowedActions.includes("REVIEW_NEW_ALARMS"));
+    if (!workflow || !canWrite || offline || busy || (!workflow.allowedActions.includes("ACCEPT_INCIDENT") && !canReviewAssociation)) return;
+    setBusy(true); setError("");
+    const requestKey = `accept:${workflow.incident.version}:${workflow.newActiveAlarms.map(alarm => alarm.occurrenceId).sort().join(",")}`;
     try {
-      const session = await api.chat.createSession({ incidentId, equipmentCode, alarmOccurrenceIds: alarms.map((item) => item.occurrenceId) });
-      const reply = await api.chat.send(session.id, { text: "請依目前案件的設備、關聯告警、即時狀態與可用來源，提供維修排查建議。請指出限制，不要假設根因已確認。", equipmentCode, alarmOccurrenceIds: alarms.map((item) => item.occurrenceId) });
-      if (reply.result.type !== "DIAGNOSIS") { setError(reply.result.text || "目前沒有可用的診斷排查清單；仍可繼續記錄現場觀察。"); return; }
-      setDiagnosis({ messageId: reply.messageId, reply });
-      setNotice("AI 排查建議已載入，請由工程師逐項判斷。");
-      await refresh();
-    } catch (cause) { setError(errorText(cause)); }
+      const clientRequestId = mutationIdFor(`${requestKey}:${workflow.newActiveAlarms.length ? "associate" : "plain"}`);
+      const next = workflow.newActiveAlarms.length
+        ? await api.reviewNewAlarms(incidentId, { version: workflow.incident.version, clientRequestId, occurrenceIds: workflow.newActiveAlarms.map(alarm => alarm.occurrenceId) })
+        : await api.acceptIncident(incidentId, { version: workflow.incident.version, clientRequestId });
+      mutationIds.current.delete(`${requestKey}:${workflow.newActiveAlarms.length ? "associate" : "plain"}`);
+      setWorkflow(next); setNotice(workflow.newActiveAlarms.length ? "已核對所列新警報，可以繼續維修。" : "已接手，現在可直接記錄處理內容。"); if (workflow.incident.status === "RESOLVED") updatePanel(false); await refresh();
+    }
+    catch (cause) {
+      if (cause instanceof ApiError && cause.code === "ALARM_ASSOCIATION_REQUIRED") {
+        if (cause.newActiveAlarms?.length) setWorkflow((current) => current ? { ...current, newActiveAlarms: cause.newActiveAlarms! } : current);
+        else await refresh();
+        setNotice("警報清單已改變，請重新核對後再確認。"); await refresh();
+      } else setError(errorText(cause));
+    }
     finally { setBusy(false); }
   };
-
-  const beginRepair = async () => {
-    if (!incident || offline || !canWrite) return;
-    setBusy(true);
-    try { await api.updateIncident(incident.id, { version: incident.version, status: "IN_REPAIR" }); await refresh(); setNotice("維修狀態已更新。"); }
+  const splitAlarms = async () => {
+    if (!workflow || busy || offline || !workflow.allowedActions.includes("REVIEW_NEW_ALARMS") || !splitSelection.length) return;
+    const baseline = workflow.newActiveAlarms.map(alarm => alarm.occurrenceId);
+    const target = splitTargets.find(item => item.id === splitTarget);
+    if (splitTarget && !target || !splitSelection.every(id => baseline.includes(id))) {setError("警報或案件已更新，請重新核對。");return;}
+    setBusy(true); setError("");
+    const key = `split:${workflow.incident.version}:${[...splitSelection].sort().join(",")}:${[...baseline].sort().join(",")}:${target?.id || ""}:${target?.version ?? ""}`;
+    try {
+      const result = await api.splitNewAlarms(incidentId,{version:workflow.incident.version,clientRequestId:mutationIdFor(key),occurrenceIds:splitSelection,expectedNewOccurrenceIds:baseline,targetIncidentId:target?.id,targetVersion:target?.version});
+      mutationIds.current.delete(key); setSplitResult({id:result.incident.id,no:result.incident.incidentNo}); setSplitOpen(false); setSplitSelection([]); await refresh();
+    } catch(cause){setError(errorText(cause));await refresh();} finally {setBusy(false);}
+  };
+  const resumeRepair = async () => {
+    if (!workflow || !canWrite || offline || busy || !workflow.allowedActions.includes("RESUME_REPAIR")) return;
+    setBusy(true); setError("");
+    const requestKey = `resume:${workflow.incident.version}`;
+    try { const next = await api.resumeRepair(incidentId, { version: workflow.incident.version, clientRequestId: mutationIdFor(requestKey) }); mutationIds.current.delete(requestKey); setWorkflow(next); setNewWork([]); setReportMounted(false); setNotice("已返回維修，先前正式紀錄仍保留。"); updatePanel(false); await refresh(); }
     catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   };
-  const beginDiagnosis = async () => {
-    if (!incident || offline || !canWrite) return;
-    setBusy(true);
-    try { await api.updateIncident(incident.id, { version: incident.version, status: "DIAGNOSING" }); await refresh(); setNotice("維修事件已進入診斷狀態。"); }
-    catch (cause) { setError(errorText(cause)); }
-    finally { setBusy(false); }
-  };
-
-  const restoreOperation = async () => {
-    if (!incident || !canWrite || offline || busy) return;
-    if (!window.confirm(`確認已完成現場安全檢查，要恢復 ${equipmentCode} 模擬設備運轉嗎？此操作不會自動結案。`)) return;
+  const previewClear = async () => {
+    if (!workflow || !canWrite || offline || busy || workflow.allowedActions.includes("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING") || !workflow.allowedActions.includes("PREVIEW_ALARM_CLEAR") || !selectedAlarmIds.length) return;
     setBusy(true); setError("");
     try {
-      await api.restoreOperation(incidentId);
-      await refresh();
-      setNotice("MCP 已送出恢復運轉命令；請核對即時設備狀態後再結案。");
+      const requestKey = `alarm-preview:${[...selectedAlarmIds].sort().join(",")}`;
+      const preview = await api.previewAlarmClear(incidentId, { occurrenceIds: selectedAlarmIds, clientRequestId: mutationIdFor(requestKey) });
+      mutationIds.current.delete(requestKey);
+      if (preview.equipmentCode !== workflow.equipment.code ||
+          [...selectedAlarmIds].sort().join(",") !== preview.alarms.map(alarm => alarm.occurrenceId).sort().join(",") ||
+          Date.parse(preview.expiresAt) <= Date.now()) {
+        setAlarmPreview(null); setSelectedAlarmIds([]);
+        setError("設備或警報範圍已改變，請重新選擇確認。"); await refresh(); return;
+      }
+      // 已由工程師明確確認所選範圍，伺服器仍須核對原預覽及快照。
+      setAlarmPreview({ previewId: preview.previewId, expiresAt: preview.expiresAt, alarms: preview.alarms });
+      const confirmKey = `alarm-confirm:${preview.previewId}`;
+      const result = await api.confirmAlarmClear(incidentId, { previewId: preview.previewId, clientRequestId: mutationIdFor(confirmKey) });
+      if (result.observed || (!result.accepted && !result.pending)) mutationIds.current.delete(confirmKey);
+      setNotice(result.observed ? result.message : result.accepted || result.pending ? "解除命令已送出，等待設備回報。" : result.message);
+      setAlarmPreview(null); setSelectedAlarmIds([]); setClearOpen(false); await refresh();
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   };
-
-  const closeResolved = async () => {
-    if (!incident || !canWrite || offline) return;
-    setBusy(true);
+  const confirmClear = async () => {
+    if (!alarmPreview || !canWrite || offline || busy || !workflow?.allowedActions.includes("PREVIEW_ALARM_CLEAR") || workflow.allowedActions.includes("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING")) return;
+    setBusy(true); setError("");
     try {
-      const latest = await api.equipment(equipmentCode);
-      if (latest.stale || latest.activeAlarms.length || latest.operatingState !== "RUNNING") { setError("設備尚未恢復運轉、仍有作用中警報或資料已逾時；請先確認現場及即時狀態。"); return; }
-      if (!window.confirm("請確認已在現場核對設備恢復正常，並確認維修紀錄正確。確認後將結案且不可修改。")) return;
-      await api.updateIncident(incident.id, { version: incident.version, status: "CLOSED" }); await refresh(); setNotice("維修事件已結案。");
+      const requestKey = `alarm-confirm:${alarmPreview.previewId}`;
+      const result = await api.confirmAlarmClear(incidentId, { previewId: alarmPreview.previewId, clientRequestId: mutationIdFor(requestKey) });
+      mutationIds.current.delete(requestKey);
+      setNotice(result.observed ? result.message : result.accepted || result.pending ? `解除命令已送出，等待設備回報。${result.message ? ` ${result.message}` : ""}` : result.message);
+      setAlarmPreview(null); setSelectedAlarmIds([]); await refresh();
+    } catch (cause) { setError(errorText(cause)); }
+    finally { setBusy(false); }
+  };
+  const restoreOperation = async () => {
+    if (!workflow || !canWrite || offline || busy || workflow.allowedActions.includes("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING") || !workflow.allowedActions.includes("RESTORE_OPERATION")) return;
+    setBusy(true); setError("");
+    try {
+      const requestKey = `restore:${workflow.incident.version}`;
+      const result = await api.restoreOperation(incidentId, { clientRequestId: mutationIdFor(requestKey), confirmed: true });
+      if (result.observed || (!result.accepted && !result.pending)) mutationIds.current.delete(requestKey);
+      setNotice(result.observed ? result.message : result.accepted || result.pending ? "恢復運轉命令已送出，仍需等待設備回報。" : result.message);
+      await refresh();
     } catch (cause) { setError(errorText(cause)); }
     finally { setBusy(false); }
   };
 
   if (loading) return <main className="page"><LoadingState label="正在載入維修工作台…" /></main>;
-  if (!incident) return <main className="page"><ErrorNotice message={error || "找不到維修事件。"} onRetry={() => void refresh()} /><Link className="button button-secondary" to="/workspace">回到工作台</Link></main>;
-  const device = equipmentDetails;
-  const deviceSummary = lines?.lines.flatMap((line) => line.equipment).find((item) => item.code === equipmentCode);
-  const relatedRecords = records.filter((record) => record.incidentId === incidentId);
-  const workspaceDocs = documents.filter((doc) => doc.status === "READY" && (!doc.modelCode || doc.modelCode === device?.modelCode));
-  const checklist = diagnosis?.reply.result.possibleCauses ?? [];
-  const checkedCount = checklist.filter((_, index) => currentCheck(activities, diagnosis?.messageId ?? "", index) === "NORMAL" || currentCheck(activities, diagnosis?.messageId ?? "", index) === "ABNORMAL").length;
-  const canRequest = canWrite && !offline && incident.status !== "CLOSED";
-  const addTextNote = async (event: FormEvent) => { event.preventDefault(); const text = note.trim(); if (!text) return; await pushActivity("NOTE", { text, source: "TEXT" }); setNote(""); setTab("timeline"); };
+  if (!workflow) return <main className="page"><ErrorNotice message={error || "找不到維修事件。"} onRetry={() => void refresh()} /><Link className="button button-secondary" to="/workspace">回到工作台</Link></main>;
 
-  return <main className="page field-workspace">
-    <div className="workspace-back"><Link to="/workspace">← 回到工作台</Link><span>{incident.incidentNo}</span></div>
-    <header className="workspace-heading"><div><h1>現場維修</h1><p>設備與告警脈絡會隨維修任務保留</p></div><span className={`sync-indicator${offline ? " pending" : ""}`} role="status">{offline ? "離線／待同步" : "已連線"}</span></header>
+  const incident = workflow.incident;
+  const can = (action: WorkflowAction) => workflow.allowedActions.includes(action);
+  const controlPending = can("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING");
+  const equipmentCode = workflow.equipment.code;
+  const isClosed = incident.status === "CLOSED";
+  const canWriteTask = canWrite && !isClosed;
+  const isFresh = !workflowUnavailable && workflow.equipment.freshness === "FRESH";
+  const stateLabelText = workflow.equipment.operatingState ? stateLabel(workflow.equipment.operatingState) : "狀態不可用";
+  const linked = workflow.linkedAlarms || [];
+  const newAlarms = workflow.newActiveAlarms || [];
+  const activeAlarms = workflow.activeAlarms || [];
+  const linkedActive = activeAlarms.filter(alarm => linked.some(item => item.occurrenceId === alarm.occurrenceId));
+  const otherActive = activeAlarms.filter(alarm => alarm.incidentId && alarm.incidentId !== incidentId && !newAlarms.some(item => item.occurrenceId === alarm.occurrenceId));
+  const deliveryFreshnessLabel = !workflow.equipment.freshness || workflow.equipment.freshness === "UNAVAILABLE" ? "監控資料不可用" : !isFresh ? "最後已知狀態（資料逾時）" : "即時資料有效";
+  const saveNote = async () => { const text = note.trim(); if (!text) return true; if (busy || noteSubmitting.current) return false; noteSubmitting.current = true; try { const saved = await pushActivity({ text, source: "TEXT" }); if (saved) setNote(current => current.trim() === text ? "" : current); return saved; } finally { noteSubmitting.current = false; } };
+  const addTextNote = async (event: FormEvent) => { event.preventDefault(); await saveNote(); };
+  const reviewResults = async () => { if (busy || noteSubmitting.current || !workflow || !canWrite || !(workflow.allowedActions.includes("COMPLETE_REPAIR") || workflow.displayStatus==="AWAITING_DELIVERY")) return; if (note.trim() && !await saveNote()) return; updatePanel(true); };
+
+  const focusNote = () => { updatePanel(false); setMobileView("work"); window.requestAnimationFrame(() => { noteInput.current?.focus(); noteInput.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }); };
+  const toggleAssistant = () => { setAssistantMounted(true); setAssistantOpen(value => !value); };
+  return <main className={`page field-workspace workflow-workspace fluid-desk view-${mobileView}${assistantOpen && !isClosed ? " task-with-ai" : ""}${completePanel ? " task-completing" : ""}${isClosed ? " task-closed" : ""}`}>
+    <div className="workspace-back"><span className="workspace-sync-status">{workflow.incident.assignedUserName || "尚未指派"}</span></div>
+    <header className="workspace-heading task-heading"><div><div className="task-heading-meta"><span className="equipment-overline">{equipmentCode}</span><span className={`workflow-status status-${workflow.displayStatus.toLowerCase()}`}>{displayStatusLabel(workflow.displayStatus)}</span></div><h1>{workflow.equipment.name || equipmentCode}</h1><p>{incident.incidentNo}</p></div><span className={`workspace-sync-status${connected ? " is-live" : ""}`} role="status">{connected ? "即時串流" : "串流未連線"}</span></header>
     {error && <ErrorNotice message={error} onRetry={() => { setError(""); void refresh(); }} />}{notice && <div className="success-notice" role="status">{notice}</div>}
-    <div className="field-workspace-grid">
-      <section className="equipment-context-panel" aria-label="設備脈絡"><div className="equipment-overline">{device?.lineCode || deviceSummary?.lineCode || "產線"} · {equipmentCode}</div><h2>{device?.name || deviceSummary?.name || equipmentCode}</h2><p>{device?.modelCode ? `型號 ${device.modelCode}` : "設備狀態"}　·　{incident.incidentNo}</p><div className="incident-state-line"><span className={`status-tag status-${incident.status.toLowerCase()}`}>{statusLabel(incident.status)}</span><span>{incident.startedAt ? `維修開始 ${timeLabel(incident.startedAt)}` : `事件建立 ${timeLabel(incident.openedAt)}`}</span></div><div className="equipment-tags"><StatePill state={device?.operatingState ?? "OFFLINE"} stale={!device || device.stale} /><AlarmPill level={device?.alarmLevel ?? "NONE"} /><span className="sync-indicator small">{offline ? "待同步" : "已同步"}</span></div><div className="metric-grid workspace-metrics">{device && Object.entries(device.metrics).filter(([, value]) => typeof value === "number" || typeof value === "boolean").slice(0, 4).map(([key, value]) => <div className="metric-tile" key={key}><small>{metricLabel(key)}</small><strong>{typeof value === "boolean" ? (value ? "已連線" : "未連線") : Number(value).toLocaleString("zh-TW", { maximumFractionDigits: 2 })}<em>{typeof value === "boolean" ? "" : metricUnit(key)}</em></strong></div>)}</div><p className="context-updated">狀態更新：{device?.observedAt ? timeLabel(device.observedAt) : "目前無法取得"}{device?.stale ? " · 資料逾時" : ""}</p><div className="alarm-context"><h3>關聯告警</h3>{incident.alarmOccurrenceIds.length === 0 ? <p>此事件未關聯警報。</p> : <ul>{incident.alarmOccurrenceIds.map((id) => { const alarm = alarms.find((item) => item.occurrenceId === id); return <li key={id}><strong>{alarm?.code || "已解除告警"}</strong><span>{alarm?.title || "保留事件時的關聯"}</span>{alarm && <AlarmPill level={alarm.severity} />}</li>; })}</ul>}</div><div className="context-actions"><button className="button button-secondary" disabled={!canRequest || busy || !device || device.stale || device.activeAlarms.length > 0} onClick={() => void restoreOperation()}>恢復運轉</button><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(equipmentCode)}`}>設備詳情</Link>{incident.status === "OPEN" && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void beginDiagnosis()}>開始排查</button>}{incident.status === "DIAGNOSING" && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void beginRepair()}>確認開始維修</button>}{incident.status === "RESOLVED" && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void closeResolved()}>結案檢查</button>}</div></section>
-      <div className="workspace-main-panel"><div className="workspace-tabs" role="tablist" aria-label="維修工作區">{([["checklist", "排查清單"], ["timeline", "工作紀錄"], ["documents", "文件案例"]] as const).map(([value, label]) => <button role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""} key={value} onClick={() => setTab(value)}>{label}</button>)}</div>
-        {tab === "checklist" && <section className="workspace-panel-section" aria-labelledby="checklist-title"><div className="workspace-panel-heading"><div><h2 id="checklist-title">AI 排查建議</h2><p>{checklist.length ? `${checkedCount} / ${checklist.length} 項已檢查` : "由工程師決定是否取得排查建議"}</p></div>{!diagnosis && <button className="button button-primary" disabled={!canRequest || busy} onClick={() => void requestDiagnosis()}>{busy ? "正在查詢…" : "取得 AI 排查建議"}</button>}</div>{offline && <p className="offline-explanation">離線時無法呼叫 AI；已載入的任務資料仍可查看與暫存工作紀錄。</p>}{!diagnosis ? <EmptyState title="尚未取得這次維修的排查建議" detail="按下查詢後會以本次事件、設備及關聯告警取得一次真實 AI 回覆。" /> : <><div className="diagnosis-summary"><strong>{diagnosis.reply.result.summary || diagnosis.reply.result.text || "請依現場狀況逐項檢查。"}</strong><p>AI 建議不代表已確認根因。工程師請依現場安全規範自行判斷。</p></div><div className="checklist-items">{checklist.map((item, index) => <ChecklistItem key={`${diagnosis.messageId}:${index}`} diagnosis={diagnosis} item={item} index={index} activity={activities} disabled={!canRequest || busy} onCheck={(result, noteText) => void pushActivity("CHECK_RESULT", { diagnosisMessageId: diagnosis.messageId, itemIndex: index, result, ...(noteText ? { note: noteText } : {}) })} />)}</div>{diagnosis.reply.sources.length > 0 && <details className="source-disclosure"><summary>查看本次來源（{diagnosis.reply.sources.length}）</summary><ul>{diagnosis.reply.sources.map((source) => <li key={source.id}><strong>{source.title}</strong><span>{source.locator}</span><p>{source.snippet}</p></li>)}</ul></details>}</> }</section>}
-        {tab === "timeline" && <section className="workspace-panel-section"><div className="workspace-panel-heading"><div><h2>工作紀錄</h2><p>依伺服器時間排序；每筆紀錄會保留操作者</p></div></div><form className="workspace-note-form" onSubmit={(event) => void addTextNote(event)}><label htmlFor="workspace-note">新增現場觀察或處理紀錄</label><textarea id="workspace-note" maxLength={4000} rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="輸入已實際觀察或完成的內容…" disabled={!canRequest} /><div className="note-actions"><span>{note.length} / 4000</span><VoiceInput remaining={4000 - note.length - (note ? 1 : 0)} disabled={!canRequest} onText={(text) => setNote((value) => value ? `${value}\n${text}` : text)} /><button className="button button-primary" disabled={!canRequest || busy || !note.trim()}>{busy ? "正在保存…" : "加入時間軸"}</button></div></form>{activities.length === 0 && pendingEvents.length === 0 ? <EmptyState title="目前尚無工作紀錄" detail="維修狀態、排查結果及工程師紀錄會出現在這裡。" /> : <ol className="activity-timeline">{activities.map((activity) => <ActivityRow activity={activity} key={activity.id} />)}{pendingEvents.map((item) => <li key={item.id}><span className="timeline-marker pending" aria-hidden="true" /><div className="timeline-entry pending-entry"><div><strong>{item.kind === "NOTE" ? "工程師紀錄" : "排查結果"}</strong><span>待同步</span></div><p>{typeof item.payload.text === "string" ? item.payload.text : `排查結果：${checkLabel(item.payload.result)}`}</p><time dateTime={item.createdAt}>{timeLabel(item.createdAt)} · 此裝置</time></div></li>)}</ol>}</section>}
-        {tab === "documents" && <section className="workspace-panel-section"><div className="workspace-panel-heading"><div><h2>文件與歷史案例</h2><p>{device?.modelCode ? `優先顯示適用型號 ${device.modelCode} 的資料` : "目前沒有設備型號資訊"}</p></div><Link className="text-link" to={`/assistant?incident=${encodeURIComponent(incidentId)}`}>詢問 AI 助手</Link></div><h3>適用文件</h3>{workspaceDocs.length ? <ul className="workspace-doc-list">{workspaceDocs.map((doc) => <li key={doc.id}><span><strong>{doc.title}</strong><small>{doc.modelCode || "通用文件"} · 第 {doc.version} 版</small></span><a href={api.knowledge.downloadUrl(doc.id)} target="_blank" rel="noreferrer">開啟文件</a></li>)}</ul> : <EmptyState title="目前沒有適用文件" detail="可前往知識文件查看其他已索引文件。" />}<h3>同設備維修紀錄</h3>{relatedRecords.length ? <ul className="workspace-record-list">{relatedRecords.map((record) => <li key={record.id}><strong>{record.recordNo} · {record.result === "RESOLVED" ? "已排除" : record.result === "PARTIAL" ? "部分完成" : record.result === "FAILED" ? "未排除" : "待確認"}</strong><p>{record.actionTaken}</p></li>)}</ul> : <p className="field-help">此維修事件尚無已確認紀錄。</p>}</section>}
-      </div>
+
+    {!isClosed && <section className="task-status-strip" aria-label="設備狀態摘要">
+      <div className="workflow-equipment-state"><div><span>設備狀態</span><strong className={`task-equipment-state state-${(workflow.equipment.operatingState || "UNKNOWN").toLowerCase()}`}>{isFresh ? stateLabelText : `最後已知${stateLabelText}`}</strong></div><div><span>{isFresh ? "作用中警報" : "最後快照警報"}</span><strong className={activeAlarms.length ? "task-alarm-count has-alarms" : "task-alarm-count"}>{activeAlarms.length} <small>組</small></strong>{!isFresh && <small>不是目前即時數量</small>}</div><div><span>監控資料</span><strong className={!isFresh ? "is-stale" : ""}>{deliveryFreshnessLabel}</strong></div></div>
+      <p className="workflow-observed">最後有效快照：{workflow.equipment.lastObservedAt ? `${timeLabel(workflow.equipment.lastObservedAt)}（UTC+8）` : "目前沒有有效快照"}</p>
+    </section>}
+    <div className="task-command-bar fluid-command"><div className="workflow-main-action">
+      {workflow.displayStatus === "PENDING" && <button className="button button-primary" disabled={!canWriteTask || (!can("ACCEPT_INCIDENT") && !(newAlarms.length > 0 && can("REVIEW_NEW_ALARMS"))) || offline || busy} onClick={() => void accept()}>{busy ? "正在接手…" : newAlarms.length ? "確認關聯新警報並接手" : "接手處理"}</button>}
+      {workflow.displayStatus === "PROCESSING" && <button className="button button-primary fluid-desktop-review" disabled={!canWriteTask || busy || !can("COMPLETE_REPAIR")} onClick={() => completePanel ? updatePanel(false) : void reviewResults()}>{completePanel ? "返回工作" : "核對維修成果"}</button>}
+      {workflow.displayStatus === "AWAITING_DELIVERY" && !controlPending && <><button className="button button-primary fluid-desktop-review" disabled={!canWriteTask || busy} onClick={() => completePanel ? updatePanel(false) : void reviewResults()}>{completePanel ? "返回工作" : "核對交付"}</button>{can("RESUME_REPAIR") && <button className="button button-secondary" disabled={!canWriteTask || offline || busy} onClick={() => void resumeRepair()}>繼續維修</button>}</>}
+      {isClosed && <span className="workflow-closed-summary">維修已完成・已結案</span>}
+    </div>{canWrite && !isClosed && <div className="workflow-tool-links">{can("PREPARE_REPORT") && <button type="button" className="button button-secondary" aria-expanded={assistantOpen} onClick={toggleAssistant}><Icon name="assistant" />{assistantOpen ? "收合 AI 助手" : "詢問 AI"}</button>}{can("ADD_NOTE") && <button className="button button-secondary" type="button" onClick={focusNote}><Icon name="plus" />新增紀錄</button>}</div>}</div>
+    <div className="task-workspace-grid">
+    <section className="workflow-overview fluid-equipment-pane" aria-label="設備與警報">
+      <div className="task-panel-heading"><h2>設備與警報</h2><Link className="text-link" to={`/equipment/${encodeURIComponent(equipmentCode)}`}>設備明細</Link></div>
+      {!isClosed && <WorkspaceEquipmentReadout key={equipmentCode} code={equipmentCode} workflowValid={isFresh && !workflowUnavailable} />}
+      {isClosed && <p className="data-time-note">此案已結案；目前設備狀況不屬於歷史維修成果。</p>}
+      {!isClosed && !completePanel && workflow.blockers.some(blocker => ["MONITORING_UNAVAILABLE", "STALE_TELEMETRY", "CONTROL_PENDING", "NEW_ACTIVE_ALARMS"].includes(blocker.code)) && <ul className="workflow-blockers" aria-label="目前需要注意">{workflow.blockers.filter(blocker => ["MONITORING_UNAVAILABLE", "STALE_TELEMETRY", "CONTROL_PENDING", "NEW_ACTIVE_ALARMS"].includes(blocker.code)).map((blocker, index) => <li key={`${blocker.code}:${index}`}><strong>{blocker.message}</strong></li>)}</ul>}
+      <div className="workflow-alarm-groups"><AlarmGroup title="本案關聯警報" alarms={linked} emptyText="此事件未關聯警報。" />{!isClosed && newAlarms.length > 0 && <AlarmGroup title="新發警報（尚未核對）" alarms={newAlarms} emptyText="" tone="new" />}</div>
+      {!isClosed && otherActive.length > 0 && <div><h3>其他案件處理的設備警報</h3>{otherActive.map(alarm => <p key={alarm.occurrenceId}>{alarm.code} · {alarm.title} <Link to={`/workspace/${alarm.incidentId}`}>查看對應案件</Link></p>)}<p>所有警報解除前仍不能復機或結案。</p></div>}
+      {!isClosed && canWriteTask && newAlarms.length > 0 && can("REVIEW_NEW_ALARMS") && <div className="workflow-control-panel"><button type="button" className="button button-secondary" disabled={offline||busy} onClick={() => {setSplitOpen(value => !value);setSplitSelection([]);setSplitTarget("");void api.activeIncidents(equipmentCode).then(items=>setSplitTargets(items.filter(item=>item.id!==incidentId))).catch(cause=>setError(errorText(cause)));}}>分流獨立異常</button>{splitOpen && <div><fieldset className="workflow-alarm-selection"><legend>選擇確定為獨立異常的警報</legend>{newAlarms.map(alarm=><label key={alarm.occurrenceId}><input type="checkbox" checked={splitSelection.includes(alarm.occurrenceId)} onChange={event=>setSplitSelection(current=>event.target.checked?[...current,alarm.occurrenceId]:current.filter(id=>id!==alarm.occurrenceId))}/>{alarm.code} · {alarm.title} · {timeLabel(alarm.raisedAt)}</label>)}</fieldset><label>目的案件<select value={splitTarget} onChange={event=>setSplitTarget(event.target.value)}><option value="">建立獨立待接手案件</option>{splitTargets.map(item=><option key={item.id} value={item.id}>{item.incidentNo} · {statusLabel(item.status)}</option>)}</select></label><button className="button button-primary" disabled={!splitSelection.length||busy||offline} onClick={()=>void splitAlarms()}>確認分流所選警報</button></div>}</div>}
+      {splitResult && <p role="status">已分流至 <Link to={`/workspace/${splitResult.id}`}>{splitResult.no}</Link>，不代表設備已恢復。</p>}
+      {!isClosed && canWriteTask && newAlarms.length > 0 && workflow.displayStatus !== "PENDING" && <button className="button button-primary" disabled={!can("REVIEW_NEW_ALARMS") || offline || busy || controlPending} onClick={() => void accept()}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "確認所列新警報並繼續維修" : "確認納入所列新警報"}</button>}
+      {!isClosed && canWrite && <section id="workspace-equipment-controls" className="workflow-completion-controls" aria-label="設備控制與交付核對"><div><h3>設備控制</h3><p>僅限模擬設備，送出後須等待設備回報。</p></div>
+        {offline && <p className="workflow-control-blocker" role="status">目前離線，解除警報與恢復運轉已暫停。恢復連線後會重新核對最新設備狀態。</p>}
+        {!offline && !connected && <p className="workflow-control-blocker" role="status">即時串流未連線；系統會每 5 秒重新讀取設備狀態。控制與結案仍會由伺服器核對最新快照。</p>}
+        {!isFresh && <p className="workflow-control-blocker" role="status">{workflow.equipment.lastObservedAt ? `最後有效快照：${timeLabel(workflow.equipment.lastObservedAt)}（台灣時間 UTC+8）。` : "目前沒有有效設備快照。"} 監控資料已逾時或不可用，警報數量不是目前即時數量；解除、復機及結案已停用，收到新快照後可繼續。</p>}
+        {!controlPending && activeAlarms.length > 0 && <section className="workflow-control-panel"><div><h4>{isFresh ? `目前有 ${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報`}</h4><p>只選擇已實際處理完成、且需要解除的警報。解除警報不代表設備已恢復。</p></div>
+          {can("PREVIEW_ALARM_CLEAR") ? !clearOpen ? <button className="button button-secondary" disabled={!isFresh || offline || busy || controlPending} onClick={() => { setClearOpen(true); setAlarmPreview(null); }}>解除已處理警報</button> : <>
+            {!alarmPreview && <><fieldset className="workflow-alarm-selection"><legend>選擇已實際處理的警報（一次最多 5 組）</legend>{linkedActive.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" disabled={!isFresh || offline || busy || controlPending} checked={selectedAlarmIds.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarmIds((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} /><span><strong>{alarm.code} · {alarm.title}</strong><small>{alarm.severity === "FAULT" ? "故障" : "警告"} · {timeLabel(alarm.raisedAt)}</small></span></label>)}</fieldset><div className="workflow-control-actions"><button className="button button-secondary" disabled={busy} onClick={() => { setClearOpen(false); setSelectedAlarmIds([]); }}>取消</button><button className="button button-primary" disabled={!isFresh || offline || busy || controlPending || !selectedAlarmIds.length || selectedAlarmIds.length > 5} onClick={() => void previewClear()}>{busy ? "正在核對…" : "確認解除所選模擬警報"}</button></div></>}
+            {alarmPreview && <div className="workflow-clear-preview"><h4>解除範圍已核對</h4><p>設備 {workflow.equipment.code} · 有效至 {timeLabel(alarmPreview.expiresAt)}（台灣時間 UTC+8）</p><ul>{alarmPreview.alarms.map((alarm) => <li key={alarm.occurrenceId}>{alarm.code} · {alarm.title} · 發生於 {timeLabel(linkedActive.find(item=>item.occurrenceId===alarm.occurrenceId)?.raisedAt)}</li>)}</ul><div className="workflow-control-actions"><button className="button button-secondary" disabled={busy} onClick={() => setAlarmPreview(null)}>返回選擇</button><button className="button button-primary" disabled={!isFresh || offline || busy || controlPending} onClick={() => void confirmClear()}>{busy ? "正在送出…" : "確認解除所列模擬警報"}</button></div></div>}
+          </> : <p className="workflow-control-blocker" role="status">目前條件尚不允許解除警報。請先接手、核對新增警報或等待有效設備資料。</p>}
+        </section>}
+        {!controlPending && activeAlarms.length === 0 && workflow.equipment.operatingState !== "RUNNING" && (can("RESTORE_OPERATION") ? <section className="workflow-control-panel"><div><h4>設備尚未運轉</h4><p>最新資料有效且沒有作用中警報。確認現場安全條件後，才送出模擬復機命令。</p></div><button className="button button-secondary" disabled={!isFresh || offline || busy || controlPending} onClick={() => void restoreOperation()}>{busy ? "等待設備回報…" : "確認恢復模擬運轉"}</button></section> : <p className="workflow-control-blocker" role="status">設備仍未運轉；目前條件或角色不允許恢復，請依上方阻擋說明處理。</p>)}
+        {!controlPending && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p className="workflow-control-ready" role="status">設備目前運轉中且沒有作用中警報；不需要再次送出恢復命令。</p>}
+      </section>}
+    </section>
+    <div className="task-work-column fluid-work-pane">
+    <div className="fluid-work-content" hidden={completePanel}>
+    {canWrite && !isClosed && (can("ADD_NOTE") || offline) && <section className="workflow-tools" aria-label="現場紀錄"><div className="task-panel-heading"><h2>本次工作</h2><span className="equipment-overline">文字／語音</span></div>
+
+      {can("ADD_NOTE") && <form className="workspace-note-form workflow-note-form" onSubmit={(event) => void addTextNote(event)}><label htmlFor="workspace-note">現場觀察或處理紀錄</label><textarea ref={noteInput} id="workspace-note" maxLength={4000} rows={3} value={note} onChange={(event) => setNote(event.target.value)} placeholder="記錄剛才觀察到什麼、做了什麼…" disabled={!canWriteTask || busy} /><div className="note-actions"><span>{note.length} / 4000</span><VoiceInput remaining={4000 - note.length - (note ? 1 : 0)} disabled={!canWriteTask || busy || completePanel || mobileView === "device" || assistantOpen} onText={(text) => setNote((value) => value ? `${value}\n${text}` : text)} /><button className="button button-primary" disabled={!canWriteTask || busy || !note.trim()}>{busy ? "正在保存…" : "保存紀錄"}</button></div></form>}
+      {offline && <p className="workflow-control-blocker" role="status">目前裝置離線；工作紀錄可暫存，設備控制及正式確認會在連線恢復後重新核對。</p>}
+    </section>}
+
+    <section className="workflow-activity-section"><div className="workflow-section-heading"><div><h2 ref={activityHeading} tabIndex={-1}>工作紀錄</h2><p>已保存的現場觀察、狀態更新、控制結果與正式報告</p></div><span>已載入 {activities.length} / {activityTotal} 筆</span></div>{pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>正式確認前請先恢復連線並同步。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}<ActivityTimeline activities={activities} hasMore={activities.length<activityTotal} loadingMore={olderLoading} onLoadMore={()=>void loadOlderActivities()} recordPath={(recordId) => `/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(recordId)}`} />{activities.length === 0 && pendingEvents.length === 0 && <EmptyState title="目前尚無工作紀錄" detail="接手後可直接新增紀錄，也可以完成時一次補充。" />}</section>
+    {workflow.latestRecord && <section className="workflow-latest-record"><div><h2>最近正式紀錄</h2><p>{workflow.latestRecord.recordNo} · {resultLabel(workflow.latestRecord.result)} · {timeLabel(workflow.latestRecord.confirmedAt)}</p><p>{workflow.latestRecord.actionTaken}</p></div><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(workflow.latestRecord.id)}`}>查看正式紀錄</Link></section>}
     </div>
-    <div className="workspace-sticky-actions"><Link className="button button-secondary" to={`/assistant?incident=${encodeURIComponent(incidentId)}&equipment=${encodeURIComponent(equipmentCode)}`}>詢問 AI</Link><button className="button button-secondary" onClick={() => { setTab("timeline"); document.getElementById("workspace-note")?.focus(); }} disabled={!canRequest}>文字／語音紀錄</button><Link className={`button button-primary${incident.status !== "IN_REPAIR" ? " is-disabled" : ""}`} to={`/workspace/${incidentId}/report`} aria-disabled={!canRequest || incident.status !== "IN_REPAIR"} onClick={(event) => { if (!canRequest || incident.status !== "IN_REPAIR") event.preventDefault(); }}>確認維修結果</Link></div>
-    <div className="mobile-bottom-space" aria-hidden="true" />
+    {(reportMounted || completePanel) && <section hidden={!completePanel} className="workflow-completion-panel" aria-labelledby="workspace-completion-heading"><div className="workflow-completion-heading"><div><h2 ref={completionHeading} id="workspace-completion-heading" tabIndex={-1}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "完成交付" : "維修成果"}</h2><p>核對由本次工作帶入的內容，不必重新敘述。</p></div><div className="workflow-control-actions">{returnAssistant&&<Link className="button button-secondary" to={returnAssistant}>返回原 AI 對話</Link>}<button type="button" className="button button-secondary" onClick={() => updatePanel(false)}>返回工作</button></div></div><div className="workflow-delivery-summary"><strong>設備交付狀態：{deliveryFreshnessLabel}</strong><span>{isFresh ? stateLabelText : `最後已知${stateLabelText}`} · {isFresh ? `${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報（非目前數量）`}</span>{workflow.blockers.map((blocker, index) => <p key={`${blocker.code}:${index}`}>{blocker.message}</p>)}{isFresh && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p>監控符合交付條件。送出最終確認會同時核對本次報告與現場恢復結果。</p>}</div>
+      {!isClosed && <button type="button" className="text-button" onClick={()=>{setMobileView("device");window.requestAnimationFrame(()=>document.getElementById("workspace-equipment-controls")?.scrollIntoView({block:"start"}));}}>查看設備與警報操作</button>}
+      {pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>請先恢復連線並完成同步，再正式確認維修結果。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}
+      {controlPending ? <div className="workflow-control-blocker" role="status"><p>控制命令仍在等待設備回覆。此期間不能再送控制命令或正式確認維修；仍可編輯草稿與新增紀錄。收到有效回報後會自動重新核對。</p>{can("ADD_NOTE") && <button type="button" className="button button-secondary" onClick={focusNote}>新增工作紀錄</button>}</div> : null}<WorkspaceReportPage key={`${incidentId}:${workflow.latestRecord?.id || "first"}:${incident.status === "IN_REPAIR" ? "repair" : "delivery"}`} user={user} embedded active={completePanel && mobileView !== "device"} newWork={newWork} workflow={workflow} workflowUnavailable={workflowUnavailable} onAttemptSaved={()=>{setNewWork([]);setReportMounted(false);updatePanel(false);}} onWorkflowRefresh={() => void refresh()} /></section>}
+    </div>
+    {assistantMounted && !isClosed && <ContextAssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} equipmentCode={equipmentCode}><AssistantPage key={incidentId} user={user} active={assistantOpen} embeddedContext={{ incidentId, equipmentCode }} onSaveWorkNote={async text => pushActivity({ text, source: "TEXT" })} onReviewDraft={()=>{setAssistantOpen(false);void reviewResults();}} /></ContextAssistantPanel>}
+    </div>
+    {!isClosed && <nav className="fluid-task-dock" aria-label="案件工具">
+      <button type="button" aria-pressed={mobileView==="work"&&!completePanel&&!assistantOpen} onClick={()=>{setAssistantOpen(false);updatePanel(false);}}><Icon name="maintenance" size={21}/>工作</button>
+      <button type="button" aria-pressed={mobileView==="device"&&!assistantOpen} onClick={()=>{setAssistantOpen(false);setMobileView("device");}}><Icon name="monitor" size={21}/>設備{newAlarms.length>0&&<span className="fluid-dock-alert">{newAlarms.length}</span>}</button>
+      <button type="button" aria-pressed={assistantOpen} onClick={()=>{setAssistantMounted(true);setAssistantOpen(true);}}><Icon name="assistant" size={21}/>AI</button>
+      <button type="button" aria-pressed={mobileView==="work"&&completePanel&&!assistantOpen} disabled={busy || (!can("COMPLETE_REPAIR") && workflow.displayStatus!=="AWAITING_DELIVERY")} onClick={()=>{setAssistantOpen(false);void reviewResults();}}><Icon name="knowledge" size={21}/>成果</button>
+    </nav>}
   </main>;
 }
 
-function ChecklistItem({ diagnosis, item, index, activity, disabled, onCheck }: { diagnosis: Diagnosis; item: NonNullable<Diagnosis["reply"]["result"]["possibleCauses"]>[number]; index: number; activity: IncidentActivity[]; disabled: boolean; onCheck: (value: "NORMAL" | "ABNORMAL" | "SKIPPED", note: string) => void }) {
-  const value = currentCheck(activity, diagnosis.messageId, index);
-  return <article className="checklist-item"><div className="checklist-item-title"><span>{index + 1}</span><div><strong>{item.check || item.cause}</strong><p>{item.reason}</p></div></div>{item.sourceIds?.length ? <details className="checklist-sources"><summary>相關來源</summary><span>{item.sourceIds.join("、")}</span></details> : null}<div className="check-result-buttons" role="group" aria-label={`第 ${index + 1} 項排查結果`}>{([["NORMAL", "正常"], ["ABNORMAL", "異常"], ["SKIPPED", "未檢查"]] as const).map(([result, label]) => <button key={result} disabled={disabled} className={value === result ? "selected" : ""} aria-pressed={value === result} onClick={() => { if (value !== result) onCheck(result, ""); }}>{label}</button>)}</div></article>;
+function AlarmGroup({ title, alarms, emptyText, tone }: { title: string; alarms: WorkflowSnapshot["linkedAlarms"]; emptyText: string; tone?: "new" }) {
+  return <section className={`workflow-alarm-group${tone === "new" ? " is-new" : ""}`}><h3>{title}</h3>{alarms.length ? <ul>{alarms.map((alarm) => <li key={alarm.occurrenceId}><span><strong>{alarm.code || "歷史警報資料缺失"}</strong>{alarm.title && <span>{alarm.title}</span>}{tone === "new" && <small>{alarm.severity === "FAULT" ? "故障" : "警告"} · 發生於 {timeLabel(alarm.raisedAt)}（台灣時間 UTC+8）</small>}</span><span className={`workflow-alarm-status ${alarm.status === "ACTIVE" ? "is-active" : ""}`}>{alarm.status === "ACTIVE" ? "作用中" : "已解除"}</span></li>)}</ul> : <p>{emptyText}</p>}</section>;
 }
 
-function ActivityRow({ activity }: { activity: IncidentActivity }) {
-  const kind = activity.kind === "NOTE" ? "工程師紀錄" : activity.kind === "CHECK_RESULT" ? "排查結果" : activity.kind === "AI_DIAGNOSIS" ? "AI 排查" : activity.kind === "STATE_CHANGE" ? "狀態更新" : activity.kind === "RECORD_CONFIRMED" ? "維修紀錄" : "事件更新";
-  const payload = activity.payload ?? {};
-  const text = typeof payload.text === "string" ? payload.text : typeof payload.note === "string" ? payload.note : typeof payload.result === "string" ? `結果：${checkLabel(payload.result)}` : "維修事件已更新";
-  const actor = activity.actor || "系統";
-  return <li><span className="timeline-marker" aria-hidden="true" /><div className="timeline-entry"><div><strong>{kind}</strong><span>{actor}</span></div><p>{text}</p><time dateTime={activity.occurredAt}>{timeLabel(activity.occurredAt)}</time></div></li>;
-}
-
-function currentCheck(activities: IncidentActivity[], messageId: string, itemIndex: number) {
-  return activities.filter((activity) => activity.kind === "CHECK_RESULT" && activity.payload.diagnosisMessageId === messageId && Number(activity.payload.itemIndex) === itemIndex).sort((a, b) => a.occurredAt.localeCompare(b.occurredAt) || a.id.localeCompare(b.id)).at(-1)?.payload.result as "NORMAL" | "ABNORMAL" | "SKIPPED" | undefined;
-}
-function checkLabel(result: unknown) { return ({ NORMAL: "正常", ABNORMAL: "異常", SKIPPED: "未檢查" } as Record<string, string>)[String(result)] || String(result); }
-function severityRank(value: string) { return value === "FAULT" ? 0 : value === "WARNING" ? 1 : 2; }
-function statusLabel(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "診斷中", IN_REPAIR: "維修中", RESOLVED: "待結案", CLOSED: "已結案" })[status]; }
+function statusLabel(status: Incident["status"]) { return ({ OPEN: "待處理", DIAGNOSING: "處理中", IN_REPAIR: "處理中", RESOLVED: "維修完成・待交付", CLOSED: "已結案" })[status]; }
+function displayStatusLabel(status: WorkflowSnapshot["displayStatus"]) { return ({ PENDING: "待處理", PROCESSING: "處理中", AWAITING_DELIVERY: "維修完成・待交付", CLOSED: "已結案" })[status]; }
+function stateLabel(state: NonNullable<WorkflowSnapshot["equipment"]["operatingState"]>) { return ({ RUNNING: "運轉中", IDLE: "待機", STOPPED: "停止", MAINTENANCE: "維護中", OFFLINE: "離線" })[state]; }
+function resultLabel(result: MaintenanceRecord["result"]) { return ({ RESOLVED: "已排除", PARTIAL: "部分完成", FAILED: "未排除", UNKNOWN: "待確認" })[result]; }
 function errorText(cause: unknown) { return cause instanceof Error ? cause.message : "無法完成操作，請重試。"; }

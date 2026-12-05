@@ -1,5 +1,7 @@
 # SmartLine-Ops｜部署計畫（尚未執行）
 
+> 2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。 舊正式部署 gate 仍有效。CI 產出 image 不代表已部署；本輪 API 調整需要以同一已驗收 commit 的 Web/Backend 映像配套更新，禁止混用新舊寫入契約。
+
 正式目標：既有 Hetzner CX33 159.69.186.207；/opt/smartline-ops；目標 HTTPS https://159.69.186.207/（尚未驗證，非目前可用網址）。使用者已授權條件式部署；依使用者要求，須先完成本機整合並由使用者親自操作後回覆確認，才可連線或變更正式主機。此文件為操作基準，詳規以 EXECUTION_CONTRACT §6 與 PROJECT_HANDOFF §17 為準。
 
 ## 正式部署前使用者驗收門檻
@@ -14,7 +16,7 @@
 
 ## 已備妥的正式端工件（尚未執行）
 
-- `.github/workflows/ci.yml`：PR 與 feature branch push 會執行 Maven、前端 build/audit、合成資料驗證及 Node.js 語法檢查。只有通過 verify 的 feature branch push job 擁有 `packages: write`，會以完整 commit SHA 發布 Backend、Industrial、Web 三個 private GHCR images，並在 Actions summary 列出 digest；不會自動部署。`main` 不會發布 image。
+- `.github/workflows/ci.yml`：PR 與 feature branch push 會執行 Maven、前端 build、正文一致性 Node test、audit、合成資料驗證及 Node.js 語法檢查。只有通過 verify 的 feature branch push job 擁有 `packages: write`，會以完整 commit SHA 發布 Backend、Industrial、Web 三個 private GHCR images，並在 Actions summary 列出 digest；不會自動部署。`main` 不會發布 image。
 - `compose.prod.yaml` 使用 `.env` 中 CI 回報的完整 digest、固定 PostgreSQL digest、正式 secrets 及 `/opt/smartline-ops/config/seed/seed.json`、`config/seed-documents` 唯讀 seed mounts。首次發版須把這兩項 seed 從同一驗收 commit 的本機 checkout 複製到主機；VPS 不建置 image。
 - `.env.prod.example` 只列環境變數名稱，不含可用憑證。安全複製為正式 `.env`，填入已驗證的完整 image digest 與主機端 secrets，並將檔案權限設為 `600`。真正的 `.env`、`.env.prod` 仍由 Git 忽略。
 - HTTP bootstrap 使用 `compose.prod.yaml` 加 `compose.prod.bootstrap.yaml`；overlay 只保留 80/tcp 的 ACME challenge，其他 HTTP 路徑回 404。先執行 `docker compose -f compose.prod.yaml -f compose.prod.bootstrap.yaml config -q`，再依下方 Certbot 步驟 staging 驗證、正式簽發。正式憑證安裝完成後，改用單獨 `compose.prod.yaml` 啟用 HTTPS；正式 Nginx 設定僅由 `/api/` 轉送至 backend，沒有公開 actuator、FUXA、Node-RED、MCP 或資料庫路徑。
@@ -46,3 +48,5 @@
 - 每日 pg_dump + 原始文件 + FUXA 配置/flow，使用一致快照策略及 SHA256 manifest；7份輪替。至少一次還原至隔離 DB/目錄，不覆蓋正式。腳本錯誤即非零退出、寫必要紀錄、不印密碼；備份不進 Git。
 - 回滾先保存現況，使用前一個已驗證 digest/設定；migration 不相容須從合適備份恢復，禁止無條件降版/刪庫；重大資料恢復須使用者授權。
 - 實際部署後記錄 URL、commit、image digest、配置（不含 secret）、操作命令、真實測試與阻塞，不將本文件當成部署成功證據。
+
+本輪僅獲授權整合 GitHub main，並非正式部署授權；最新驗收未通過，禁止把本輪 commit 視為已發布／可正式部署映像。保留既有部署前 gate。

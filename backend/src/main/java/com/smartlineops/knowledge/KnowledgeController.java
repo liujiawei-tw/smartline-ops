@@ -31,8 +31,9 @@ public class KnowledgeController {
 
     @GetMapping
     public ApiDtos.PageResponse<ApiDtos.KnowledgeDocumentSummary> list(
-            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
-        return knowledgeService.list(page, size);
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
+            @RequestParam(defaultValue = "") String q, @RequestParam(defaultValue = "") String documentType) {
+        return knowledgeService.list(page, size, q, documentType);
     }
 
     @GetMapping("/{id}")

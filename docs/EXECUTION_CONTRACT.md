@@ -1,6 +1,12 @@
 # SmartLine-Ops｜V5.0 強制實作契約（Codex Luna）
 
-日期：2026-12-02。狀態：規劃已定案、尚未實作。此文件將 PROJECT_HANDOFF.md 的選項收斂為執行規則；若兩者衝突，本文件優先。AGENTS.md 定義操作安全邊界。使用者後續明確指令優先於本規格。
+## 2026-12-05 現行增量契約 — Fluid Workspace
+
+本段優先於下方較早的 UI/UX、分支及維修報告設計規則。使用者已明確確認情境式導覽、持續累積最後核對、允許重建前端及必要 API 調整；以核准示意圖為最低視覺目標，不以過時 V1 HTML 原型或舊規格比對。本輪既有功能分支 `feature/maintenance-workflow-refinement` 已獲使用者明確授權整合 main；後續開發以整合後 main 為基準，遵守功能分支與授權規範，不部署 VPS。保留既有技術棧、資料、角色權限、MCP、監控、警報關聯、復機及結案安全規則。角色首頁與視覺依 [UI_UX_SPEC.md](ui-ux/UI_UX_SPEC.md)，API 依 [API.md](API.md)。
+
+正文只維護同一份可核對內容；AI 為選用工具、只整理當前正文；故障原因與已核實原因皆由目前「實際維修內容」自動擷取，僅唯讀顯示；不得另設輸入、語音欄位或原因確認按鈕。修改正文即更新原因；無明確證據時保留尚未確認，不要求為此補填。擷取採保守文字規則，非任意自然語言均能辨識；不得以 AI 推測、歷史根因或設備恢復結果冒充已核實原因。人工在最終儲存時核對整份成果。既有正式紀錄不回寫。正式紀錄經草稿確認建立，不使用已移除的直接 POST API。清理確認無呼叫依賴的前後端程式，不刪除既有 migration、歷史資料或仍被 MCP／聊天／驗收使用的入口。以真實任務及實際 React／API 驗收為完成門檻，CI 不能替代視覺驗收。2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。
+
+原始契約日期：2026-12-02。下方為原始規劃，與上方增量契約衝突時以 2026-12-05 更新為準。此文件將 PROJECT_HANDOFF.md 的選項收斂為執行規則；若兩者衝突，本文件優先。AGENTS.md 定義操作安全邊界。使用者後續明確指令優先於本規格。
 
 2026-12-02 使用者後續變更：平台帳密改由資料庫管理，移除 ENV 平台登入密碼及其同步功能。首位管理員由受控主機 CLI 在空資料庫建立；既有管理員從使用者管理新增帳號、調整角色／啟用狀態與重設密碼。session／CSRF／BCrypt 保留；密碼與權限異動須撤銷舊登入並留無密碼內容的稽核。後續登入與管理 API 以 `docs/API.md` 的新契約執行。
 
@@ -92,3 +98,7 @@ README、AGENTS、PROJECT_HANDOFF、EXECUTION_CONTRACT 為規格與入口；實�
 2026-12-03 使用者權限變更：ENGINEER 與 ADMIN 均可使用模擬控制（情境、推送啟停、觸發／解除警報、恢復、重置），助手解除警報沿用預覽與確認保護；VIEWER 不可控制，帳號與文件管理仍僅 ADMIN。此要求取代前文管理者專用模擬控制規則。
 
 2026-12-03 自然語言維修與警報操作調整：依使用者明確同意，聊天模型改用 `gemini-3.8-flash`；使用者後續指定語音調為即時聽寫 `gemini-3.5-transcribe-live`，輸出台灣繁體中文。新增 JSON schema structured output；模型只輸出候選意圖／資料，不持有寫入工具或操作憑證。後端驗證當輪原句、設備與案件上下文、權限及領域狀態後，透過私有 MCP 寫入工具執行新增報修、保存草稿、更新報修狀態、預覽警報解除與確認警報解除；各工具使用綁定帳號、工具及參數的一次性短效授權。草稿按本人及 incident 綁定並跨聊天延續，未關聯案件時依原聊天 session 隔離；正式維修紀錄仍使用既有人工確認 token／冪等流程。警報解除必須先預覽並在有效期限內確認，重新驗證 occurrence，維修結案不會自動清警報。
+
+## 最新表單與來源契約
+
+全站表單由 `frontend/src/ui/tokens.css` 與 `frontend/src/ui/controls.css` 定義共同視覺，`styles.css` 使用 app cascade layer 管理頁面版型；頁面不得另造控制項配色、字級、圓角或焦點樣式。輸入框、textarea、select、搜尋、檔案上傳及勾選元件沿 Fluid Workspace 配色，控制項圓角 10px、手機文字 16px，支援 disabled、readonly、focus、invalid、hover；實際畫面保真度仍需核對。

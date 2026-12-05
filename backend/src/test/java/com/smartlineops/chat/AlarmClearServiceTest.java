@@ -64,8 +64,8 @@ class AlarmClearServiceTest {
     }
 
     @Test
-    void viewerCannotPreviewOrClear() {
-        assertThatThrownBy(() -> service.preview(equipmentCode,List.of("CV-E003"),false,null,auth("VIEWER")))
+    void operatorCannotPreviewOrClear() {
+        assertThatThrownBy(() -> service.preview(equipmentCode,List.of("CV-E003"),false,null,auth("OPERATOR")))
                 .isInstanceOf(ApiException.class);
         verifyNoInteractions(industrial);
     }
@@ -105,7 +105,7 @@ class AlarmClearServiceTest {
     }
     @Test
     void restoreRequiresOperatorAndNoActiveAlarms() {
-        assertThatThrownBy(() -> service.restore(equipmentCode, auth("VIEWER"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> service.restore(equipmentCode, auth("OPERATOR"))).isInstanceOf(ApiException.class);
         when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(equipmentCode))).thenReturn(1);
         assertThatThrownBy(() -> service.restore(equipmentCode, auth("ENGINEER"))).isInstanceOf(ApiException.class);
         verifyNoInteractions(industrial);

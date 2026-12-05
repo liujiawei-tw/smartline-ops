@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import upgradeControlReceipts from './upgrade-control-receipts.cjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const specificationDir = path.resolve(scriptDir, '../../synthetic-data/specification');
@@ -317,7 +318,7 @@ if (Object.keys(body).some(key => !['command', 'equipmentCode', 'codes', 'scenar
         functionNode(ids.setTag, flowTabId, '寫入 FUXA 原生 tags', tagUpdater, 1, 1530, 200, [[]]),
         { id: ids.snapshotRequest, z: flowTabId, type: 'http request', name: '送出完整 snapshot', method: 'use', ret: 'obj', paytoqs: 'ignore', url: '', tls: '', persist: false, proxy: '', insecureHTTPParser: false, authType: '', senderr: false, headers: [], x: 1530, y: 280, wires: [[]] },
         { id: ids.commandsIn, z: flowTabId, type: 'http in', name: '後端內部模擬控制', url: '/industrial/commands', method: 'post', upload: false, swaggerDoc: '', x: 160, y: 360, wires: [[ids.commandHandler]] },
-        functionNode(ids.commandHandler, flowTabId, '驗證並套用控制命令', commandHandler, 2, 440, 360, [[ids.httpResponse], [ids.route]]),
+        functionNode(ids.commandHandler, flowTabId, '驗證並套用控制命令', upgradeControlReceipts.patch(commandHandler), 2, 440, 360, [[ids.httpResponse], [ids.route]]),
         { id: ids.httpResponse, z: flowTabId, type: 'http response', name: '回覆後端控制請求', statusCode: '', headers: {}, x: 700, y: 360, wires: [] },
     ];
     return nodes;

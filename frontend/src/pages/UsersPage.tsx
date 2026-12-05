@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router";
 import { api, ApiError } from "../api";
 import { Icon } from "../components/Icon";
 import { EmptyState, ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
@@ -7,8 +6,8 @@ import { timeLabel } from "../lib/presentation";
 import type { ManagedUser, Page, User, UserRole } from "../types";
 
 type EditorMode = "create" | "edit" | "password" | "delete";
-const roles: UserRole[] = ["VIEWER", "ENGINEER", "ADMIN"];
-const roleNames: Record<UserRole, string> = { VIEWER: "產線人員", ENGINEER: "維修工程師", ADMIN: "管理者" };
+const roles: UserRole[] = ["OPERATOR", "ENGINEER", "ADMIN"];
+const roleNames: Record<UserRole, string> = { OPERATOR: "產線操作員", ENGINEER: "維修工程師", ADMIN: "管理者" };
 
 export function UsersPage({ user }: { user: User }) {
   const [data, setData] = useState<Page<ManagedUser> | null>(null);
@@ -22,7 +21,7 @@ export function UsersPage({ user }: { user: User }) {
   const [mode, setMode] = useState<EditorMode | null>(null);
   const [selected, setSelected] = useState<ManagedUser | null>(null);
   const [username, setUsername] = useState("");
-  const [role, setRole] = useState<UserRole>("VIEWER");
+  const [role, setRole] = useState<UserRole>("OPERATOR");
   const [enabled, setEnabled] = useState(true);
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
@@ -44,7 +43,7 @@ export function UsersPage({ user }: { user: User }) {
 
   const openEditor = (nextMode: EditorMode, target: ManagedUser | null = null) => {
     setSelected(target); setMode(nextMode); setUsername(target?.username || "");
-    setRole(target?.role || "VIEWER"); setEnabled(target?.enabled ?? true);
+    setRole(target?.role || "OPERATOR"); setEnabled(target?.enabled ?? true);
     setPassword(""); setConfirmation(""); setFormError(""); setConflict(false); setNotice("");
   };
 
@@ -112,15 +111,15 @@ export function UsersPage({ user }: { user: User }) {
     } finally { setBusy(false); }
   };
 
-  return <main className="page users-page">
-    <PageHeading title="使用者管理" detail="新增帳號、調整權限、重設密碼或永久刪除帳號。歷史維修及稽核資料會保留。" action={<button className="button button-primary" disabled={busy} onClick={() => openEditor("create")}><Icon name="plus" />新增使用者</button>} />
+  return <main className="page users-page fluid-users">
+    <PageHeading title="使用者管理" detail="管理帳號、角色與存取權限。" action={<button className="button button-primary" disabled={busy} onClick={() => openEditor("create")}><Icon name="plus" />新增使用者</button>} />
     {notice && <div className="success-notice" role="status">{notice}</div>}
     <div className="users-toolbar">
       <form className="users-search" role="search" onSubmit={(event) => { event.preventDefault(); setPage(0); setQuery(search.trim()); setRefresh((value) => value + 1); }}>
         <label className="field-label" htmlFor="user-search">搜尋帳號</label>
         <div className="users-search-row"><input id="user-search" type="search" maxLength={80} value={search} onChange={(event) => setSearch(event.target.value)} placeholder="輸入帳號名稱" /><button className="button button-secondary" disabled={loading}>搜尋</button></div>
       </form>
-      <div className="users-toolbar-actions"><button className="button button-secondary" disabled={loading || busy} onClick={() => setRefresh((value) => value + 1)}><Icon name="refresh" />更新清單</button><Link to="/simulator" className="button button-secondary">前往模擬控制</Link></div>
+      <div className="users-toolbar-actions"><button className="button button-secondary" disabled={loading || busy} onClick={() => setRefresh((value) => value + 1)}><Icon name="refresh" />更新清單</button></div>
     </div>
     <div className={`users-workspace${mode ? " has-editor" : ""}`}>
       <section className="users-directory" aria-label="使用者清單" aria-busy={loading}>
@@ -129,7 +128,7 @@ export function UsersPage({ user }: { user: User }) {
           <td data-label="帳號"><strong className="user-account-name">{item.username}</strong>{item.id === user.id && <small className="user-self-label">目前登入</small>}<small className="user-updated">更新於 {timeLabel(item.updatedAt)}</small></td>
           <td data-label="角色">{roleNames[item.role]}</td>
           <td data-label="狀態"><span className={`status-tag ${item.enabled ? "user-enabled" : "user-disabled"}`}>{item.enabled ? "啟用中" : "已停用"}</span></td>
-          <td data-label="操作"><div className="user-row-actions"><button className="button button-secondary" disabled={busy} aria-label={`編輯 ${item.username} 的權限`} onClick={() => openEditor("edit", item)}>編輯權限</button>{item.id !== user.id && <button className="button button-secondary" disabled={busy} aria-label={`重設 ${item.username} 的密碼`} onClick={() => openEditor("password", item)}>重設密碼</button>}</div></td>
+          <td data-label="操作"><div className="user-row-actions"><button className="button button-secondary" disabled={busy} aria-label={`編輯 ${item.username} 的權限`} onClick={() => openEditor("edit", item)}>編輯權限</button></div></td>
         </tr>)}</tbody></table></div>}
         <div className="users-pagination"><span aria-live="polite">第 {data?.totalPages ? page + 1 : 0} / {data?.totalPages ?? 0} 頁</span><div><button className="button button-secondary" disabled={loading || busy || page === 0} onClick={() => setPage((value) => value - 1)}>上一頁</button><button className="button button-secondary" disabled={loading || busy || !data || page + 1 >= data.totalPages} onClick={() => setPage((value) => value + 1)}>下一頁</button></div></div>
       </section>
@@ -141,7 +140,7 @@ export function UsersPage({ user }: { user: User }) {
         <form onSubmit={(event) => void submit(event)}><fieldset disabled={busy || conflict}>
           {mode === "create" && <label className="field-label" htmlFor="new-user-username">帳號<input id="new-user-username" name="new-user-username" autoComplete="off" required maxLength={80} value={username} onChange={(event) => setUsername(event.target.value)} aria-describedby="username-help" /><small id="username-help">英數字開頭，可含句點、底線、連字號，最多 80 字元。建立後無法變更。</small></label>}
           {(mode === "create" || mode === "edit") && <>
-            <label className="field-label">角色<select value={role} disabled={mode === "edit" && isSelf} onChange={(event) => setRole(event.target.value as UserRole)}>{roles.map((value) => <option key={value} value={value}>{roleNames[value]}</option>)}</select><small>產線人員可查詢；工程師可新增維修；管理者可管理帳號及系統。</small></label>
+            <label className="field-label">角色<select value={role} disabled={mode === "edit" && isSelf} onChange={(event) => setRole(event.target.value as UserRole)}>{roles.map((value) => <option key={value} value={value}>{roleNames[value]}</option>)}</select><small>操作員可報修與查詢；工程師可接手、維修及確認交付；管理者可管理帳號及系統。</small></label>
             {mode === "edit" && <label className="field-label">帳號狀態<select value={enabled ? "enabled" : "disabled"} disabled={isSelf} onChange={(event) => setEnabled(event.target.value === "enabled")}><option value="enabled">啟用</option><option value="disabled">停用</option></select><small>停用會中止原有登入，不會刪除維修紀錄。</small></label>}
             {isSelf && <p className="user-form-context">為保留管理入口，無法調整自己的角色或停用自己。更改本人密碼請使用右上角「更改密碼」。</p>}
           </>}
@@ -152,7 +151,7 @@ export function UsersPage({ user }: { user: User }) {
           </>}
           {mode === "delete" && <><p className="user-form-context">永久刪除後，帳號與登入資格無法復原；歷史維修、對話及稽核資料保留，且無法再以此帳號存取。</p><label className="field-label" htmlFor="delete-user-confirmation">請輸入帳號 {selected?.username} 確認刪除<input id="delete-user-confirmation" autoComplete="off" required maxLength={80} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} /></label></>}
           <div className="user-editor-actions"><button className={`button ${mode === "password" || mode === "delete" ? "button-warning" : "button-primary"}`} disabled={busy || conflict || (mode === "edit" && isSelf)}>{busy ? "正在儲存…" : mode === "create" ? "建立使用者" : mode === "password" ? `確認重設 ${selected?.username} 的密碼` : mode === "delete" ? "永久刪除帳號" : "儲存帳號設定"}</button><button type="button" className="button button-secondary" disabled={busy} onClick={closeEditor}>取消</button></div>
-        </fieldset></form>{mode === "edit" && !isSelf && <button type="button" className="button button-warning" disabled={busy} onClick={() => openEditor("delete", selected)}>永久刪除帳號</button>}
+        </fieldset></form>{mode === "edit" && !isSelf && <details className="fluid-account-actions"><summary>其他帳號操作</summary><button type="button" className="button button-secondary" disabled={busy} onClick={()=>openEditor("password",selected)}>重設密碼</button><button type="button" className="button button-warning" disabled={busy} onClick={()=>openEditor("delete",selected)}>永久刪除帳號</button></details>}
       </section>}
     </div>
   </main>;

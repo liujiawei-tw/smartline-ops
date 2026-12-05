@@ -72,6 +72,8 @@ public class IndustrialService {
         }
         boolean runSequenceGap = snapshot.sequence() - current.lastSequence() > 1;
 
+        List<String> changedEquipment = new ArrayList<>();
+        List<String> changedAlarms = new ArrayList<>();
         for (ApiDtos.EquipmentSnapshot equipment : snapshot.equipment()) {
             EquipmentRef ref = equipmentRef(equipment.equipmentCode());
             validateOperatingState(equipment.operatingState());
@@ -99,6 +101,8 @@ public class IndustrialService {
                     throw ApiException.invalid("同一設備快照不可重複包含相同故障代碼。");
                 }
             }
+            changedEquipment.add(equipment.equipmentCode());
+            if (!existing.keySet().equals(incoming.keySet())) changedAlarms.add(equipment.equipmentCode());
             // 快照是完整 active 集合；省略代表解除，清除時間只採本次觀測時間，不推估缺口內的時間。
             for (Map.Entry<String, ExistingAlarm> entry : existing.entrySet()) {
                 if (!incoming.containsKey(entry.getKey())) {
@@ -136,7 +140,7 @@ public class IndustrialService {
                 snapshot.sequence());
         jdbcTemplate.update("INSERT INTO industrial_event_receipts(event_id,run_id,received_at) VALUES (?,?,now())",
                 snapshot.eventId(), snapshot.runId());
-        eventPublisher.publishEvent(new IndustrialSnapshotAccepted(snapshot.eventId(), snapshot.sequence()));
+        eventPublisher.publishEvent(new IndustrialSnapshotAccepted(snapshot.eventId(), snapshot.sequence(), List.copyOf(changedEquipment), List.copyOf(changedAlarms)));
         return new ApiDtos.SnapshotAck(snapshot.eventId(), true, false);
     }
 
@@ -146,8 +150,14 @@ public class IndustrialService {
 
     /** 對話確認僅能解除預覽中的同一次警報，避免復發警報被舊確認清除。 */
     public ApiDtos.CommandResponse sendCommand(ApiDtos.CommandRequest request, Map<String,String> expectedOccurrences) {
+        return sendCommand(UUID.randomUUID(), request, expectedOccurrences);
+    }
+
+    /** 由持久化操作回執提供穩定命令 ID；重試同一工作流程請求不得產生新命令身分。 */
+    public ApiDtos.CommandResponse sendCommand(UUID commandId, ApiDtos.CommandRequest request,
+                                                Map<String,String> expectedOccurrences) {
+        if (commandId == null) throw ApiException.invalid("commandId 為必填。");
         validateCommand(request);
-        UUID commandId = UUID.randomUUID();
         Map<String, Object> payload = new HashMap<>();
         payload.put("commandId", commandId);
         payload.put("command", request.command());
@@ -163,7 +173,9 @@ public class IndustrialService {
                         throw ApiException.unavailable("工業模擬服務目前無法接受命令。");
                     }).toEntity(Map.class);
             Object accepted = response.getBody() == null ? null : response.getBody().get("accepted");
-            if (!Boolean.TRUE.equals(accepted)) {
+            Object echoedId = response.getBody() == null ? null : response.getBody().get("commandId");
+            // 不接受其他命令的回覆；未知回覆交由持久回執續作核對。
+            if (!Boolean.TRUE.equals(accepted) || !commandId.toString().equals(String.valueOf(echoedId))) {
                 log.warn("工業模擬服務回覆未接受 status={} bodyPresent={}", response.getStatusCode().value(), response.getBody() != null);
                 throw ApiException.unavailable("工業模擬服務尚未接受命令。");
             }
@@ -175,6 +187,28 @@ public class IndustrialService {
             throw ApiException.unavailable("工業模擬服務目前無法連線。");
         }
     }
+
+    /** 查得工業端已持久化的終態，或原子封存尚未到達的命令 ID。通訊不明時不能推定終態。 */
+    public CommandEvidence reconcileCommand(UUID commandId) {
+        if (commandId == null) return null;
+        try {
+            var response = industrialRestClient.post().uri("/dashboard/industrial/commands")
+                    .header("X-Industrial-Secret", properties.getSecurity().getIndustrialSecret())
+                    .body(Map.of("command","RECONCILE_CONTROL","commandId",commandId.toString()))
+                    .retrieve().toEntity(Map.class);
+            Map<?,?> body=response.getBody();
+            if(body==null || !commandId.toString().equals(body.get("commandId"))
+                    || !(body.get("outcome") instanceof String outcome) || !Set.of("APPLIED","SEALED").contains(outcome)
+                    || !(body.get("runId") instanceof String run) || !(body.get("sequence") instanceof Number sequence)
+                    || sequence.longValue()<0) return null;
+            return new CommandEvidence(outcome, UUID.fromString(run), sequence.longValue());
+        } catch (Exception cause) {
+            // 舊版工業端、斷線及不完整回覆一律保留 PENDING；不可盲目重送控制。
+            return null;
+        }
+    }
+
+    public record CommandEvidence(String outcome, UUID runId, long sequence) { }
 
     private String safeExceptionMessage(Exception exception) {
         String message = exception.getMessage();

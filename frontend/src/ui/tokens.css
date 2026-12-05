@@ -1,0 +1,33 @@
+/* SmartLine-Ops：唯一的全站設計 token。角色只調整密度，不另建品牌。 */
+:root {
+  font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+  color: var(--ink); background: var(--canvas);
+  font-synthesis: none; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased;
+  --navy: #172C34; --navy-soft: #315059;
+  --teal: #087C78; --teal-hover: #06615E; --teal-light: #E4F2F0;
+  --canvas: #F1F3F5; --card: #FFFFFF; --ink: #172C34; --muted: #596C79;
+  --muted-light: #748693; --line: #DCE3E8;
+  --red: #D13B36; --red-light: #FDECEC;
+  --amber: #A65F08; --amber-light: #FFF3DF;
+  --green: #19734C; --green-light: #E5F4EB;
+  --blue: #2864AE; --blue-light: #EAF1FC;
+  --shadow: none;
+  --focus-color: var(--teal); --focus-width: 2px; --focus-offset: 3px;
+  --text-title: clamp(28px,3vw,34px); --text-section: 18px;
+  --radius: 16px; --control-radius: 10px;
+  --field-bg: #F9FBFC; --field-border: #B8C6CE; --field-hover: #839AA5;
+  --field-placeholder: #627783; --field-disabled: #E9EEF1; --field-focus: #087C78;
+  --field-padding: 12px; --field-ring: rgb(8 124 120 / 12%);
+  --text-body: 16px; --text-small: 13px; --control-font: 15px;
+  --control-height: 44px; --primary-height: 48px;
+  --space-xs: 4px; --space-sm: 8px; --space-md: 12px; --space-lg: 16px; --space-xl: 24px;
+  --task-dock-space: calc(138px + env(safe-area-inset-bottom, 0px));
+}
+.role-admin { --text-body:14px; --text-small:12px; --control-font:14px; --control-height:40px; --primary-height:44px; }
+.role-engineer,.app-frame-task { --text-body:16px; --text-small:13px; --control-font:15px; --control-height:48px; --primary-height:56px; }
+.role-operator { --text-body:17px; --text-small:14px; --control-font:16px; --control-height:48px; --primary-height:52px; }
+@media(max-width:767px) {
+  :root,.role-admin { --control-height:48px; --primary-height:52px; }
+  .role-engineer,.app-frame-task { --text-body:16px; --control-height:48px; --primary-height:56px; }
+  .role-operator { --control-height:52px; --primary-height:56px; }
+}

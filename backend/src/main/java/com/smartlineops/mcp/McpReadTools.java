@@ -121,7 +121,7 @@ public class McpReadTools {
     public Map<String, Object> getMaintenanceRecord(@McpToolParam(description = "維修紀錄 UUID 或編號，例如 MR-0001") String recordId) {
         String reference = maintenanceReference(recordId);
         List<Map<String, Object>> records = jdbcTemplate.queryForList("""
-                SELECT r.id,r.record_no,r.incident_id,i.incident_no,r.cause_status,r.confirmed_cause,r.action_taken,
+                SELECT r.id,r.record_no,r.incident_id,i.incident_no,r.cause_status,r.confirmed_cause,r.action_taken,r.report_notes,
                        r.result,r.started_at,r.finished_at,r.downtime_minutes,r.confirmed_at,
                        e.code AS equipment_code,m.code AS model_code,
                        COALESCE((SELECT jsonb_agg(jsonb_build_object('occurrenceId',f.occurrence_id,'code',fc.code,
@@ -146,7 +146,7 @@ public class McpReadTools {
                            JOIN fault_codes fc ON fc.id=f.fault_code_id WHERE link.incident_id=i.id),'[]'::jsonb) AS alarms,
                        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',r.id,'record_no',r.record_no,
                            'cause_status',r.cause_status,'confirmed_cause',r.confirmed_cause,'action_taken',r.action_taken,
-                           'result',r.result,'confirmed_at',r.confirmed_at,'downtime_minutes',r.downtime_minutes)
+                           'report_notes',r.report_notes,'result',r.result,'confirmed_at',r.confirmed_at,'downtime_minutes',r.downtime_minutes)
                            ORDER BY r.confirmed_at,r.id) FROM maintenance_records r WHERE r.incident_id=i.id),'[]'::jsonb) AS records
                   FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id
                   JOIN equipment_models m ON m.id=e.model_id
@@ -205,7 +205,7 @@ public class McpReadTools {
         int maxResults = limit == null ? 5 : limit;
         if (maxResults < 1 || maxResults > 5) throw ApiException.invalid("limit 必須介於 1 到 5。");
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
-                SELECT r.id,r.record_no,r.cause_status,r.confirmed_cause,r.action_taken,r.result,r.downtime_minutes,
+                SELECT r.id,r.record_no,r.cause_status,r.confirmed_cause,r.action_taken,r.report_notes,r.result,r.downtime_minutes,
                        r.confirmed_at,e.code AS equipment_code,m.code AS model_code,
                        COALESCE((SELECT jsonb_agg(fc.code ORDER BY fc.code) FROM maintenance_record_fault_events rf
                            JOIN fault_events f ON f.id=rf.fault_event_id JOIN fault_codes fc ON fc.id=f.fault_code_id

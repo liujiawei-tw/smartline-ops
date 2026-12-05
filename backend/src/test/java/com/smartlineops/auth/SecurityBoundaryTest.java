@@ -35,10 +35,16 @@ class SecurityBoundaryTest {
     @MockitoBean private JdbcTemplate jdbcTemplate;
 
     @Test
-    void authenticatedReadersCanGetKnowledgeButCannotMutateIt() throws Exception {
-        mockMvc.perform(get("/api/knowledge/items").with(user("viewer").roles("VIEWER")))
+    void operatorsCanReadAndReportButCannotPerformEngineeringWrites() throws Exception {
+        mockMvc.perform(get("/api/knowledge/items").with(user("operator").roles("OPERATOR")))
                 .andExpect(status().isOk());
-        mockMvc.perform(post("/api/knowledge/items").with(user("viewer").roles("VIEWER")).with(csrf()))
+        mockMvc.perform(get("/api/incidents").with(user("operator").roles("OPERATOR")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/maintenance/records").with(user("operator").roles("OPERATOR")))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/maintenance/requests").with(user("operator").roles("OPERATOR")).with(csrf()))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/knowledge/items").with(user("operator").roles("OPERATOR")).with(csrf()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/knowledge/items").with(user("admin").roles("ADMIN")))
                 .andExpect(status().isForbidden());
@@ -50,7 +56,7 @@ class SecurityBoundaryTest {
     void engineerCanManageMaintenanceAndSimulate() throws Exception {
         mockMvc.perform(post("/api/maintenance/probe").with(user("engineer").roles("ENGINEER")).with(csrf()))
                 .andExpect(status().isOk());
-        mockMvc.perform(post("/api/maintenance/probe").with(user("viewer").roles("VIEWER")).with(csrf()))
+        mockMvc.perform(post("/api/maintenance/probe").with(user("operator").roles("OPERATOR")).with(csrf()))
                 .andExpect(status().isForbidden());
         mockMvc.perform(post("/api/simulation/probe").with(user("engineer").roles("ENGINEER")).with(csrf()))
                 .andExpect(status().isOk());
@@ -62,7 +68,7 @@ class SecurityBoundaryTest {
     void unauthenticatedApiRequestsReturn401WhileInsufficientRolesRemain403() throws Exception {
         mockMvc.perform(get("/api/auth/me"))
                 .andExpect(status().isUnauthorized());
-        mockMvc.perform(post("/api/simulation/probe").with(user("viewer").roles("VIEWER")).with(csrf()))
+        mockMvc.perform(post("/api/simulation/probe").with(user("operator").roles("OPERATOR")).with(csrf()))
                 .andExpect(status().isForbidden());
     }
 
@@ -74,11 +80,20 @@ class SecurityBoundaryTest {
         @GetMapping("/api/knowledge/items")
         String readKnowledge() { return "ok"; }
 
+        @GetMapping("/api/incidents")
+        String readIncidents() { return "ok"; }
+
+        @GetMapping("/api/maintenance/records")
+        String readRecords() { return "ok"; }
+
         @PostMapping("/api/knowledge/items")
         String writeKnowledge() { return "ok"; }
 
         @PostMapping("/api/maintenance/probe")
         String maintenance() { return "ok"; }
+
+        @PostMapping("/api/maintenance/requests")
+        String requestMaintenance() { return "ok"; }
 
         @PostMapping("/api/simulation/probe")
         String simulation() { return "ok"; }

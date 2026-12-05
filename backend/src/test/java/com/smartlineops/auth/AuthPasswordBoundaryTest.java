@@ -47,7 +47,7 @@ class AuthPasswordBoundaryTest {
         mockMvc.perform(post("/api/auth/password").contentType("application/json").content(payload).with(csrf()))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/auth/password").contentType("application/json").content(payload)
-                        .with(user("viewer").roles("VIEWER")))
+                        .with(user("operator").roles("OPERATOR")))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(passwordService);
     }
@@ -56,7 +56,7 @@ class AuthPasswordBoundaryTest {
     void anySignedInRoleCanChangeOwnPasswordIncludingWhitespace() throws Exception {
         mockMvc.perform(post("/api/auth/password").contentType("application/json")
                         .content("{\"currentPassword\":\"existing-long-password\",\"newPassword\":\"    \"}")
-                        .with(user("viewer").roles("VIEWER")).with(csrf()))
+                        .with(user("operator").roles("OPERATOR")).with(csrf()))
                 .andExpect(status().isNoContent());
         verify(passwordService).changePassword(any(), eq("existing-long-password"), eq("    "));
     }

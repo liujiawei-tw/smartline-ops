@@ -1,8 +1,17 @@
 # SmartLine-Ops — MVP V5.0 專案計畫暨開發交接規格
 
+## 現行交接摘要（2026-12-05）
+
+2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。
+
+- 本輪功能分支 `feature/maintenance-workflow-refinement` 整合目標 main；後續依授權開發分支執行。舊文件中的 main 起新分支、V1 原型、VIEWER、強制排查及獨立報告 UI 不再是現行設計依據。
+- ADMIN 工廠總覽／ENGINEER 我的工作／OPERATOR 設備狀況，使用同一設計 token。案件採情境式工作區，桌面設備與工作並列、選用右側 AI；手機工作／設備／AI／成果。
+- 工作紀錄持續累積；核對時保留草稿及上下文，正文優先，AI 僅整理當前文字，故障原因與已核實原因皆由目前「實際維修內容」自動擷取，僅唯讀顯示；不得另設輸入、語音欄位或原因確認按鈕。修改正文即更新原因；無明確證據時保留尚未確認，不要求為此補填。擷取採保守文字規則，非任意自然語言均能辨識；不得以 AI 推測、歷史根因或設備恢復結果冒充已核實原因。人工在最終儲存時核對整份成果。既有正式紀錄不回寫。正式確認及交付安全由後端維持；直接正式紀錄 POST 已移除，既有歷史保留。
+- 現行程式索引、視覺規格、操作驗收見 [UI_UX_SPEC.md](ui-ux/UI_UX_SPEC.md)、[API.md](API.md)、[DEMO_RUNBOOK.md](DEMO_RUNBOOK.md)。過往 Phase 0–6 規格保留作為核心業務與技術背景，衝突以 EXECUTION_CONTRACT.md 的最新增量為準。
+
 - 中文名稱：智慧產線監控與 AI 設備維修平台
 - 版本：V5.0｜2026-12-02
-- 文件用途：獨立交接（Handoff），作為需求、架構、實作與驗收的唯一基準
+- 文件用途：原始產品與技術規格；現行交接須配合上方增量摘要與最新版執行契約
 - 狀態：本文件定義已收斂需求與架構；實際實作/驗收進度以 `docs/IMPLEMENTATION_STATUS.md` 為準。此文件中的規劃內容不宣稱實測成果。
 - 語言：介面、文件、必要程式註解使用台灣繁體中文；程式識別字、API、DB 使用英文
 - 專案正式名稱：SmartLine-Ops；repository：`liujiawei-tw/smartline-ops`；本機唯一根目錄：`C:\Users\z0976\OneDrive\桌面\dev-side\smartline-ops`；正式主機：Hetzner CX33 `159.69.186.207`。
@@ -322,7 +331,7 @@ ID 格式在 schema 固定為 UUID 或受限字串，不接受任意值；示意
 
 ## 12. 維修紀錄與回饋閉環
 
-一般表單欄位：設備、incident（可從未關聯警報建立）、關聯警報多選、原因狀態（CONFIRMED/UNCONFIRMED）、確認原因（確認時必填）、維修行為、結果（RESOLVED/PARTIAL/FAILED/UNKNOWN）、起訖/停機時間（未提供可空）、工程師、備註、回饋 helpful/comment。維修結果不代表強制設備恢復；模擬恢復由管理者操作，不由 AI 觸發。保存多次維修嘗試；只有已確認且結果適合的歷史案例作為已確認證據，未確認/失敗可以查詢但清楚標籤。
+一般表單欄位（現行增量優先）：設備、incident（可從未關聯警報建立）、關聯警報多選、實際維修內容（衍生原因狀態及核實原因，無獨立輸入）、結果（RESOLVED/PARTIAL/FAILED/UNKNOWN）、起訖/停機時間（未提供可空）、工程師、備註、回饋 helpful/comment。維修結果不代表強制設備恢復；模擬恢復由管理者操作，不由 AI 觸發。保存多次維修嘗試；只有已確認且結果適合的歷史案例作為已確認證據，未確認/失敗可以查詢但清楚標籤。
 
 自然語言範例：「CV-001 已經修好了，工程師確認是異物造成機構阻塞，清除後測試運轉正常，停機25分鐘，AI第一個方向有幫助。」Gemini 只擷取使用者提供的事實與合法上下文，不能將 AI 先前猜測當成使用者確認；缺必填欄位詢問。產生 draft → UI 表單預覽（可修改）→ 使用者按確認 → backend 驗證 draft/user/version/權限 → MCP 寫入 → 顯示 record number；取消/過期不寫入。若重複確認，回原紀錄，不建立兩筆。若使用者說「幫我建立」也必須先預覽確認。回饋可獨立或與紀錄一起建立，保留對應診斷 message/incident。
 

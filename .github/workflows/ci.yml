@@ -34,7 +34,16 @@ jobs:
 
       - name: 驗證後端
         shell: pwsh
-        run: .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package
+        run: |
+          # 只重試 Maven Wrapper 下載失敗，程式編譯與測試失敗立即中止。
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $output = & .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package 2>&1
+            $exitCode = $LASTEXITCODE
+            $output | ForEach-Object { Write-Host $_ }
+            if ($exitCode -eq 0) { exit 0 }
+            if (($output | Out-String) -notmatch 'Cannot start maven from wrapper' -or $attempt -eq 3) { exit $exitCode }
+            Start-Sleep -Seconds (5 * $attempt)
+          }
 
       - name: 驗證前端
         shell: pwsh
@@ -42,6 +51,7 @@ jobs:
         run: |
           npm ci
           npm run build
+          node --test test/report-content.test.mjs
           npm audit --audit-level=high
 
       - name: 驗證合成資料
@@ -52,9 +62,65 @@ jobs:
         shell: pwsh
         run: node --check industrial/fuxa/start.cjs
 
+  migration-history:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 驗證既有 V1-V13 歷史檔名與 checksum
+        run: python3 scripts/restore-migration-history.py --verify-only
+
+  browser-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: [migration-history]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝隔離瀏覽器驗收工具
+        run: |
+          python -m pip install playwright==1.51.0 bcrypt==4.3.0
+          python -m playwright install --with-deps chromium
+      - name: 啟動真實四服務（獨立 CI runner，不連正式端）
+        shell: bash
+        run: |
+          umask 077
+          for name in DB_PASSWORD INDUSTRIAL_SHARED_SECRET MCP_INTERNAL_SECRET APP_SESSION_SECRET FUXA_ADMIN_PASSWORD FUXA_SECRET_CODE; do
+            secret=$(openssl rand -hex 32)
+            echo "::add-mask::$secret"
+            printf '%s=%s\n' "$name" "$secret" >> .env
+          done
+          # Linux bind mount 會覆蓋映像內預先設定的目錄權限；只準備隔離 runner 的新資料目錄。
+          sudo install -d -m 0750 -o 10001 -g 10001 data/knowledge
+          docker compose up -d --build
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:18080/api/auth/csrf >/dev/null; then exit 0; fi
+            sleep 3
+          done
+          docker compose logs --tail=100 backend
+          exit 1
+      - name: 三角色真實瀏覽器操作與 RWD 驗收
+        run: python -u scripts/validate/fluid-browser-acceptance.py
+      - name: 保存啟動及驗收失敗診斷
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=180 backend
+      - name: 保存截圖及真實驗收結果
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluid-browser-acceptance
+          path: qa-artifacts/
+          if-no-files-found: warn
+      - name: 隔離環境停止服務
+        if: always()
+        run: if [ -f .env ]; then docker compose stop; fi
+
   publish-images:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')
-    needs: verify
+    needs: [verify, migration-history, browser-acceptance]
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -20,7 +20,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Service
 @RequiredArgsConstructor
 public class UserManagementService {
-    private static final Set<String> ROLES = Set.of("ADMIN", "ENGINEER", "VIEWER");
+    private static final Set<String> ROLES = Set.of("ADMIN", "ENGINEER", "OPERATOR");
     private static final String COLUMNS = "id,username,role,enabled,auth_version,created_at,updated_at";
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
@@ -28,6 +28,7 @@ public class UserManagementService {
 
     public ApiDtos.PageResponse<ManagedUser> list(int page, int size, String query, Authentication authentication) {
         requireAdmin(authentication);
+        actorId(authentication, false);
         if (page < 0 || size < 1 || size > 100 || (query != null && query.length() > 80)) throw ApiException.invalid("查詢條件超出允許範圍。");
         String search = query == null ? "" : query.trim();
         Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users WHERE position(lower(?) in lower(username))>0", Long.class, search);
@@ -151,9 +152,15 @@ public class UserManagementService {
         jdbcTemplate.query("SELECT pg_advisory_xact_lock(hashtext('smartlineops.user-management'))", (ResultSetExtractor<Void>) rs -> null);
     }
 
-    private UUID actorId(Authentication authentication) {
-        UUID id = jdbcTemplate.query("SELECT id FROM app_users WHERE username=? AND role='ADMIN' AND enabled=true",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, authentication.getName());
+    private UUID actorId(Authentication authentication) { return actorId(authentication, true); }
+
+    private UUID actorId(Authentication authentication, boolean lock) {
+        if (!(authentication.getPrincipal() instanceof DatabaseUserDetails principal))
+            throw ApiException.forbidden("管理員登入身分已失效，請重新登入。");
+        // 等待管理交易鎖後再核對原帳號及版本，避免同名重建或權限變更後執行舊要求。
+        UUID id = jdbcTemplate.query("SELECT id FROM app_users WHERE id=? AND username=? AND role='ADMIN' AND enabled=true AND auth_version=?"
+                        + (lock ? " FOR UPDATE" : ""),
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, principal.getUserId(), principal.getUsername(), principal.getAuthVersion());
         if (id == null) throw ApiException.forbidden("管理員權限已失效，請重新登入。");
         return id;
     }
@@ -169,7 +176,7 @@ public class UserManagementService {
         if (authentication == null || !authentication.isAuthenticated() || authentication.getAuthorities().stream()
                 .noneMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN"))) throw ApiException.forbidden("此操作僅限管理員。");
     }
-    private void validateRole(String role) { if (role == null || !ROLES.contains(role)) throw ApiException.invalid("角色必須為 ADMIN、ENGINEER 或 VIEWER。"); }
+    private void validateRole(String role) { if (role == null || !ROLES.contains(role)) throw ApiException.invalid("角色必須為 ADMIN、ENGINEER 或 OPERATOR。"); }
     private void validatePassword(String value) { if (!PasswordPolicy.accepts(value)) throw ApiException.invalid("密碼請輸入 1–4 個字元，不限字元種類。"); }
     private void checkVersion(ManagedUser current, long version) { if (version < 0 || current.version() != version) throw ApiException.conflict("帳號資料已更新，請重新載入。"); }
 }

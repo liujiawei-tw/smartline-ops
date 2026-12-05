@@ -57,6 +57,6 @@ class SessionVersionFilterTest {
         when(jdbc.queryForObject(anyString(), eq(Integer.class), any(Object[].class))).thenReturn(1, 0);
         assertThat(registry.isValid(token)).isTrue();
         assertThat(registry.isValid(token)).isFalse();
-        verify(jdbc, times(2)).queryForObject(contains("auth_version=?"), eq(Integer.class), eq("operator"), eq("ENGINEER"), eq(4L));
+        verify(jdbc, times(2)).queryForObject(contains("auth_version=?"), eq(Integer.class), eq(user.getUserId()), eq("operator"), eq("ENGINEER"), eq(4L));
     }
 }

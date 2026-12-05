@@ -68,7 +68,7 @@ public class ChatService {
                 "limitations":{"type":"ARRAY","items":{"type":"STRING"}},
                 "missingFields":{"type":"ARRAY","items":{"type":"STRING"}},
                 "command":{"type":"OBJECT","properties":{
-                  "operation":{"type":"STRING","enum":["CREATE_INCIDENT","REPORT_REQUEST","QUERY_WORKFLOW","SAVE_WORK_NOTE","SAVE_DRAFT","SHOW_DRAFT","CONFIRM_RECORD","UPDATE_STATUS","PREVIEW_ALARM_CLEAR","CONFIRM_ALARM_CLEAR"]},
+                  "operation":{"type":"STRING","enum":["CREATE_INCIDENT","REPORT_REQUEST","SAVE_WORK_NOTE","SAVE_DRAFT","SHOW_DRAFT","CONFIRM_RECORD","UPDATE_STATUS","PREVIEW_ALARM_CLEAR","CONFIRM_ALARM_CLEAR"]},
                   "speechAct":{"type":"STRING","enum":["REQUEST","CONFIRM","REPORT","NONE"]},
                   "evidenceQuote":{"type":"STRING"},
                   "payload":{"type":"OBJECT","properties":{
@@ -96,7 +96,7 @@ public class ChatService {
     // 唯讀能力白名單；不得用問題文字選擇工具。
     private static final Set<String> READ_TOOLS = Set.of("list_production_lines","get_equipment_info","list_active_alarms",
             "get_equipment_telemetry","get_fault_code_info","get_maintenance_incident","list_maintenance_incidents",
-            "get_maintenance_record","find_similar_maintenance_records","list_maintenance_records","get_maintenance_workflow");
+            "get_maintenance_record","find_similar_maintenance_records","list_maintenance_records","get_maintenance_workflow","list_alarm_history");
     @org.springframework.beans.factory.annotation.Value("${smartlineops.diagnosis.max-tool-calls:10}")
     private int maxToolCalls = 10;
     @org.springframework.beans.factory.annotation.Value("${smartlineops.llm.request-timeout-seconds:90}")
@@ -250,7 +250,8 @@ public class ChatService {
         lookedUp.addAll(queriedIncidents.keySet());
         List<Map<String,Object>> activeAlarms = List.of();
         // 僅用模型主動取得的結果核對寫入目標，不額外調度唯讀工具。
-        if ("COMMAND".equals(result.get("type"))) {
+        if ("COMMAND".equals(result.get("type")) && Set.of("REQUEST","CONFIRM","REPORT").contains(text(asMap(result.get("command")).get("speechAct")))
+                && containsQuote(request.text(), asMap(result.get("command")).get("evidenceQuote"))) {
             Map<String,Object> proposed = asMap(asMap(result.get("command")).get("payload"));
             String inferred = blankToNull(text(proposed.get("equipmentCode")));
             String targetId = blankToNull(text(proposed.get("incidentId")));
@@ -581,12 +582,12 @@ public class ChatService {
                 僅回傳一個 JSON object，不要 Markdown code fence。type 為 ANSWER 時含 text；有設備警報需診斷時 type 為 DIAGNOSIS 並含 summary、possibleCauses（含 priority/cause/reason/check）、recommendedActions、limitations；資訊缺失時 type 為 NEEDS_INFO 並含 text、missingFields。
                 維修事件是報修案件（INC），維修紀錄是一次處理（MR），草稿是尚未正式提交的維修紀錄。
                 自然語言維修操作回 type COMMAND, command:{operation,speechAct,evidenceQuote,payload,status,closeRequested,closeQuote,recoveryQuote,clarification}。
-                speechAct 必填 REQUEST（請求操作，包括「可以幫我…嗎」）、CONFIRM（承接上一輪明確待確認操作的「好」「對」「就這台」）、REPORT（回報目前案件進度）、NONE（否定、教學詢問、假設或歧義，不能操作）。evidenceQuote 必須逐字引用本輪使用者表達此意圖的一段原話，不可引用歷史或文件。operation 可為 CREATE_INCIDENT、REPORT_REQUEST（產線使用者明確報修或追加現場觀察；不建立維修草稿）、，或工程師專用的 SAVE_WORK_NOTE（僅提出本輪已實際完成的工作文字候選，由使用者確認後寫入工作紀錄；不是正式維修報告）、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR。產線使用者說「不用存草稿」或只是詢問如何處理時不得建立草稿或新增報修。
+                speechAct 必填 REQUEST（請求操作，包括「可以幫我…嗎」）、CONFIRM（承接上一輪明確待確認操作的「好」「對」「就這台」）、REPORT（回報目前案件進度）、NONE（否定、教學詢問、假設或歧義，不能操作）。evidenceQuote 必須逐字引用本輪使用者表達此意圖的一段原話，不可引用歷史或文件。operation 可為 CREATE_INCIDENT、REPORT_REQUEST（產線使用者明確報修或追加現場觀察；不建立維修草稿），或工程師專用的 SAVE_WORK_NOTE（僅提出本輪已實際完成的工作文字候選，由使用者確認後寫入工作紀錄；不是正式維修報告）、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR。產線使用者說「不用存草稿」或只是詢問如何處理時不得建立草稿或新增報修。
                 currentRole 為 OPERATOR 時，僅能 REPORT_REQUEST（需本輪明確報修／回報）；只查詢使用唯讀工具及實際 blockers，不修改草稿、不呼叫任何寫入工具、不提供解除或復機操作。OPERATOR 回報觀察時保留原文，不能將其改寫為已執行維修。
                 先綜合 conversation、currentEquipmentCode、currentIncidentId、pendingDraft 理解本輪意圖，不能要求使用者照固定句型或重複已知設備／案件。指令與確認必須來自本輪；歷史只用於解讀指代、承接上一輪問題與提取使用者先前回報，不能重播舊指令。
                 使用者查詢「目前正式維修紀錄／正式記錄」時是查詢，不是查看草稿；以本輪維修事件或正式歷史工具結果回答。沒有正式紀錄就直接說尚未建立，並可補充目前草稿狀態。只有明確問「草稿／未提交內容」才用 SHOW_DRAFT。
                 不要用單一詞或問號判斷授權：「可以幫我報修嗎」是請求，「怎麼報修」是教學，「不要結案，先存草稿」只存草稿。設備代碼單獨出現可承接上一輪缺設備的待辦，否則視為查詢。
-                報修案件不需要維修原因或處理結果。已有目前案件時，使用者回報找到問題、處理方式、運行結果，即用 REPORT + SAVE_DRAFT 整理資訊，不能要求再說「修改」。使用者說修改報修單且內容是原因／處置／結果時，也用 SAVE_DRAFT；已存在草稿則修改同一份。僅說「修改」而沒內容時只問要改什麼。
+                報修案件不需要維修原因或處理結果。建立新案件或新草稿時，如需關聯警報且會話未指定，先自主查詢該設備的作用中警報，不能猜 occurrence UUID。已有目前案件時，使用者回報找到問題、處理方式、運行結果，即用 REPORT + SAVE_DRAFT 整理資訊，不能要求再說「修改」。使用者說修改報修單且內容是原因／處置／結果時，也用 SAVE_DRAFT；已存在草稿則修改同一份。僅說「修改」而沒內容時只問要改什麼。
                 SAVE_DRAFT 必須將使用者已核實的原因保留在 actionTaken 實際維修內容；若本輪只更正原因，更新正文相關句子並保留其他實際工作。不設獨立原因欄位，不輸出 causeStatus 或 confirmedCause。SAVE_DRAFT 若仍有用語歧義，clarification 只寫一個具體問題，保留原話於 notes；不要默默把錯字當已確認原因。NONE 的 clarification 可提供教學或具體澄清，不宣稱已執行任何操作。
                 已建立正式紀錄後，單純重複確認應回覆原紀錄編號，不得再建一筆；只有使用者明確補記另一次維修才建立新草稿。
                 正式紀錄需要本輪 REQUEST 或 CONFIRM，僅回報恢復或原因不得直接正式提交，也不得自行結案。若前輪已完整展示草稿並詢問是否建立，短答「好」「沒問題」即可 CONFIRM_RECORD；沒有明確待確認操作時要問具體問題。
@@ -793,6 +794,9 @@ public class ChatService {
                 String code=text(args.get("equipmentCode"));
                 if (code!=null) rememberAlarms(evidence,code,alarms);
             }
+            case "list_alarm_history" -> {
+                for (var alarm : mapList(body.get("alarms"))) if (alarm.get("occurrenceId") != null) sources.add(alarmSource(alarm));
+            }
             case "get_equipment_telemetry" -> addTelemetrySources(sources,output);
             case "get_maintenance_record","list_maintenance_records","find_similar_maintenance_records" -> addRecordSources(sources,output);
             case "get_maintenance_incident" -> {
@@ -828,7 +832,7 @@ public class ChatService {
     private JsonNode parseJsonWithOneRepair(ChatModel model, String system, String user, String response) {
         JsonNode parsed = tryParse(response);
         if (validStructuredResponse(parsed)) return parsed;
-        String repair = "請把以下回覆修正為符合系統要求的單一 JSON object，只回 JSON，不可補造證據。command 必須有 operation、speechAct、evidenceQuote；operation 可為 CREATE_INCIDENT、REPORT_REQUEST、QUERY_WORKFLOW、SAVE_WORK_NOTE、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR；payload 只能用 camelCase：equipmentCode,incidentId,description,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback，禁止 action_taken 等資料庫欄位名；未提供的欄位請省略，feedback 只能是 {helpful:boolean,comment:string} 物件或省略；status 只可為合法事件狀態或省略：\n" + truncate(response, 8000);
+        String repair = "請把以下回覆修正為符合系統要求的單一 JSON object，只回 JSON，不可補造證據。command 必須有 operation、speechAct、evidenceQuote；operation 可為 CREATE_INCIDENT、REPORT_REQUEST、SAVE_WORK_NOTE、SAVE_DRAFT、SHOW_DRAFT、CONFIRM_RECORD、UPDATE_STATUS、PREVIEW_ALARM_CLEAR、CONFIRM_ALARM_CLEAR；payload 只能用 camelCase：equipmentCode,incidentId,description,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback，禁止 action_taken 等資料庫欄位名；未提供的欄位請省略，feedback 只能是 {helpful:boolean,comment:string} 物件或省略；status 只可為合法事件狀態或省略：\n" + truncate(response, 8000);
         JsonNode repaired = tryParse(model.call(structuredPrompt(system, user + "\n\n" + repair))
                 .getResult().getOutput().getText());
         return validStructuredResponse(repaired) ? repaired : null;
@@ -851,7 +855,7 @@ public class ChatService {
         if (!"COMMAND".equals(type)) return true;
         JsonNode command = parsed.path("command");
         return command.isObject()
-                && Set.of("CREATE_INCIDENT", "REPORT_REQUEST", "QUERY_WORKFLOW", "SAVE_WORK_NOTE", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS", "PREVIEW_ALARM_CLEAR", "CONFIRM_ALARM_CLEAR").contains(command.path("operation").asText())
+                && Set.of("CREATE_INCIDENT", "REPORT_REQUEST", "SAVE_WORK_NOTE", "SAVE_DRAFT", "SHOW_DRAFT", "CONFIRM_RECORD", "UPDATE_STATUS", "PREVIEW_ALARM_CLEAR", "CONFIRM_ALARM_CLEAR").contains(command.path("operation").asText())
                 && Set.of("REQUEST", "CONFIRM", "REPORT", "NONE").contains(command.path("speechAct").asText())
                 && command.path("evidenceQuote").isTextual() && !command.path("evidenceQuote").asText().isBlank()
                 && validCommandFields(command)

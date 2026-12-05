@@ -125,11 +125,55 @@ public class McpReadTools {
         if (equipmentCode != null && !equipmentCode.isBlank()) {
             var equipment = monitoringService.equipment(equipmentCode);
             alarms = equipment.activeAlarms();
-            if (lineCode != null && !lineCode.isBlank() && !monitoringService.lines().lines().stream().anyMatch(line -> line.code().equals(lineCode)
-                    && line.equipment().stream().anyMatch(item -> item.code().equals(equipmentCode)))) alarms = List.of();
+            if (lineCode != null && !lineCode.isBlank() && !lineCode.equals(equipment.lineCode())) alarms = List.of();
         } else alarms = monitoringService.alarms("ACTIVE", lineCode, 0, 50).items();
         return output(alarms, alarms.stream().map(alarm -> "alarm:" + alarm.occurrenceId()).toList(), Instant.now(),
                 alarms.size() >= 50 ? List.of("結果可能截斷；不可據此推算全廠總數。") : List.of());
+    }
+
+    @McpTool(name = "list_alarm_history", description = "查詢目前或歷史警報 occurrence，支援精確設備、產線、故障代碼、狀態、發生日期、occurrence UUID；回傳總數及分頁。", generateOutputSchema = true)
+    public Map<String,Object> listAlarmHistory(
+            @McpToolParam(required = false, description = "設備代碼") String equipmentCode,
+            @McpToolParam(required = false, description = "產線代碼") String lineCode,
+            @McpToolParam(required = false, description = "故障代碼") String faultCode,
+            @McpToolParam(required = false, description = "ACTIVE 或 CLEARED；省略查全部") String status,
+            @McpToolParam(required = false, description = "警報 occurrence UUID") String occurrenceId,
+            @McpToolParam(required = false, description = "發生時間起點，含時區 ISO 8601") String from,
+            @McpToolParam(required = false, description = "發生時間終點（不含），含時區 ISO 8601") String to,
+            @McpToolParam(required = false, description = "從 0 開始的頁碼") Integer page,
+            @McpToolParam(required = false, description = "每頁 1 至 50 筆，預設 10") Integer limit) {
+        int index = page == null ? 0 : page, size = limit == null ? 10 : limit;
+        if (index < 0 || index > 10000 || size < 1 || size > 50) throw ApiException.invalid("分頁超出範圍。");
+        if (status != null && !Set.of("ACTIVE","CLEARED").contains(status)) throw ApiException.invalid("警報狀態不正確。");
+        UUID occurrence = null;
+        if (occurrenceId != null) {
+            try { occurrence = UUID.fromString(occurrenceId); }
+            catch (Exception ex) { throw ApiException.invalid("occurrenceId 必須為 UUID。"); }
+        }
+        var start = queryTime(from); var end = queryTime(to);
+        if (start != null && end != null && !start.before(end)) throw ApiException.invalid("時間起點須早於終點。");
+        String where = """
+                FROM fault_events f JOIN equipment e ON e.id=f.equipment_id
+                JOIN production_lines l ON l.id=e.line_id JOIN equipment_models m ON m.id=e.model_id
+                JOIN fault_codes fc ON fc.id=f.fault_code_id
+                WHERE (?::varchar IS NULL OR e.code=?) AND (?::varchar IS NULL OR l.code=?)
+                  AND (?::varchar IS NULL OR fc.code=?) AND (?::varchar IS NULL OR f.status=?)
+                  AND (?::uuid IS NULL OR f.occurrence_id=?)
+                  AND (?::timestamptz IS NULL OR f.raised_at>=?) AND (?::timestamptz IS NULL OR f.raised_at<?)
+                """;
+        Object[] args = {equipmentCode,equipmentCode,lineCode,lineCode,faultCode,faultCode,status,status,
+                occurrence,occurrence,start,start,end,end};
+        Long count = jdbcTemplate.queryForObject("SELECT count(*) " + where, Long.class, args);
+        List<Object> paged = new ArrayList<>(java.util.Arrays.asList(args)); paged.add(size); paged.add((long)index*size);
+        List<Map<String,Object>> rows = jdbcTemplate.queryForList("""
+                SELECT f.id, f.occurrence_id AS "occurrenceId",e.code AS "equipmentCode",m.code AS "modelCode",
+                       fc.code,fc.title,fc.severity,f.status,f.raised_at AS "raisedAt",f.cleared_at AS "clearedAt",
+                       f.incident_id AS "incidentId",f.evidence::text AS evidence
+                """ + where + " ORDER BY f.raised_at DESC,f.id ASC LIMIT ? OFFSET ?",paged.toArray());
+        long total = count == null ? 0L : count;
+        return output(Map.of("alarms",rows,"total",total,"page",index,"limit",size,"hasMore",(long)(index+1)*size<total),
+                rows.stream().map(row -> "alarm:"+row.get("occurrenceId")).toList(),Instant.now(),
+                rows.isEmpty()?List.of("沒有符合條件的警報。"):List.of("歷史事件不代表設備目前狀態；目前狀態請查設備快照。"));
     }
 
     @McpTool(name = "get_equipment_telemetry", description = "取得設備最近 1 至 60 分鐘的取樣；不回傳無上限資料。", generateOutputSchema = true)
@@ -171,18 +215,37 @@ public class McpReadTools {
         return output(incident, List.of("incident:" + incident.get("id")), Instant.now(), List.of());
     }
 
-    @McpTool(name = "list_maintenance_incidents", description = "查詢最近的維修事件供使用者選擇，可限定設備，最多五筆；不得自行猜測草稿應關聯的事件。", generateOutputSchema = true)
+    /** 保留舊 Java 呼叫介面。 */
+    public Map<String,Object> listMaintenanceIncidents(String equipmentCode,Integer limit) {
+        return listMaintenanceIncidents(equipmentCode,null,null,null,0,limit);
+    }
+
+    @McpTool(name = "list_maintenance_incidents", description = "精確查詢維修案件，按開立時間排序，支援設備、狀態、開立日期及分頁；回傳總數，每頁最多五筆。", generateOutputSchema = true)
     public Map<String, Object> listMaintenanceIncidents(
             @McpToolParam(required = false, description = "設備代碼") String equipmentCode,
-            @McpToolParam(required = false, description = "結果數 1 至 5") Integer limit) {
-        int max = maintenanceLimit(limit);
+            @McpToolParam(required = false, description = "OPEN、DIAGNOSING、IN_REPAIR、RESOLVED 或 CLOSED") String status,
+            @McpToolParam(required = false, description = "開立時間起點，含時區 ISO 8601") String from,
+            @McpToolParam(required = false, description = "開立時間終點（不含），含時區 ISO 8601") String to,
+            @McpToolParam(required = false, description = "從 0 開始的頁碼") Integer page,
+            @McpToolParam(required = false, description = "每頁 1 至 5 筆") Integer limit) {
+        int max = maintenanceLimit(limit), index = page == null ? 0 : page;
+        if (index < 0 || index > 10000) throw ApiException.invalid("分頁超出範圍。");
         String code = equipmentCode == null || equipmentCode.isBlank() ? null : equipmentCode.trim();
         if (code != null && !code.matches("(?:CV|RB|VS)-\\d{3}")) throw ApiException.invalid("設備代碼格式不正確。");
-        List<Map<String, Object>> incidents = jdbcTemplate.queryForList(incidentQuery()
-                        + " WHERE (?::varchar IS NULL OR e.code=?) ORDER BY i.opened_at DESC,i.id ASC LIMIT ?", code, code, max)
+        if (status != null && !Set.of("OPEN","DIAGNOSING","IN_REPAIR","RESOLVED","CLOSED").contains(status)) throw ApiException.invalid("案件狀態不正確。");
+        var start = queryTime(from); var end = queryTime(to);
+        if (start != null && end != null && !start.before(end)) throw ApiException.invalid("時間起點須早於終點。");
+        String where = " WHERE (?::varchar IS NULL OR e.code=?) AND (?::varchar IS NULL OR i.status=?)"
+                + " AND (?::timestamptz IS NULL OR i.opened_at>=?) AND (?::timestamptz IS NULL OR i.opened_at<?)";
+        Object[] args = {code,code,status,status,start,start,end,end};
+        Long count = jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_incidents i JOIN equipment e ON e.id=i.equipment_id" + where, Long.class,args);
+        List<Object> paged = new ArrayList<>(java.util.Arrays.asList(args)); paged.add(max); paged.add((long)index*max);
+        List<Map<String,Object>> incidents = jdbcTemplate.queryForList(incidentQuery()+where+" ORDER BY i.opened_at DESC,i.id ASC LIMIT ? OFFSET ?",paged.toArray())
                 .stream().map(this::normalizeAlarms).toList();
-        return output(Map.of("incidents", incidents), incidents.stream().map(row -> "incident:" + row.get("id")).toList(),
-                Instant.now(), incidents.isEmpty() ? List.of("沒有符合條件的維修事件。") : List.of());
+        long total = count == null ? 0L : count;
+        return output(Map.of("incidents",incidents,"total",total,"page",index,"limit",max,"hasMore",(long)(index+1)*max<total),
+                incidents.stream().map(row -> "incident:"+row.get("id")).toList(),Instant.now(),
+                incidents.isEmpty()?List.of("沒有符合條件的維修事件。"):List.of());
     }
 
     @McpTool(name = "get_maintenance_record", description = "依維修紀錄 UUID 或維修紀錄編號精確查詢已儲存的維修內容、確認原因、結果與關聯警報。", generateOutputSchema = true)

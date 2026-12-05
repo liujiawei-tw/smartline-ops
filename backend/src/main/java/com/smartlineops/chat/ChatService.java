@@ -514,13 +514,28 @@ public class ChatService {
                                 contextIncidentId = target;
                                 result.put("text", "已更新報修單 " + changed.incidentNo() + "，狀態：" + statusLabel(changed.status()) + "。");
                             }
-                        } else if (Set.of("SAVE_DRAFT", "CONFIRM_RECORD").contains(operation)) {
-                            if ("CONFIRM_RECORD".equals(operation) && pendingDraft != null
-                                    && !java.util.Objects.equals(lastPresentedDraftVersion(sessionId), pendingDraft.version())) {
+                        } else if ("CONFIRM_RECORD".equals(operation)) {
+                            // 確認輪只提交上一次展示的同一份草稿；模型本輪產生的欄位一律不得合併。
+                            if (pendingDraft == null || !wasLastPresentedDraft(sessionId, pendingDraft)) {
                                 result.put("type", "NEEDS_INFO");
-                                result.put("text", "維修草稿在上次核對後已有更新，請先查看目前完整內容，再確認是否建立正式紀錄。");
+                                result.put("text", "請先核對目前完整維修草稿，再確認建立正式紀錄。");
+                                draft = pendingDraft;
+                            } else if (uuid(pendingDraft.payload().get("incidentId")) == null
+                                    || !missingContent(pendingDraft).isEmpty()
+                                    || (target != null && !target.equals(uuid(pendingDraft.payload().get("incidentId"))))
+                                    || !java.util.Objects.equals(code, text(pendingDraft.payload().get("equipmentCode")))) {
+                                result.put("type", "NEEDS_INFO");
+                                result.put("text", "請先關聯正確案件並補齊維修成果，再核對完整內容。");
                                 draft = pendingDraft;
                             } else {
+                                var record = maintenanceConfirmationService.confirm(pendingDraft.id(), pendingDraft.version(), true, authentication);
+                                contextIncidentId = record.incidentId();
+                                var current = maintenanceService.getIncident(record.incidentId());
+                                result.put("text", "已建立正式維修紀錄 " + record.recordNo() + "，案件目前：" + statusLabel(current.status())
+                                        + "。如需結案，請在工作台核對最新交付狀態。");
+                                draft = null;
+                            }
+                        } else if ("SAVE_DRAFT".equals(operation)) {
                             if (pendingDraft != null && code.equals(text(pendingDraft.payload().get("equipmentCode")))) {
                                 Map<String,Object> merged = new LinkedHashMap<>(pendingDraft.payload()); merged.putAll(payload); payload = merged;
                             }
@@ -535,36 +550,12 @@ public class ChatService {
                             draftArgs.put("payload", payload);
                             draft = authorizedWrite(authentication, "save_maintenance_draft", draftArgs,
                                     ApiDtos.MaintenanceDraftResponse.class, traces);
-                            if (target == null && "CONFIRM_RECORD".equals(operation) && draft.missingFields().equals(List.of("incidentId"))) {
-                                var created = authorizedWrite(authentication, "create_maintenance_incident",
-                                        Map.of("equipmentCode", code, "alarmOccurrenceIds", requestedAlarmIds == null
-                                                ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList()
-                                                : requestedAlarmIds), ApiDtos.IncidentResponse.class, traces);
-                                target = created.id(); contextIncidentId = target;
-                                draft = authorizedWrite(authentication, "save_maintenance_draft",
-                                        Map.of("sessionId",sessionId.toString(),"incidentId",target.toString(),
-                                                "payload",Map.of("incidentId",target.toString())),
-                                        ApiDtos.MaintenanceDraftResponse.class, traces);
-                            }
                             List<String> missingContent = missingContent(draft);
-                            if ("CONFIRM_RECORD".equals(operation) && missingContent.isEmpty()) {
-                                var record = maintenanceConfirmationService.confirm(draft.id(), draft.version(), true, authentication);
-                                contextIncidentId = record.incidentId();
-                                String requestedStatus = text(command.get("status"));
-                                ApiDtos.IncidentResponse current = maintenanceService.getIncident(record.incidentId());
-                                result.put("text","已建立正式維修紀錄 " + record.recordNo() + "，設備 " + record.equipmentCode()
-                                        + "。實際處理：" + record.actionTaken() + "。案件目前：" + statusLabel(current.status()) + "。"
-                                        + ("CLOSED".equals(requestedStatus) ? "結案需在工作台確認最新設備交付狀態。" : ""));
-                                draft = null;
-                            } else {
-                                String clarification = text(command.get("clarification"));
-                                result.put("draftVersion", draft.version());
-                                result.put("text", "維修內容已整理成草稿，請核對下方資料。" +
-                                        (clarification != null && !clarification.isBlank() ? boundText(clarification, 1000)
-                                                : missingContent.isEmpty() ? "內容沒問題就告訴我，我會建立正式紀錄。"
-                                                : "還需要補充：" + missingContent.stream().map(this::fieldLabel).toList()));
-                            }
-                            }
+                            String clarification = text(command.get("clarification"));
+                            result.put("text", "維修內容已整理成草稿，請核對下方資料。"
+                                    + (clarification != null && !clarification.isBlank() ? boundText(clarification, 1000)
+                                    : missingContent.isEmpty() ? "內容沒問題就告訴我，我會建立正式紀錄。"
+                                    : "還需要補充：" + missingContent.stream().map(this::fieldLabel).toList()));
                         } else { result.put("type","NEEDS_INFO"); result.put("text","請明確說明要執行的維修操作。"); }
                     }
                 }
@@ -573,6 +564,10 @@ public class ChatService {
         UUID messageId = UUID.randomUUID();
         Instant now = Instant.now();
         Map<String, Object> stored = new LinkedHashMap<>(result);
+        if (draft != null && "PENDING".equals(draft.state())) {
+            stored.put("draftId", draft.id().toString());
+            stored.put("draftVersion", draft.version());
+        }
         stored.put("toolTrace", traces);
         jdbcTemplate.update("""
                 INSERT INTO chat_messages(id,session_id,role,content,structured_result,source_refs,created_at)
@@ -806,12 +801,13 @@ public class ChatService {
                 .anyMatch(message -> containsQuote(text(message.get("content")), command.get("recoveryQuote")));
     }
 
-    private Integer lastPresentedDraftVersion(UUID sessionId) {
-        return jdbcTemplate.query("""
-                SELECT structured_result->>'draftVersion' FROM chat_messages
-                 WHERE session_id=? AND role='ASSISTANT' AND jsonb_exists(structured_result,'draftVersion')
-                 ORDER BY created_at DESC LIMIT 1
-                """, rs -> rs.next() && rs.getString(1) != null ? Integer.valueOf(rs.getString(1)) : null, sessionId);
+    private boolean wasLastPresentedDraft(UUID sessionId, ApiDtos.MaintenanceDraftResponse draft) {
+        return Boolean.TRUE.equals(jdbcTemplate.query("""
+                SELECT structured_result->>'draftId' AS draft_id, structured_result->>'draftVersion' AS draft_version
+                  FROM chat_messages WHERE session_id=? AND role='ASSISTANT'
+                 ORDER BY created_at DESC,id DESC LIMIT 1
+                """, rs -> rs.next() && draft.id().toString().equals(rs.getString("draft_id"))
+                        && String.valueOf(draft.version()).equals(rs.getString("draft_version")), sessionId));
     }
 
     private List<String> missingContent(ApiDtos.MaintenanceDraftResponse draft) {

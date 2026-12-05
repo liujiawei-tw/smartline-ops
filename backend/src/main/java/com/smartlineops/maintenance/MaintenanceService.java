@@ -53,7 +53,7 @@ public class MaintenanceService {
                   FROM maintenance_drafts d
                   JOIN chat_sessions s ON s.id=?
                  WHERE d.user_id=? AND (
-                       (d.state='PENDING' AND d.expires_at>now() AND
+                       (d.state='PENDING' AND (d.expires_at>now() OR d.record_id IS NOT NULL) AND
                          ((s.incident_id IS NOT NULL AND d.incident_id=s.incident_id AND d.is_current)
                           OR (s.incident_id IS NULL AND d.incident_id IS NULL AND d.session_id=?)))
                        OR (d.state='CONFIRMED' AND d.record_id IS NOT NULL AND d.session_id=?
@@ -284,12 +284,25 @@ public class MaintenanceService {
                        a.occurred_at,a.payload,a.client_event_id
                   FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id
                  WHERE a.incident_id=? AND a.kind IN ('NOTE','CHECK_RESULT','REPORT_REQUESTED')
-                   AND (NOT EXISTS (SELECT 1 FROM maintenance_activity c WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED')
+                   AND NOT EXISTS (SELECT 1 FROM maintenance_activity c
+                         WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED'
+                           AND jsonb_exists(c.payload->'sourceActivityIds', a.id::text))
+                   AND (NOT EXISTS (SELECT 1 FROM maintenance_activity c WHERE c.incident_id=a.incident_id
+                                    AND c.kind='RECORD_CONFIRMED' AND NOT jsonb_exists(c.payload,'sourceActivityIds'))
                         OR (a.occurred_at,a.id) > (SELECT c.occurred_at,c.id FROM maintenance_activity c
                               WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED'
+                                AND NOT jsonb_exists(c.payload,'sourceActivityIds')
                               ORDER BY c.occurred_at DESC,c.id DESC LIMIT 1))
                  ORDER BY a.occurred_at,a.id
                 """, activityMapper(), incidentId);
+    }
+
+    private String reportSourceContent(ApiDtos.MaintenanceActivityResponse activity) {
+        Map<String, Object> payload = activity.payload();
+        String main = payload.get("text") instanceof String value ? value.trim()
+                : payload.get("description") instanceof String value ? value.trim() : "";
+        String note = "CHECK_RESULT".equals(activity.kind()) && payload.get("note") instanceof String value ? value.trim() : "";
+        return main.isEmpty() ? note : note.isEmpty() ? main : main + "；" + note;
     }
 
     public ActivitySave createActivity(UUID incidentId, ActivityCreate request, Authentication authentication) {
@@ -363,18 +376,10 @@ public class MaintenanceService {
             payload.put("alarmOccurrenceIds", incidentAlarmIds(incidentId).stream().map(UUID::toString).toList());
             payload.put("causeStatus", incident.causeStatus());
             if (incident.confirmedCause() != null) payload.put("confirmedCause", incident.confirmedCause());
-            List<WorkspacePrefillActivity> activities = jdbcTemplate.query("""
-                    SELECT a.id,a.kind,concat_ws('；', NULLIF(COALESCE(a.payload->>'text',a.payload->>'description',''),''),
-                           CASE WHEN a.kind='CHECK_RESULT' THEN NULLIF(a.payload->>'note','') END) AS content
-                      FROM maintenance_activity a
-                     WHERE a.incident_id=? AND a.kind IN ('NOTE','CHECK_RESULT','REPORT_REQUESTED')
-                       AND (NOT EXISTS (SELECT 1 FROM maintenance_activity c WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED')
-                            OR (a.occurred_at,a.id) > (SELECT c.occurred_at,c.id FROM maintenance_activity c
-                                  WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED'
-                                  ORDER BY c.occurred_at DESC,c.id DESC LIMIT 1))
-                       AND COALESCE(a.payload->>'text',a.payload->>'description',a.payload->>'note','') <> ''
-                     ORDER BY a.occurred_at,a.id
-                    """, (rs, row) -> new WorkspacePrefillActivity(rs.getObject("id", UUID.class),rs.getString("kind"),rs.getString("content")), incidentId);
+            // 草稿預填與最終確認共用同一個未核對來源集合。
+            List<WorkspacePrefillActivity> activities = reportSourceActivities(incidentId).stream()
+                    .map(value -> new WorkspacePrefillActivity(value.id(), value.kind(), reportSourceContent(value)))
+                    .filter(value -> !value.content().isBlank()).toList();
             List<String> actualWork = activities.stream().filter(value -> Set.of("NOTE", "CHECK_RESULT").contains(value.kind()))
                     .map(WorkspacePrefillActivity::content).filter(value -> value != null && !value.isBlank()).toList();
             List<String> observations = activities.stream().filter(value -> "REPORT_REQUESTED".equals(value.kind()))
@@ -468,7 +473,11 @@ public class MaintenanceService {
             Instant now = Instant.now();
             jdbcTemplate.update("UPDATE maintenance_incidents SET status='RESOLVED',resolved_at=?,version=version+1 WHERE id=? AND version=?",
                     Timestamp.from(now), incidentId, current.version());
-            insertStateActivity(incidentId, userId(authentication.getName()), "IN_REPAIR", "RESOLVED", now);
+            jdbcTemplate.update("""
+                    INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
+                    VALUES (?,?,?,'STATE_CHANGE',?,?::jsonb)
+                    """, UUID.randomUUID(), incidentId, userId(authentication.getName()), Timestamp.from(now),
+                    json(Map.of("from","IN_REPAIR","to","RESOLVED","recordId",recordId.toString())));
             return incident(incidentId);
         });
     }
@@ -519,15 +528,15 @@ public class MaintenanceService {
             DraftFull draft = draftFull(id, user, true);
             if ("CONFIRMED".equals(draft.state())) return new DraftPrepareResult(null, false);
             if (!"PENDING".equals(draft.state())) throw ApiException.conflict("草稿已失效或已取消。");
-            if (draft.expiresAt().isBefore(Instant.now())) {
+            if (draft.recordId() == null && draft.expiresAt().isBefore(Instant.now())) {
                 jdbcTemplate.update("UPDATE maintenance_drafts SET state='EXPIRED',confirmation_hash=NULL WHERE id=? AND state='PENDING'", id);
                 return new DraftPrepareResult(null, true);
             }
             if (version == null || version != draft.version()) throw ApiException.conflict("草稿版本已更新，請重新載入。");
             Map<String, Object> payload = readMap(draft.payload());
             List<String> missing = draft(id, user).missingFields();
-            if (draft(id, user).legacyConflictCount() > 0) throw ApiException.conflict("此事件仍有舊草稿待比較，請先完成草稿 reconciliation。");
-            if (!missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位：" + String.join("、", missing));
+            if (draft.recordId() == null && draft(id, user).legacyConflictCount() > 0) throw ApiException.conflict("此事件仍有舊草稿待比較，請先完成草稿 reconciliation。");
+            if (draft.recordId() == null && !missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位：" + String.join("、", missing));
             byte[] tokenBytes = new byte[32];
             secureRandom.nextBytes(tokenBytes);
             String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
@@ -542,16 +551,33 @@ public class MaintenanceService {
     public ApiDtos.MaintenanceRecordResponse createDraftRecordFromMcp(UUID draftId, int version, String confirmationToken) {
         // MCP 寫入必須先由使用者取得一次性確認 token；交易內再次檢查版本、期限與草稿所屬使用者。
         UUID recordId = transactionTemplate.execute(status -> {
+            // 與工作來源及聊天草稿寫入使用一致的案件→草稿鎖定順序。
+            DraftFull initial = draftFull(draftId, null, false);
+            UUID incidentId = parseUuid(readMap(initial.payload()).get("incidentId"));
+            if (incidentId == null) throw ApiException.invalid("請先關聯維修事件。");
+            jdbcTemplate.queryForObject("SELECT id FROM maintenance_incidents WHERE id=? FOR UPDATE", UUID.class, incidentId);
             DraftFull draft = draftFull(draftId, null, true);
             if ("CONFIRMED".equals(draft.state())) throw ApiException.forbidden("草稿確認 token 已使用。");
             verifyDraftConfirmation(draft, version, confirmationToken);
+            if (!incidentId.equals(parseUuid(readMap(draft.payload()).get("incidentId"))))
+                throw ApiException.conflict("草稿所屬案件已變更，請重新核對。");
             if (draft.recordId() != null) return draft.recordId();
             Map<String, Object> payload = readMap(draft.payload());
             List<String> missing = draft(draftId, null).missingFields();
             if (!missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位。");
             RecordCreate request = recordFromPayload(payload);
             validateRecord(request);
-            UUID id = saveRecord(request, draft.userId(), "draft:" + draftId);
+            // 不以提交時間切斷新工作；只消耗使用者確實核對過的來源 ID。
+            Set<String> reviewed = payload.get("sourceActivityIds") instanceof List<?> ids
+                    ? ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet()) : Set.of();
+            List<String> required = reportSourceActivities(incidentId).stream()
+                    .filter(value -> !reportSourceContent(value).isBlank())
+                    .map(value -> value.id().toString()).toList();
+            if (!reviewed.containsAll(required))
+                throw ApiException.conflict("本次工作有尚未核對的來源，請回維修成果核對後再確認。");
+            String origin = jdbcTemplate.queryForObject("SELECT origin FROM maintenance_drafts WHERE id=?", String.class, draftId);
+            UUID id = saveRecord(request, draft.userId(), "draft:" + draftId,
+                    "WORKSPACE".equals(origin) ? "INPUT_FORM" : "CHAT", required);
             jdbcTemplate.update("UPDATE maintenance_drafts SET record_id=? WHERE id=? AND state='PENDING' AND version=?",
                     id, draftId, version);
             return id;
@@ -610,7 +636,7 @@ public class MaintenanceService {
         return new ApiDtos.FeedbackResponse(id, confirmedAt);
     }
 
-    private UUID saveRecord(RecordCreate request, UUID actor, String idempotencyKey) {
+    private UUID saveRecord(RecordCreate request, UUID actor, String idempotencyKey, String source, List<String> sourceIds) {
         UUID equipment = equipmentId(request.equipmentCode());
         verifyIncidentEquipment(request.incidentId(), equipment);
         String currentStatus = jdbcTemplate.query("SELECT status FROM maintenance_incidents WHERE id=? FOR UPDATE", rs -> rs.next() ? rs.getString(1) : null, request.incidentId());
@@ -620,16 +646,16 @@ public class MaintenanceService {
         UUID id = UUID.randomUUID();
         String number = "MR-" + Instant.now().toString().replaceAll("[-:T.Z]", "").substring(0, 8)
                 + "-" + id.toString().substring(0, 8);
-        String action = request.notes() == null || request.notes().isBlank() ? request.actionTaken().trim()
-                : request.actionTaken().trim() + "\n\n備註：" + request.notes().trim();
+        String action = request.actionTaken().trim();
+        String reportNotes = request.notes() == null ? "" : request.notes().trim();
         Instant confirmed = Instant.now();
         jdbcTemplate.update("""
                 INSERT INTO maintenance_records(id,record_no,incident_id,equipment_id,cause_status,confirmed_cause,
-                    action_taken,result,started_at,finished_at,downtime_minutes,created_by,confirmed_at,source,idempotency_key,synthetic)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,false)
+                    action_taken,result,started_at,finished_at,downtime_minutes,created_by,confirmed_at,source,idempotency_key,synthetic,report_notes)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,false,?)
                 """, id, number, request.incidentId(), equipment, request.causeStatus(), nullableCause(request.causeStatus(), request.confirmedCause()),
                 action, request.result(), timestamp(request.startedAt()), timestamp(request.finishedAt()), request.downtimeMinutes(),
-                actor, Timestamp.from(confirmed), "CHAT", idempotencyKey);
+                actor, Timestamp.from(confirmed), source, idempotencyKey, reportNotes);
         for (UUID alarmId : alarmIds) {
             UUID eventId = faultEventId(alarmId);
             jdbcTemplate.update("INSERT INTO maintenance_record_fault_events(maintenance_record_id,fault_event_id) VALUES (?,?)",
@@ -646,6 +672,7 @@ public class MaintenanceService {
         payload.put("recordId", id.toString());
         payload.put("result", request.result());
         payload.put("actionTaken", request.actionTaken().trim());
+        payload.put("sourceActivityIds", sourceIds);
         jdbcTemplate.update("""
                 INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
                 VALUES (?,?,?,'RECORD_CONFIRMED',?,?::jsonb)
@@ -671,7 +698,7 @@ public class MaintenanceService {
 
     private void verifyDraftConfirmation(DraftFull draft, int version, String token) {
         if (!"PENDING".equals(draft.state()) || draft.version() != version) throw ApiException.conflict("草稿已失效或版本已更新。");
-        if (draft.expiresAt().isBefore(Instant.now())) throw ApiException.conflict("草稿已過期。");
+        if (draft.recordId() == null && draft.expiresAt().isBefore(Instant.now())) throw ApiException.conflict("草稿已過期。");
         if (token == null || draft.confirmationHash() == null) throw ApiException.forbidden("草稿確認 token 無效或已使用。");
         byte[] expected = draft.confirmationHash().getBytes(StandardCharsets.US_ASCII);
         byte[] provided = hashToken(token).getBytes(StandardCharsets.US_ASCII);
@@ -740,7 +767,7 @@ public class MaintenanceService {
 
             UUID existingId = jdbcTemplate.query("""
                     SELECT id FROM maintenance_drafts
-                     WHERE user_id=? AND state='PENDING' AND expires_at>now()
+                     WHERE user_id=? AND state='PENDING' AND (expires_at>now() OR record_id IS NOT NULL)
                        AND ((?::uuid IS NOT NULL AND incident_id=? AND is_current)
                             OR (?::uuid IS NULL AND incident_id IS NULL AND session_id=?))
                      ORDER BY updated_at DESC,id LIMIT 1 FOR UPDATE
@@ -761,6 +788,7 @@ public class MaintenanceService {
             }
 
             DraftCurrent current = draftCurrent(existingId, user, false);
+            if (current.recordId() != null) throw ApiException.conflict("正式紀錄已建立，請先完成原提交，不可修改。");
             Map<String,Object> payload = new LinkedHashMap<>(readMap(current.payload()));
             Object priorResult = payload.get("result");
             Object priorCauseStatus = payload.get("causeStatus");
@@ -796,6 +824,7 @@ public class MaintenanceService {
         UUID user = userId(authentication.getName());
         return transactionTemplate.execute(status -> {
             DraftCurrent current = draftCurrent(id, user, true);
+            if (current.recordId() != null) throw ApiException.conflict("正式紀錄已建立，請先完成原提交，不可修改。");
             if (!"PENDING".equals(current.state()) || current.expiresAt().isBefore(Instant.now())) throw ApiException.conflict("草稿已失效或已完成。");
             if (current.version() != version) throw ApiException.conflict("草稿版本已更新，請重新載入。");
             validateDraftPayload(changes, true);
@@ -834,7 +863,7 @@ public class MaintenanceService {
 
     public void deleteDraft(UUID id, Authentication authentication) {
         UUID user = userId(authentication.getName());
-        int updated = jdbcTemplate.update("UPDATE maintenance_drafts SET state='CANCELLED',confirmation_hash=NULL WHERE id=? AND user_id=? AND state='PENDING'",
+        int updated = jdbcTemplate.update("UPDATE maintenance_drafts SET state='CANCELLED',confirmation_hash=NULL WHERE id=? AND user_id=? AND state='PENDING' AND record_id IS NULL",
                 id, user);
         if (updated == 0) {
             Integer exists = jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_drafts WHERE id=? AND user_id=?", Integer.class, id, user);
@@ -877,6 +906,7 @@ public class MaintenanceService {
         if (incidentId == null) throw ApiException.invalid("請選擇要關聯的維修事件。");
         return transactionTemplate.execute(status -> {
             DraftCurrent current = draftCurrent(id, owner, true);
+            if (current.recordId() != null) throw ApiException.conflict("正式紀錄已建立，不可變更案件。");
             if (!"PENDING".equals(current.state()) || current.expiresAt().isBefore(Instant.now()))
                 throw ApiException.conflict("草稿已失效或已完成。");
             if (current.version() != version) throw ApiException.conflict("草稿版本已更新，請重新載入。");
@@ -981,14 +1011,27 @@ public class MaintenanceService {
         boolean feedbackRequired = readMap(draft.payload()).get("feedback") instanceof Map<?, ?> feedback
                 && (feedback.get("helpful") != null || nonBlank(text(feedback.get("comment"))));
         boolean feedbackComplete = !feedbackRequired || (draft.recordId() != null && feedbackIdForDraft(draft) != null);
-        boolean statusComplete = record == null || ("RESOLVED".equals(record.result())
-                ? Set.of("RESOLVED", "CLOSED").contains(incidentStatus) : "IN_REPAIR".equals(incidentStatus));
+        boolean statusComplete = record == null || !"RESOLVED".equals(record.result())
+                || hasResolvedRecord(record);
         String phase = "CONFIRMED".equals(draft.state()) && feedbackComplete && statusComplete ? "COMPLETE"
                 : draft.recordId() != null ? "INCOMPLETE" : "NOT_SUBMITTED";
         String message = "COMPLETE".equals(phase) ? "維修紀錄已確認並完成。"
                 : draft.recordId() != null ? "維修紀錄已建立，仍有後續步驟待完成。" : "維修紀錄尚未送出。";
         return new ApiDtos.MaintenanceConfirmationResponse(id, phase, record, incidentId, incidentStatus,
                 feedbackComplete, statusComplete, message, !"COMPLETE".equals(phase));
+    }
+
+    // 已完成的歷史紀錄不因後續重新開工而變成未提交。
+    public boolean hasResolvedRecord(ApiDtos.MaintenanceRecordResponse record) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM maintenance_activity
+                 WHERE incident_id=? AND kind='STATE_CHANGE' AND payload->>'to'='RESOLVED'
+                   AND (payload->>'recordId'=? OR
+                        (NOT jsonb_exists(payload,'recordId') AND occurred_at>=?
+                         AND NOT EXISTS (SELECT 1 FROM maintenance_records newer
+                          WHERE newer.incident_id=? AND newer.confirmed_at>? AND newer.confirmed_at<=maintenance_activity.occurred_at))))
+                """, Boolean.class, record.incidentId(), record.id().toString(), Timestamp.from(record.confirmedAt()),
+                record.incidentId(), Timestamp.from(record.confirmedAt())));
     }
 
     private ApiDtos.IncidentResponse incident(UUID id) {
@@ -1015,16 +1058,16 @@ public class MaintenanceService {
     private ApiDtos.MaintenanceRecordResponse record(UUID id) {
         List<ApiDtos.MaintenanceRecordResponse> rows = jdbcTemplate.query("""
                 SELECT r.id,r.record_no,r.incident_id,e.code AS equipment_code,r.cause_status,r.confirmed_cause,r.action_taken,
-                       r.result,r.started_at,r.finished_at,r.downtime_minutes,r.confirmed_at,COALESCE(u.username,deleted.username) AS confirmed_by
+                       r.result,r.started_at,r.finished_at,r.downtime_minutes,r.confirmed_at,r.report_notes,COALESCE(u.username,deleted.username) AS confirmed_by
                   FROM maintenance_records r JOIN equipment e ON e.id=r.equipment_id
                   LEFT JOIN app_users u ON u.id=r.created_by
                   LEFT JOIN deleted_user_references ref ON ref.table_name='maintenance_records' AND ref.column_name='created_by' AND ref.row_id=r.id
                   LEFT JOIN deleted_user_accounts deleted ON deleted.id=ref.deleted_user_id WHERE r.id=?
                 """, (rs, row) -> new ApiDtos.MaintenanceRecordResponse(rs.getObject("id", UUID.class),rs.getString("record_no"),
                 rs.getObject("incident_id", UUID.class),rs.getString("equipment_code"),rs.getString("cause_status"),
-                rs.getString("confirmed_cause"),actionTaken(rs.getString("action_taken")),rs.getString("result"),instant(rs,"started_at"),
+                rs.getString("confirmed_cause"),rs.getString("report_notes") == null ? actionTaken(rs.getString("action_taken")) : rs.getString("action_taken"),rs.getString("result"),instant(rs,"started_at"),
                 instant(rs,"finished_at"),(Integer) rs.getObject("downtime_minutes"),instant(rs,"confirmed_at"),recordAlarmIds(id),
-                notes(rs.getString("action_taken")),rs.getString("confirmed_by")), id);
+                rs.getString("report_notes") == null ? notes(rs.getString("action_taken")) : rs.getString("report_notes"),rs.getString("confirmed_by")), id);
         if (rows.isEmpty()) throw ApiException.notFound("找不到指定維修紀錄。");
         return rows.getFirst();
     }
@@ -1080,10 +1123,12 @@ public class MaintenanceService {
         if (result != null && !RECORD_RESULTS.contains(result.toString())) throw ApiException.invalid("result 格式不正確。");
         Object action = payload.get("actionTaken");
         if (action != null && (action.toString().length() > 10000)) throw ApiException.invalid("actionTaken 不可超過 10,000 字元。");
+        Object notes = payload.get("notes");
+        if (notes != null && notes.toString().length() > 4000) throw ApiException.invalid("補充紀錄不可超過 4,000 字元。");
         Object sources = payload.get("sourceActivityIds");
         if (sources != null) {
             if (!(sources instanceof List<?> ids) || ids.size() > 10000) throw ApiException.invalid("工作紀錄來源格式不正確。");
-            for (Object source : ids) parseUuid(source);
+            for (Object source : ids) if (parseUuid(source) == null) throw ApiException.invalid("工作紀錄來源不得為空。");
         }
         Object alarms = payload.get("alarmOccurrenceIds");
         if (alarms != null && !(alarms instanceof List<?>)) throw ApiException.invalid("alarmOccurrenceIds 必須是陣列。");

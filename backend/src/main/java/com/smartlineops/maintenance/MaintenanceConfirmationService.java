@@ -62,8 +62,18 @@ public class MaintenanceConfirmationService {
         if (current.recordId() != null || "CONFIRMED".equals(current.state())) {
             ApiDtos.MaintenanceConfirmationResponse status = maintenanceService.confirmationStatus(draftId, authentication);
             if (status.record() == null) throw ApiException.conflict("維修紀錄狀態尚未同步，請重新讀取確認結果。");
+            // MR 已持久化後只續作剩餘步驟，不再更新已確認內容或重新建立 MR。
+            if (!"CONFIRMED".equals(current.state())) {
+                String token = maintenanceService.prepareDraftConfirmation(draftId, current.version(), authentication);
+                if (token != null) {
+                    String scope = mcpUserScopeRegistry.issue(authentication);
+                    var args = Map.<String, Object>of("draftId", draftId.toString(), "version", current.version(), "confirmationToken", token);
+                    if (mcpProtocolClient.call(scope, "create_diagnosis_feedback", args).isError())
+                        throw ApiException.unavailable("正式紀錄已保留，回饋尚未同步；請重試完成提交。");
+                }
+            }
             completeIncidentStatus(status.record(), authentication);
-            if (completeDelivery) completeDelivery(incidentId, status.record(), clientRequestId, authentication);
+            // 續作不沿用舊設備核對結果；重新顯示最新交付狀態，另行確認結案。
             return status.record();
         }
 
@@ -106,7 +116,8 @@ public class MaintenanceConfirmationService {
     }
 
     private void completeIncidentStatus(ApiDtos.MaintenanceRecordResponse record, Authentication authentication) {
-        if (!"RESOLVED".equals(record.result()) || !record.id().equals(maintenanceService.latestRecordId(record.incidentId()))) return;
+        if (!"RESOLVED".equals(record.result()) || !record.id().equals(maintenanceService.latestRecordId(record.incidentId()))
+                || maintenanceService.hasResolvedRecord(record)) return;
         ApiDtos.IncidentResponse latest = maintenanceService.getIncident(record.incidentId());
         if ("IN_REPAIR".equals(latest.status())) maintenanceService.resolveAfterConfirmedRecord(record.incidentId(), record.id(), authentication);
     }

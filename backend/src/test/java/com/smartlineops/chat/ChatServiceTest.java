@@ -100,7 +100,7 @@ class ChatServiceTest {
                 definition("get_maintenance_record","recordId"),
                 definition("get_maintenance_incident","incidentId"),
                 definition("get_equipment_info","equipmentCode"),
-                definition("get_maintenance_telemetry","equipmentCode")));
+                definition("get_equipment_telemetry","equipmentCode")));
 
         when(scopes.issueWriteGrant(eq("scope"),eq(auth),anyString(),anyMap())).thenReturn("server-write-grant");
         when(maintenance.listIncidents(anyInt(),anyInt(),anyString())).thenReturn(new ApiDtos.PageResponse<>(List.of(),0,100,0,0));

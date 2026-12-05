@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
+import { DeviceGlyph } from "../components/equipment/DeviceGlyph";
+import { StatePill } from "../components/StatePill";
 import { api } from "../api";
 import { ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
 import type { LinesResponse } from "../types";
@@ -40,29 +43,38 @@ export function SimulatorPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [snapshotError,setSnapshotError] = useState(false);
+  const [mode,setMode] = useState<"scenario"|"device">("scenario");
 
   useEffect(() => {
-    void api.lines().then((data) => {
-      setLines(data);
-      const first = data.lines[0]?.equipment[0];
-      if (first) setEquipmentCode(first.code);
-    }).catch((cause) => setError(cause instanceof Error ? cause.message : "無法載入設備清單。"))
-      .finally(() => setLoading(false));
+    let alive=true, inFlight=false;
+    const refresh=async()=>{if(inFlight)return;inFlight=true;try{const data=await api.lines();if(alive){setLines(data);setSnapshotError(false);setEquipmentCode(current=>data.lines.some(line=>line.equipment.some(item=>item.code===current))?current:data.lines[0]?.equipment[0]?.code||"");}}catch{if(alive)setSnapshotError(true);}finally{inFlight=false;if(alive)setLoading(false);}};
+    void refresh();const timer=window.setInterval(()=>{if(document.visibilityState==="visible")void refresh();},3000);
+    return()=>{alive=false;window.clearInterval(timer);};
   }, []);
 
   const equipment = useMemo(() => lines?.lines.flatMap((line) => line.equipment).find((item) => item.code === equipmentCode), [lines, equipmentCode]);
   const faults = equipment ? MODEL_FAULTS[equipment.modelCode] || [] : [];
 
   const run = async (payload: Record<string, unknown>, label: string, confirm = false) => {
+    if (commandBusy) return;
     if (confirm && !window.confirm("重置模擬狀態？此操作只重置設備模擬，不會刪除已確認的維修或歷史資料。")) return;
     setCommandBusy(true); setError(""); setNotice("");
     try {
       const response = await api.simulation(payload);
-      setNotice(response.accepted ? `${label}命令已送出，等待設備狀態更新。` : `${label}命令未被接受。`);
+      if(response.accepted) setNotice(`${label}命令已受理，以下設備狀態以最新快照為準。`); else setError(`${label}命令未被接受。`);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "模擬命令失敗。"); }
     finally { setCommandBusy(false); }
   };
 
   if (loading) return <main className="page"><LoadingState label="正在載入模擬控制…" /></main>;
-  return <main className="page"><PageHeading eyebrow="管理作業" title="模擬控制" detail="選擇情境並按「啟動情境」，再到產線監控查看變化；演示結束後可恢復選定設備。" />{error && <ErrorNotice message={error} onRetry={() => window.location.reload()} />}{notice && <div className="success-notice" role="status">{notice}</div>}<div className="simulator-warning"><span aria-hidden="true">i</span><div><strong>僅供模擬演示</strong><p>這些命令只控制本專案的虛擬設備狀態，不會操作任何實體產線。</p></div></div><div className="simulator-grid"><section className="section-block card-section"><div className="section-heading"><div><h2>情境控制</h2><p>情境會持續到維修工程師或管理者清除、恢復或重置</p></div></div><label className="field-label">預設情境<select value={scenarioId} onChange={(event) => setScenarioId(event.target.value)}>{SCENARIOS.map(([id, label]) => <option key={id} value={id}>{id} · {label}</option>)}</select></label><button className="button button-primary full-button" disabled={commandBusy} onClick={() => void run({ command: "SCENARIO", scenarioId }, "情境")}>{commandBusy ? "命令傳送中…" : "啟動情境"}</button><div className="scenario-list">{SCENARIOS.map(([id, label]) => <div key={id}><span>{id}</span><strong>{label}</strong></div>)}</div></section><section className="section-block card-section"><div className="section-heading"><div><h2>推送與設備警報</h2><p>單一警報解除不會清除其他警報</p></div></div><div className="action-row"><button className="button button-secondary" disabled={commandBusy} onClick={() => void run({ command: "START" }, "開始推送")}>開始推送</button><button className="button button-secondary" disabled={commandBusy} onClick={() => void run({ command: "PAUSE" }, "暫停推送")}>暫停推送</button></div><label className="field-label">設備<select value={equipmentCode} onChange={(event) => { setEquipmentCode(event.target.value); setSelectedCodes([]); }}>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name} · {item.modelCode}</option>)}</select></label>{equipment && <div className="sim-selected-equipment"><span>設備型號 {equipment.modelCode}</span><strong>{equipment.activeAlarmCount} 組作用中警報</strong></div>}<div className="fault-code-picks">{faults.map((fault) => <label className="check-row" key={fault.code}><input type="checkbox" checked={selectedCodes.includes(fault.code)} onChange={(event) => setSelectedCodes((items) => event.target.checked ? [...items, fault.code] : items.filter((code) => code !== fault.code))} /><span><strong>故障代碼 {fault.code} · {fault.title}</strong><small>{fault.severity === "FAULT" ? "故障停機" : "警告"}</small></span></label>)}</div><div className="action-row"><button className="button button-warning" disabled={commandBusy || !equipmentCode || selectedCodes.length === 0 || selectedCodes.length > 5} onClick={() => void run({ command: "RAISE_ALARM", equipmentCode, codes: selectedCodes }, "觸發警報")}>觸發已選警報</button><button className="button button-secondary" disabled={commandBusy || !equipmentCode || selectedCodes.length === 0 || selectedCodes.length > 5} onClick={() => void run({ command: "CLEAR_ALARM", equipmentCode, codes: selectedCodes }, "清除警報")}>清除已選警報</button></div><p className="field-help">一次最多選擇 5 組代碼；實際代碼與設備型號由後端再次驗證。</p></section></div><section className="section-block card-section reset-panel"><div><h2>恢復與重置</h2><p>恢復可指定設備；重置只重新初始化模擬狀態，保留歷史資料。</p></div><div className="action-row"><button className="button button-secondary" disabled={commandBusy} onClick={() => void run({ command: "RESTORE", equipmentCode: equipmentCode || undefined }, "恢復設備")}>恢復選定設備</button><button className="button button-danger" disabled={commandBusy} onClick={() => void run({ command: "RESET" }, "重置模擬", true)}>重置模擬</button></div></section></main>;
+  return <main className="page fluid-simulator">
+    <PageHeading title="模擬控制" detail="獨立演示空間 · 不操作實體設備" action={<Link className="button button-secondary" to="/monitoring">查看產線</Link>}/>
+    {error&&<ErrorNotice message={error}/>} {notice&&<div className="success-notice" role="status">{notice}</div>}
+    {snapshotError&&<ErrorNotice message="最新設備資料暫時不可用；不將舊快照視為目前狀態。"/>}
+    <section className="fluid-sim-status"><div><strong>模擬推送</strong><p>命令受理不代表設備已完成變更。</p></div><div className="fluid-actions"><button className="button button-secondary" disabled={commandBusy} onClick={()=>void run({command:"START"},"開始推送")}>開始推送</button><button className="button button-secondary" disabled={commandBusy} onClick={()=>void run({command:"PAUSE"},"暫停推送")}>暫停推送</button></div></section>
+    <div className="fluid-filter" role="group" aria-label="模擬操作模式"><button aria-pressed={mode==="scenario"} onClick={()=>setMode("scenario")}>情境演示</button><button aria-pressed={mode==="device"} onClick={()=>setMode("device")}>設備警報</button></div>
+    {mode==="scenario"?<section className="fluid-directory"><h2>選擇演示情境</h2><div className="fluid-scenario-grid">{SCENARIOS.map(([id,label])=><button type="button" className="fluid-scenario" aria-pressed={scenarioId===id} key={id} onClick={()=>setScenarioId(id)} disabled={commandBusy}><small>{id}</small><strong>{label}</strong></button>)}</div><button className="button button-primary" disabled={commandBusy} onClick={()=>void run({command:"SCENARIO",scenarioId},"情境")}>啟動 {scenarioId} · {SCENARIOS.find(([id])=>id===scenarioId)?.[1]}</button></section>:<div className="fluid-sim-layout"><section className="fluid-directory"><h2>選擇設備</h2>{lines?.lines.flatMap(line=>line.equipment).map(item=><button key={item.code} className="fluid-sim-machine" aria-pressed={equipmentCode===item.code} disabled={commandBusy} onClick={()=>{setEquipmentCode(item.code);setSelectedCodes([]);}}><DeviceGlyph modelCode={item.modelCode}/><span><strong>{item.name}</strong><small>{item.code} · {item.modelCode}</small><StatePill state={item.operatingState} stale={snapshotError||item.stale}/></span></button>)}</section><section className="fluid-directory"><h2>{equipment?.name||"尚未選擇設備"}</h2>{equipment&&<><p>{snapshotError||equipment.stale?"最新狀態未知":`${equipment.activeAlarmCount} 組作用中警報`}</p><div className="fault-code-picks">{faults.map(fault=><label className="check-row" key={fault.code}><input type="checkbox" checked={selectedCodes.includes(fault.code)} disabled={commandBusy} onChange={event=>setSelectedCodes(items=>event.target.checked?[...items,fault.code]:items.filter(code=>code!==fault.code))}/><span><strong>{fault.code} · {fault.title}</strong><small>{fault.severity==="FAULT"?"故障":"警告"}</small></span></label>)}</div><p className="field-help">一次最多選擇 5 組代碼。</p><div className="fluid-actions"><button className="button button-warning" disabled={commandBusy||!equipmentCode||!selectedCodes.length||selectedCodes.length>5} onClick={()=>void run({command:"RAISE_ALARM",equipmentCode,codes:selectedCodes},"觸發警報")}>觸發已選警報</button><button className="button button-secondary" disabled={commandBusy||!equipmentCode||!selectedCodes.length||selectedCodes.length>5} onClick={()=>void run({command:"CLEAR_ALARM",equipmentCode,codes:selectedCodes},"清除警報")}>清除已選警報</button></div><button className="button button-secondary" disabled={commandBusy||!equipmentCode} onClick={()=>void run({command:"RESTORE",equipmentCode},"恢復設備")}>恢復選定設備</button></>}</section></div>}
+    <details className="fluid-directory"><summary>進階：重置模擬</summary><p>只重置虛擬設備狀態，不刪除既有歷史資料。</p><button className="button button-danger" disabled={commandBusy} onClick={()=>void run({command:"RESET"},"重置模擬",true)}>重置模擬</button></details>
+  </main>;
 }

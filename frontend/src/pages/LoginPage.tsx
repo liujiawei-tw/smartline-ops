@@ -12,9 +12,11 @@ export function LoginPage({ onLogin, error: initialError }: { onLogin: (user: Us
   const [password, setPassword] = useState("");
   const [error, setError] = useState(initialError);
   const [busy, setBusy] = useState(false);
+  const [showPassword,setShowPassword] = useState(false);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || !username.trim() || !password) return;
     setBusy(true);
     setError("");
     try {
@@ -32,10 +34,14 @@ export function LoginPage({ onLogin, error: initialError }: { onLogin: (user: Us
     }
   };
 
-  return (
-    <main className="login-screen">
-      <div className="login-visual"><div className="brand brand-large"><div className="brand-mark"><span /><span /><span /></div><div><strong>SmartLine</strong><small>OPERATIONS</small></div></div><div className="login-copy"><p className="eyebrow">智慧產線監控與維修平台</p><h1>產線監控與<br /><em>現場維修工作台</em></h1><p>即時掌握產線脈動，並以可追溯的資料支援維修判斷。</p></div><div className="login-visual-footer">SMARTLINE-OPS <span>·</span> MVP 5.0</div></div>
-      <div className="login-form-side"><form className="login-form" onSubmit={(event) => void submit(event)}><div className="login-heading"><span className="form-kicker">歡迎使用</span><h2>登入 SmartLine</h2><p>請使用管理員建立的帳號登入。</p></div>{notice && <div className="success-notice" role="status">{notice}</div>}{error && <div className="error-notice" role="alert">{error}</div>}<label className="field-label" htmlFor="username">帳號</label><input id="username" name="username" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="輸入帳號" /><label className="field-label" htmlFor="password">密碼</label><input id="password" name="password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="輸入密碼" /><button className="button button-primary login-submit" disabled={busy}>{busy ? "登入中…" : "登入 SmartLine"}<span aria-hidden="true">→</span></button><p className="login-footnote">此系統為模擬產線作品集，不連接實體設備。</p></form></div>
-    </main>
-  );
+  return <main className="fluid-login">
+    <section className="fluid-login-story"><div className="fluid-brand"><span className="fluid-brand-symbol"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M4 25h10l7-13 8 24 7-13h8" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"/></svg></span><div><strong>SmartLine</strong><small>FLUID WORKSPACE</small></div></div>
+      <div className="fluid-login-copy"><p>智慧產線監控與維修</p><h1>專注設備，<br/>讓工作更簡單。</h1><p>掌握設備現況、記錄工作與核對成果。</p><svg viewBox="0 0 420 150" aria-hidden="true"><path d="M0 76H420" stroke="#45626A"/><path d="M0 76H88l27-27 40 53 31-26h38l30-54 41 107 32-53h93" stroke="#9DE3D7" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round"/><circle cx="254" cy="22" r="5" fill="#D5F3EC"/></svg></div><small>模擬產線 · 不連接實體設備</small>
+    </section>
+    <section className="fluid-login-entry"><form className="fluid-login-form" onSubmit={submit}><header><h2>登入 SmartLine</h2><p>使用管理員建立的帳號。</p></header>{notice && <div className="success-notice" role="status">{notice}</div>}{error && <div className="error-notice" role="alert">{error}</div>}
+      <label htmlFor="username">帳號</label><input id="username" name="username" autoComplete="username" required disabled={busy} value={username} onChange={event=>setUsername(event.target.value)} placeholder="輸入帳號"/>
+      <label htmlFor="password">密碼</label><div className="fluid-password-input"><input id="password" name="password" type={showPassword?"text":"password"} autoComplete="current-password" required disabled={busy} value={password} onChange={event=>setPassword(event.target.value)} placeholder="輸入密碼"/><button type="button" aria-pressed={showPassword} onClick={()=>setShowPassword(v=>!v)}>{showPassword?"隱藏":"顯示"}</button></div>
+      <button className="button button-primary" disabled={busy||!username.trim()||!password}>{busy?"登入中…":"登入"}</button><p className="fluid-login-help">登入後會依照你的角色進入工作空間。</p>
+    </form></section>
+  </main>;
 }

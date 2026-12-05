@@ -559,3 +559,7 @@
 - 未執行建置、測試、瀏覽器操作或正式部署；不修既有 CI 啟動失敗。全站完整驗收仍待後續階段，不得視為通過。
 
 - 交付合併操作：將已核對案件版本綁入確認 token，MR 寫入時持鎖比對，保存 MR 同交易版本收據；只用該收據與本次狀態轉換所得版本交付，不以最新版本代替人工核對。歷史已完成成果不再次轉換狀態。
+
+
+## 2026-12-05 第五階段靜態驗收
+- 起點 7aa3fea，修正基準 2d4b376。六筆程式修正及部分複核；詳見 [ACCEPTANCE_REPORT.md](ACCEPTANCE_REPORT.md) 與 [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md)。七維度整體 NOT VERIFIED。未主動執行測試、建置、啟動、CI 修正或部署。

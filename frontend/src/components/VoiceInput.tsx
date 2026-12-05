@@ -39,7 +39,7 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiv
     if (!recording.current) return;
     recording.current = false;
     cleanup(); updateState("finishing"); setMessage("正在完成最後一句…");
-    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send("stop");
+    try { if (socket.current?.readyState === WebSocket.OPEN) socket.current.send("stop"); } catch { /* 連線同時關閉仍需收尾。 */ }
     timer.current = window.setTimeout(() => {
       if (transcript.current) { setMessage("聽寫完成，請檢查文字後再確認。"); }
       else setMessage("沒有收到可用文字，請重試或使用文字輸入。");
@@ -77,7 +77,9 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiv
           const input = audio.createMediaStreamSource(mic); source.current = input;
           const node = audio.createScriptProcessor(4096, 1, 1); processor.current = node;
           node.onaudioprocess = (process) => {
-            if (ws.readyState !== WebSocket.OPEN) return;
+            if (token !== generation.current || !recording.current || ws.readyState !== WebSocket.OPEN) return;
+            // 網路壅塞時停止收音，避免無上限累積音訊。
+            if (ws.bufferedAmount > 256 * 1024) { fail("語音連線壅塞，已停止聽寫；已收到的文字仍保留。"); return; }
             const samples = process.inputBuffer.getChannelData(0);
             const ratio = audio.sampleRate / 16000;
             const output = new Int16Array(Math.ceil(samples.length / ratio));
@@ -85,7 +87,7 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiv
               const sample = samples[Math.min(Math.floor(i * ratio), samples.length - 1)];
               output[i] = Math.max(-1, Math.min(1, sample)) * (sample < 0 ? 0x8000 : 0x7fff);
             }
-            ws.send(output.buffer);
+            try { ws.send(output.buffer); } catch { fail("語音連線中斷，已收到的文字仍保留。"); }
           };
           input.connect(node); node.connect(audio.destination);
           recording.current = true;
@@ -102,10 +104,14 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiv
           } else { stop(); setMessage("聽寫文字超過欄位剩餘容量，請檢查內容。"); }
           setPartial(transcript.current);
         }
-        else if (data.type === "error") { generation.current++; setMessage(data.text); recording.current = false; cleanup(); ws.close(); socket.current = null; updateState("idle"); }
+        else if (data.type === "error") fail(data.text || "即時聽寫服務發生錯誤。");
       };
       ws.onerror = () => fail("即時聽寫連線失敗，請改用文字輸入或重試。");
-      ws.onclose = (event) => { if (token === generation.current && phase.current !== "finishing") { recording.current = false; cleanup(); updateState("idle"); if (event.code !== 1000) setMessage("即時聽寫服務已中斷，請重試或使用文字。"); } };
+      ws.onclose = (event) => {
+        if (token !== generation.current) return;
+        const finished = phase.current === "finishing" && event.code === 1000;
+        fail(finished ? (transcript.current ? "聽寫完成，請檢查文字後再確認。" : "沒有收到可用文字，請重試或使用文字輸入。") : "即時聽寫服務已中斷，已收到的文字仍保留。");
+      };
     } catch { if (token !== generation.current) return; recording.current = false; cleanup(); updateState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字輸入。"); }
   };
 

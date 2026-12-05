@@ -18,16 +18,16 @@
   --field-bg: #F9FBFC; --field-border: #B8C6CE; --field-hover: #839AA5;
   --field-placeholder: #627783; --field-disabled: #E9EEF1; --field-focus: #087C78;
   --field-padding: 12px; --field-ring: rgb(8 124 120 / 12%);
-  --text-body: 16px; --text-small: 13px; --control-font: 15px;
+  --text-body: 1rem; --text-small: .875rem; --control-font: 1rem;
   --control-height: 44px; --primary-height: 48px;
   --space-xs: 4px; --space-sm: 8px; --space-md: 12px; --space-lg: 16px; --space-xl: 24px;
   --task-dock-space: calc(138px + env(safe-area-inset-bottom, 0px));
 }
 .role-admin { --text-body:14px; --text-small:12px; --control-font:14px; --control-height:40px; --primary-height:44px; }
-.role-engineer,.app-frame-task { --text-body:16px; --text-small:13px; --control-font:15px; --control-height:48px; --primary-height:56px; }
+.role-engineer,.app-frame-task { --text-body:1.125rem; --text-small:.875rem; --control-font:1.125rem; --control-height:48px; --primary-height:56px; }
 .role-operator { --text-body:17px; --text-small:14px; --control-font:16px; --control-height:48px; --primary-height:52px; }
 @media(max-width:767px) {
-  :root,.role-admin { --control-height:48px; --primary-height:52px; }
-  .role-engineer,.app-frame-task { --text-body:16px; --control-height:48px; --primary-height:56px; }
+  :root,.role-admin { --text-body:1rem; --text-small:.875rem; --control-font:1.125rem; --control-height:48px; --primary-height:56px; }
+  .role-engineer,.app-frame-task { --text-body:1.125rem; --control-font:1.125rem; --control-height:48px; --primary-height:56px; }
   .role-operator { --control-height:52px; --primary-height:56px; }
 }

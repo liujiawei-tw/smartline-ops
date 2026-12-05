@@ -57,7 +57,6 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
   const messageRequest = useRef<{ text: string; id: string }>({ text: "", id: "" });
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollAnchor = useRef<{ top: number; height: number } | null>(null);
-  const unsentInputs = useRef(new Map<string, string>());
   const canConfirm = user.role === "ENGINEER" || user.role === "ADMIN";
   const availableSessions = requestedIncident ? sessions.filter((session) => session.incidentId === requestedIncident) : sessions;
 
@@ -173,10 +172,10 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
 
   const selectSession = (session: ChatSession) => {
     if (activeSession.current === session.id) return;
-    unsentInputs.current.set(activeSession.current, input);
+    saveInput(activeSession.current, inputRef.current);
     activeSession.current = session.id;
     setSessionId(session.id); setMessages([]); setDraft(null); setConfirmation(null);
-    setInput(unsentInputs.current.get(session.id) || storedInput(session.id));
+    setInput(storedInput(session.id));
     setContextEquipment(session.equipmentCode || ""); setSelectedAlarms([]);
     setError(""); setNotice("");
   };
@@ -221,14 +220,14 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
     event.preventDefault();
     const text = input.trim();
     if (!text || busy || voiceActive || !active) return;
-    setBusy(true); setError(""); setNotice(""); setInput("");
+    setBusy(true); setError(""); setNotice("");
     let activeId = sessionId;
     const clientRequestId = messageRequest.current.text === text && messageRequest.current.id ? messageRequest.current.id : crypto.randomUUID();
     messageRequest.current = { text, id: clientRequestId };
     try {
       if (!activeId) {
         const created = await api.chat.createSession({ equipmentCode: contextEquipment || undefined, incidentId: requestedIncident });
-        activeId = created.id; activeSession.current = created.id; setSessionId(created.id); setSessions((items) => [created, ...items]);
+        activeId = created.id; saveInput(activeId, text); saveInput("", ""); activeSession.current = created.id; setSessionId(created.id); setSessions((items) => [created, ...items]);
       }
       const optimistic: ChatMessage = { id: crypto.randomUUID(), role: "USER", content: text, createdAt: new Date().toISOString() };
       if (activeSession.current === activeId) setMessages((items) => [...items, optimistic]);
@@ -255,13 +254,15 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
         if (activeSession.current === activeId) setConfirmation(result);
       }
       if (messageRequest.current.id === clientRequestId) messageRequest.current = { text: "", id: "" };
+      if (activeSession.current === activeId && inputRef.current.trim() === text) setInput("");
+      else if (storedInput(activeId).trim() === text) saveInput(activeId, "");
       void refreshSessions().catch(() => undefined);
     } catch (cause) {
       if (activeSession.current === activeId || !activeId) {
         setInput(current => current || text);
         setError(messageFor(cause));
       } else if (activeId) {
-        unsentInputs.current.set(activeId, unsentInputs.current.get(activeId) || text); saveInput(activeId, unsentInputs.current.get(activeId) || text);
+        saveInput(activeId, storedInput(activeId) || text);
       }
       if (activeId) void api.chat.messages(activeId).then((page) => {
         if (activeSession.current === activeId) { setMessages(page.items); setOlderPage(0); setHasOlder(page.totalPages > 1); }

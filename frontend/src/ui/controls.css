@@ -56,7 +56,7 @@
 .fluid-login-form input { height: 54px; }
 .composer-input-row textarea { min-height: var(--control-height); max-height: 180px; }
 @media (max-width: 767px) {
-  :where(input:not([type=checkbox]):not([type=radio]),textarea,select) { font-size: 16px; }
+  :where(input:not([type=checkbox]):not([type=radio]),textarea,select) { font-size: var(--control-font); }
   :where(input[type=checkbox],input[type=radio]) { width: 22px; height: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { :where(input,textarea,select) { transition: none; } }

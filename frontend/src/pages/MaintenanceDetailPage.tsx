@@ -188,7 +188,7 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
           <details open={pinnedRecord ? pinnedRecord === record.id : record.id === records[0]?.id}>
             <summary><span><strong>{record.recordNo}</strong><span className={`report-result result-${record.result.toLowerCase()}`}>{resultLabel(record.result)}</span></span><time dateTime={record.confirmedAt}>{timeLabel(record.confirmedAt)}</time></summary>
             <div className="report-detail-body">
-              <dl className="report-meta"><div><dt>確認人員</dt><dd>{record.confirmedBy || "未提供"}</dd></div><div><dt>故障原因</dt><dd>{record.causeStatus === "CONFIRMED" ? record.confirmedCause || "已確認，未提供文字" : "尚未確認"}</dd></div></dl>
+              <dl className="report-meta"><div><dt>確認人員</dt><dd>{record.confirmedBy || "未提供"}</dd></div>{record.causeStatus === "CONFIRMED" && record.confirmedCause && <div><dt>歷史原因（舊紀錄）</dt><dd>{record.confirmedCause}</dd></div>}</dl>
               <h3>實際處理</h3><p className="report-copy">{record.actionTaken}</p>
               {record.notes && <><h3>補充紀錄</h3><p className="report-copy">{record.notes}</p></>}
               {(record.startedAt || record.finishedAt || record.downtimeMinutes != null) && <dl className="report-meta"><div><dt>處理起訖</dt><dd>{record.startedAt ? timeLabel(record.startedAt) : "未提供"} – {record.finishedAt ? timeLabel(record.finishedAt) : "未提供"}</dd></div>{record.downtimeMinutes != null && <div><dt>停機時間</dt><dd>{record.downtimeMinutes} 分鐘</dd></div>}</dl>}

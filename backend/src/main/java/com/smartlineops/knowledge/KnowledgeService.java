@@ -48,6 +48,7 @@ public class KnowledgeService {
     private final TransactionTemplate transactionTemplate;
     private final ApplicationEventPublisher eventPublisher;
     private final SmartLineOpsProperties properties;
+    private final java.util.Set<UUID> scheduledIndexes = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public ApiDtos.PageResponse<ApiDtos.KnowledgeDocumentSummary> list(int page, int size) {
         return list(page, size, "", "");
@@ -306,9 +307,11 @@ public class KnowledgeService {
     }
 
     private void dispatchIndex(UUID id) {
+        if (!scheduledIndexes.add(id)) return;
         try {
             eventPublisher.publishEvent(new KnowledgeIndexRequested(id));
         } catch (RuntimeException failure) {
+            scheduledIndexes.remove(id);
             log.warn("知識文件未能排入索引 documentId={} errorType={}", id, failure.getClass().getSimpleName());
             // 保留原文件、原已就緒的索引，讓管理者可以重新排程。
             try {
@@ -321,6 +324,18 @@ public class KnowledgeService {
             }
         }
     }
+
+    // 重啟前已接受、尚未完成的工作仍保留於資料庫。重啟後恢復排程，去重避免同一文件並行重建。
+    public void resumeInterruptedIndexes() {
+        if (!embeddingService.available()) return;
+        List<UUID> ids = jdbcTemplate.query("""
+                SELECT id FROM knowledge_documents WHERE status IN ('PENDING','PARSING','EMBEDDING')
+                ORDER BY created_at,id
+                """, (rs, row) -> rs.getObject(1, UUID.class));
+        ids.forEach(this::dispatchIndex);
+    }
+
+    public void indexJobFinished(UUID id) { scheduledIndexes.remove(id); }
 
     private void markFailed(UUID id, String message, String priorStatus) {
         String status = "READY".equals(priorStatus) ? "READY" : "FAILED";

@@ -1380,7 +1380,10 @@ public class MaintenanceService {
         if (request.startedAt() != null && request.finishedAt() != null && request.finishedAt().isBefore(request.startedAt())) {
             throw ApiException.invalid("finishedAt 不可早於 startedAt。");
         }
-        // 設備實際停機時間與工程師維修起訖可不同，兩者各自驗證。
+        // 依既定需求，若有起訖且填寫停機分鐘數，須與完整分鐘差值相同。
+        if (request.startedAt() != null && request.finishedAt() != null && request.downtimeMinutes() != null
+                && java.time.Duration.between(request.startedAt(), request.finishedAt()).toMinutes() != request.downtimeMinutes())
+            throw ApiException.invalid("停機分鐘數須與起訖時間差一致（取完整分鐘）。");
         parseAlarmIds(request.alarmOccurrenceIds());
         if (request.notes() != null && request.notes().length() > 4000) throw ApiException.invalid("notes 不可超過 4,000 字元。");
     }

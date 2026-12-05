@@ -278,6 +278,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
         setSubmission(confirmationStatus.record); setConfirmation(confirmationStatus); setRecoveredSubmission(true); if (confirmationStatus.phase === "COMPLETE") await sync.completeSubmission();
         setNotice(confirmationStatus.phase === "COMPLETE" ? `已從伺服器確認紀錄 ${confirmationStatus.record.recordNo}，沒有重複建立。` : `已保存正式紀錄 ${confirmationStatus.record.recordNo}；尚有提交步驟待完成。`);
         const next = await api.workflow(incidentId).catch(() => null); if (next) setWorkflow(next); onWorkflowRefresh?.();
+        if (confirmationStatus.phase === "COMPLETE" && confirmationStatus.record.result !== "RESOLVED") onAttemptSaved?.();
       } else {setError(errorText(cause));if(cause instanceof ApiError&&cause.status===409)void sync.refreshRemote();}
     } finally { operation.current = false; setBusy(false); }
   };
@@ -295,6 +296,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
       setNotice(status.phase === "COMPLETE" ? "原正式紀錄已完成提交，請依目前設備狀態確認下一步。" : status.message);
       onWorkflowRefresh?.();
       const next = await api.workflow(incidentId); setWorkflow(next);
+      if (status.phase === "COMPLETE" && status.record && status.record.result !== "RESOLVED") onAttemptSaved?.();
     } catch (cause) { setError(errorText(cause)); }
     finally { operation.current = false; setBusy(false); }
   };

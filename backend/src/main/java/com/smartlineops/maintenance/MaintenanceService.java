@@ -828,6 +828,11 @@ public class MaintenanceService {
      */
     public ApiDtos.MaintenanceDraftResponse saveChatDraft(UUID sessionId, UUID incidentId, Map<String, Object> changes,
                                                           Authentication authentication) {
+        return saveChatDraft(sessionId, incidentId, changes, null, null, authentication);
+    }
+
+    public ApiDtos.MaintenanceDraftResponse saveChatDraft(UUID sessionId, UUID incidentId, Map<String, Object> changes,
+            UUID expectedDraftId, Integer expectedVersion, Authentication authentication) {
         UUID user = userId(authentication.getName());
         if (sessionId != null) verifyChatSessionOwner(sessionId, user);
         validateDraftPayload(changes, true);
@@ -858,6 +863,11 @@ public class MaintenanceService {
                      ORDER BY updated_at DESC,id LIMIT 1 FOR UPDATE
                     """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null,
                     user, canonicalIncident, canonicalIncident, canonicalIncident, sessionId);
+            // AI 回覆期間其他入口可能已改稿；在同一交易內比對模型實際讀取的版本。
+            if (expectedVersion != null && (expectedVersion < -1
+                    || (expectedVersion == -1 ? existingId != null || expectedDraftId != null
+                    : existingId == null || !existingId.equals(expectedDraftId))))
+                throw ApiException.conflict("維修草稿已變更，請重新核對後再修改。");
             Instant now = Instant.now();
             Instant expires = now.plus(properties.getMaintenance().getDraftExpiryMinutes(), ChronoUnit.MINUTES);
             if (existingId == null) {
@@ -875,6 +885,8 @@ public class MaintenanceService {
             }
 
             DraftCurrent current = draftCurrent(existingId, user, false);
+            if (expectedVersion != null && current.version() != expectedVersion)
+                throw ApiException.conflict("維修草稿已變更，請重新核對後再修改。");
             if (current.recordId() != null) throw ApiException.conflict("正式紀錄已建立，請先完成原提交，不可修改。");
             if (current.expiresAt().isBefore(now)) throw ApiException.conflict("案件已有逾期草稿，請回工作台開啟維修成果恢復原內容。");
             // 工作台長效草稿不因聊天修改而縮短為 30 分鐘。

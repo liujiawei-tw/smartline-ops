@@ -542,7 +542,8 @@ public class ChatService {
                             payload.remove("sourceActivityIds");
                             payload.remove("incidentId"); payload.put("equipmentCode", code);
                             if (target != null) payload.put("incidentId", target.toString());
-                            if (pendingDraft == null && !payload.containsKey("alarmOccurrenceIds")) {
+                            boolean editingExisting = pendingDraft != null && "PENDING".equals(pendingDraft.state());
+                            if (!editingExisting && !payload.containsKey("alarmOccurrenceIds")) {
                                 payload.put("alarmOccurrenceIds", requestedAlarmIds == null
                                         ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList() : requestedAlarmIds);
                             }
@@ -550,6 +551,15 @@ public class ChatService {
                             draftArgs.put("sessionId", sessionId.toString());
                             if (target != null) draftArgs.put("incidentId", target.toString());
                             draftArgs.put("payload", payload);
+                            if (editingExisting) {
+                                draftArgs.put("expectedDraftId", pendingDraft.id().toString());
+                                draftArgs.put("expectedVersion", pendingDraft.version());
+                            } else draftArgs.put("expectedVersion", -1);
+                            if (editingExisting && !java.util.Objects.equals(target, uuid(pendingDraft.payload().get("incidentId")))) {
+                                result.put("type", "NEEDS_INFO");
+                                result.put("text", "目前有尚未完成的草稿；請先核對並關聯正確案件，避免覆蓋另一份維修內容。");
+                                draft = pendingDraft;
+                            } else {
                             draft = authorizedWrite(authentication, "save_maintenance_draft", draftArgs,
                                     ApiDtos.MaintenanceDraftResponse.class, traces);
                             List<String> missingContent = missingContent(draft);
@@ -558,6 +568,7 @@ public class ChatService {
                                     + (clarification != null && !clarification.isBlank() ? boundText(clarification, 1000)
                                     : missingContent.isEmpty() ? "內容沒問題就告訴我，我會建立正式紀錄。"
                                     : "還需要補充：" + missingContent.stream().map(this::fieldLabel).toList()));
+                            }
                         } else { result.put("type","NEEDS_INFO"); result.put("text","請明確說明要執行的維修操作。"); }
                     }
                 }

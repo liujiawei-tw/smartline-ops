@@ -249,6 +249,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
 
   const acknowledgeDraftField = async (field: "result" | "causeStatus", value: string) => {
     if (!draft || !canConfirm) return;
+    const session = activeSession.current;
     const payload = { ...draft.payload, [field]: value };
     const acknowledgements = {
       resultAcknowledged: field === "result" || draft.resultAcknowledged,
@@ -257,9 +258,9 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
     setDraftBusy(true); setError("");
     try {
       const saved = await api.chat.updateDraft(draft.id, draft.version, payload, acknowledgements);
-      setDraft(saved); setConfirmation(null);
-      setNotice("已記錄你的欄位確認；請再核對維修內容。");
-    } catch (cause) { setError(messageFor(cause)); }
+      if (activeSession.current === session) { setDraft(saved); setConfirmation(null);
+        setNotice("已記錄你的欄位確認；請再核對維修內容。"); }
+    } catch (cause) { if (activeSession.current === session) setError(messageFor(cause)); }
     finally { setDraftBusy(false); }
   };
 
@@ -294,7 +295,8 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
   };
 
   const reconcileBoundDraft = async (alternate: import("../types").MaintenanceDraftAlternate, payload: MaintenanceDraft["payload"]) => {
-    if (!draft || !canConfirm) return;
+    if (!draft || !canConfirm || draftBusy) return;
+    const session = activeSession.current;
     setDraftBusy(true); setError("");
     try {
       const saved = await api.reconcileDraft(draft.id, {
@@ -307,13 +309,14 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
           causeAcknowledged: draft.causeAcknowledged === true && draft.payload.causeStatus === payload.causeStatus && draft.payload.confirmedCause === payload.confirmedCause,
         },
       });
-      setDraft(saved); setDraftAlternates([]); setNotice("已將核對內容保存至目前草稿，舊版已保留並標記為已處理。");
-    } catch (cause) { setError(messageFor(cause)); }
+      if (activeSession.current === session) { setDraft(saved); setDraftAlternates([]); setNotice("已將核對內容保存至目前草稿，舊版已保留並標記為已處理。"); }
+    } catch (cause) { if (activeSession.current === session) setError(messageFor(cause)); }
     finally { setDraftBusy(false); }
   };
 
   const createDraftIncident = async () => {
-    if (!draft?.payload.equipmentCode || !canConfirm) return;
+    if (!draft?.payload.equipmentCode || !canConfirm || draftBusy) return;
+    const session = activeSession.current;
     setDraftBusy(true); setError("");
     try {
       const details = await api.equipment(draft.payload.equipmentCode);
@@ -321,13 +324,13 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
       const requested = draft.payload.alarmOccurrenceIds?.length ? draft.payload.alarmOccurrenceIds : contextEquipment === details.code && selectedAlarms.length ? selectedAlarms : available;
       const alarmOccurrenceIds = requested.filter((id) => available.includes(id));
       const saved = await api.chat.updateDraft(draft.id, draft.version, draft.payload);
-      setDraft(saved);
+      if (activeSession.current === session) setDraft(saved);
       const incident = await api.createIncident({ equipmentCode: details.code, alarmOccurrenceIds });
-      setIncidents((items) => [incident, ...items]);
+      if (activeSession.current === session) setIncidents((items) => [incident, ...items]);
       const bound = await api.chat.updateDraft(saved.id, saved.version, { ...saved.payload, incidentId: incident.id, alarmOccurrenceIds: incident.alarmOccurrenceIds });
-      setDraft(bound);
-      setNotice(`已建立維修事件 ${incident.incidentNo} 並保存草稿關聯；請前往維修成果核對。`);
-    } catch (cause) { setError(messageFor(cause)); }
+      if (activeSession.current === session) { setDraft(bound);
+        setNotice(`已建立維修事件 ${incident.incidentNo} 並保存草稿關聯；請前往維修成果核對。`); }
+    } catch (cause) { if (activeSession.current === session) setError(messageFor(cause)); }
     finally { setDraftBusy(false); }
   };
 

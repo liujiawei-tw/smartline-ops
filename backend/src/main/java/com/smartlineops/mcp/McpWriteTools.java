@@ -41,21 +41,32 @@ public class McpWriteTools {
         return output(incident, List.of("incident:" + incident.id()));
     }
 
+    // 保留既有 Java 呼叫介面；聊天寫入使用下方具版本條件的 MCP 契約。
+    public Map<String, Object> saveMaintenanceDraft(String sessionId, String incidentId, Map<String,Object> payload,
+            String userScope, String writeGrant) {
+        return saveMaintenanceDraft(sessionId, incidentId, payload, null, null, userScope, writeGrant);
+    }
+
     @McpTool(name = "save_maintenance_draft", description = "建立或更新目前報修案件的維修草稿；以案件共用同一份未完成草稿。", generateOutputSchema = true)
     public Map<String, Object> saveMaintenanceDraft(
             @McpToolParam(description = "目前聊天會話 UUID") String sessionId,
             @McpToolParam(required = false, description = "由伺服器選定的報修事件 UUID") String incidentId,
             @McpToolParam(description = "本輪新增或更新的維修欄位") Map<String,Object> payload,
+            @McpToolParam(required = false, description = "模型實際讀取的草稿 UUID") String expectedDraftId,
+            @McpToolParam(required = false, description = "模型實際讀取的版本；-1 表示尚無草稿") Integer expectedVersion,
             @McpToolParam(description = "後端短效使用者 scope，不可由模型產生") String userScope,
             @McpToolParam(description = "後端一次性寫入授權，不可由模型產生") String writeGrant) {
         Map<String,Object> arguments = new LinkedHashMap<>();
         arguments.put("sessionId", sessionId);
         if (incidentId != null && !incidentId.isBlank()) arguments.put("incidentId", incidentId);
         arguments.put("payload", payload);
+        if (expectedDraftId != null) arguments.put("expectedDraftId", expectedDraftId);
+        if (expectedVersion != null) arguments.put("expectedVersion", expectedVersion);
         var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope, "save_maintenance_draft", arguments);
         UUID session = parseId(sessionId, "sessionId");
         UUID incident = incidentId == null || incidentId.isBlank() ? null : parseId(incidentId, "incidentId");
-        var draft = maintenanceService.saveChatDraft(session, incident, payload, authentication);
+        var draft = maintenanceService.saveChatDraft(session, incident, payload,
+                expectedDraftId == null ? null : parseId(expectedDraftId, "expectedDraftId"), expectedVersion, authentication);
         return output(draft, draft.payload().get("incidentId") == null ? List.of()
                 : List.of("incident:" + draft.payload().get("incidentId")));
     }

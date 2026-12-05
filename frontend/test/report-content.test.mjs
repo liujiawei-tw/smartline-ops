@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractExplicitCause, appendReportText, applyReportCandidate, reconcileReportSources } from "../src/lib/reportContent.ts";
+import { extractExplicitCause, appendReportText, applyReportCandidate, reconcileReportSources, deriveReportCause } from "../src/lib/reportContent.ts";
 
 test("擷取明確根因，不把推測或復機成功當成已確認原因", () => {
   assert.equal(extractExplicitCause("確認馬達過載原因為軸承卡死。已更換軸承。"), "軸承卡死");
@@ -40,4 +40,14 @@ test("舊草稿原文已完整帶入可升級，摘要未能核對時不覆蓋",
  assert.deepEqual(exact.sourceActivityIds,["a"]);
  const old={actionTaken:"未完成測試"};
  assert.equal(reconcileReportSources(old,[source],"2026-12-05T01:00:00Z"),old);
+});
+
+test("原因隨實際正文自動更新，不需要重填；無證據不沿用舊原因", () => {
+  const first = deriveReportCause({actionTaken:"檢查發現軸承卡死，已更換軸承。"});
+  assert.equal(first.confirmedCause,"軸承卡死");
+  assert.equal(first.causeStatus,"CONFIRMED");
+  const next=applyReportCandidate(first,"檢查發現接頭鬆脫，已重新固定。");
+  assert.equal(next.confirmedCause,"接頭鬆脫");
+  assert.equal(applyReportCandidate(next,"已完成測試。").causeStatus,"UNCONFIRMED");
+  assert.equal(extractExplicitCause("原因為軸承卡死。後續確認原因尚未查明。"),"");
 });

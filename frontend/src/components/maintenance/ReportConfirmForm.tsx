@@ -43,24 +43,21 @@ function taipeiInstant(value:string):string|null {
   return Number.isFinite(millis)?new Date(millis).toISOString():null;
 }
 
-export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, actionTools, active = true, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
-  const [editCause, setEditCause] = useState(false);
+export function ReportConfirmForm({ payload, acknowledgements, actionSource, actionTools, active = true, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
   const currentPayload = useRef(payload); currentPayload.current = payload;
   const [notesOpen, setNotesOpen] = useState(Boolean(payload.notes?.trim()));
   useEffect(() => { if (payload.notes?.trim()) setNotesOpen(true); }, [payload.notes]);
   const actionLength = payload.actionTaken?.length ?? 0;
-  const candidateCause = extractExplicitCause(payload.actionTaken) || suggestedCause || "";
-  const causeLength = payload.confirmedCause?.length ?? 0;
+  const candidateCause = extractExplicitCause(payload.actionTaken);
   const actionInvalid = actionLength > 0 && actionLength < 2 || actionLength > 10000;
-  const causeMissing = payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim();
   const actionMissing = actionLength < 2 || !payload.actionTaken?.trim();
-  const missing = actionMissing || causeMissing;
+  const missing = actionMissing;
   const timeInvalid=Boolean(payload.startedAt && payload.finishedAt && Date.parse(payload.finishedAt)<Date.parse(payload.startedAt));
   const downtimeInvalid=payload.downtimeMinutes!=null && (!Number.isSafeInteger(payload.downtimeMinutes)||payload.downtimeMinutes<0||payload.downtimeMinutes>2147483647);
   const durationMismatch=Boolean(payload.startedAt && payload.finishedAt && payload.downtimeMinutes!=null && !timeInvalid
     && Math.floor((Date.parse(payload.finishedAt)-Date.parse(payload.startedAt))/60000)!==payload.downtimeMinutes);
   const readOnlyReason = readOnly ? "此事件目前唯讀，請返回工作台查看狀態。" : "";
-  const addVoice = (key: "actionTaken" | "confirmedCause" | "notes", text: string) => {
+  const addVoice = (key: "actionTaken" | "notes", text: string) => {
     if (readOnly || busy || !active) return;
     const current = currentPayload.current;
     const next = { ...current, [key]: appendReportText(current[key], text) };
@@ -79,15 +76,10 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
       <VoiceInput remaining={Math.max(0, 10000 - actionLength - (actionLength ? 1 : 0))} disabled={readOnly || busy || !active || actionLength >= 10000} onText={(text) => addVoice("actionTaken", text)} />
     </section>
 
-    <fieldset className="rcf-field rcf-cause fluid-cause" disabled={readOnly || busy || !active}>
-      <legend>故障原因</legend>
-      <div className="fluid-cause-summary"><div><small>{payload.causeStatus === "CONFIRMED" ? (acknowledgements.causeAcknowledged ? "工程師確認的原因" : "從正文帶入 · 最終確認時核對") : candidateCause ? "從正文擷取的候選（尚未確認）" : "目前尚未確認"}</small><strong>{payload.causeStatus === "CONFIRMED" ? payload.confirmedCause || "請補充已確認原因" : candidateCause || "尚未確認"}</strong></div>
-      {payload.causeStatus !== "CONFIRMED" && candidateCause && <button type="button" className="button button-secondary" onClick={() => { onChange({ ...payload, causeStatus: "CONFIRMED", confirmedCause: candidateCause }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); }}>確認此原因</button>}
-      <button type="button" className="text-button" onClick={() => { if (!editCause && payload.causeStatus !== "CONFIRMED") onChange({ ...payload, causeStatus: "CONFIRMED", confirmedCause: candidateCause }); setEditCause(value => !value); }}>{editCause ? "收合" : "修改／補充"}</button></div>
-      {(editCause || causeMissing) && <div className="rcf-confirmed-cause"><label htmlFor="rcf-cause-text">已核實原因</label><textarea id="rcf-cause-text" rows={2} maxLength={4000} value={payload.confirmedCause || ""} onChange={event => patch("confirmedCause", event.target.value)} placeholder="只填寫已核實的原因"/><VoiceInput remaining={Math.max(0,4000-causeLength-(causeLength?1:0))} disabled={readOnly || busy || !active} onText={text => addVoice("confirmedCause",text)}/></div>}
-      {previousCause && previousCause !== payload.confirmedCause && <p className="rcf-info">先前確認：{previousCause}（本次仍需核對）</p>}
-      <button className="text-button" type="button" aria-pressed={payload.causeStatus !== "CONFIRMED" && acknowledgements.causeAcknowledged} onClick={() => { onChange({ ...payload, causeStatus: "UNCONFIRMED", confirmedCause: "" }); onAcknowledgements({ ...acknowledgements, causeAcknowledged: true }); setEditCause(false); }}>原因尚未確認</button>
-    </fieldset>
+    <section className="rcf-field rcf-cause fluid-cause" aria-label="故障原因">
+      <div className="fluid-cause-summary"><div><small>故障原因 · 由實際維修內容自動帶入</small><strong>{candidateCause || "尚未確認"}</strong></div></div>
+      <p className="rcf-info">需要更正時，直接修改實際維修內容即可。</p>
+    </section>
     <fieldset className="rcf-field rcf-result" disabled={readOnly || busy || !active}>
       <legend>本次處理結果 <span aria-hidden="true">*</span></legend>
       
@@ -129,6 +121,6 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     {payload.result === "RESOLVED" && <p className="rcf-next-step">已排除只代表本次維修成果；設備狀態與交付會分開核對。</p>}
     {payload.result !== "RESOLVED" && <p className="rcf-next-step">此結果會保存本次處理嘗試，事件仍可繼續維修。</p>}
     {syncError && <p className="rcf-error" role="alert">{syncError}</p>}
-    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing && <span className="rcf-missing">請補上實際處理內容{causeMissing ? "與已確認原因" : ""}</span>}</div><div className="rcf-submit-actions"><span>確認即保存目前正文、原因及結果。</span><button className="button button-primary" type="submit" disabled={busy || missing || actionInvalid || timeInvalid || downtimeInvalid || durationMismatch || (payload.notes?.length||0)>4000 || submitDisabled}>{busy ? "正在保存…" : submitLabel}</button></div></div>}
+    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing && <span className="rcf-missing">請補上實際處理內容</span>}</div><div className="rcf-submit-actions"><span>確認即保存目前正文、原因及結果。</span><button className="button button-primary" type="submit" disabled={busy || missing || actionInvalid || timeInvalid || downtimeInvalid || durationMismatch || (payload.notes?.length||0)>4000 || submitDisabled}>{busy ? "正在保存…" : submitLabel}</button></div></div>}
   </form>;
 }

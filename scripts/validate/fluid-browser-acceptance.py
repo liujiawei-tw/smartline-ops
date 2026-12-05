@@ -207,7 +207,8 @@ def main():
             expect(eng.locator("#rcf-action")).to_have_value(note)
             check(True,"手機檢視切換保留正文")
             eng.locator('input[name="report-result"][value="PARTIAL"]').check()
-            eng.get_by_role("button",name="原因尚未確認",exact=True).click()
+            check(eng.locator("#rcf-cause-text").count()==0,"無獨立原因輸入欄位")
+            check(eng.get_by_role("button",name="確認此原因",exact=True).count()==0,"無重複確認原因步驟")
             revised=note+" 已留下後續追蹤。"
             eng.locator("#rcf-action").fill(revised)
             eng.screenshot(path=str(OUT/"engineer-report-mobile.png"),full_page=True,animations="disabled")
@@ -219,6 +220,7 @@ def main():
                 record=record["confirmation"]["record"]
             check(record.get("actionTaken","").strip()==revised.strip(),"正式 MR 與眼前正文一致")
             check(record.get("result")=="PARTIAL","未排除仍保留維修事件")
+            check(record.get("confirmedCause")=="軸承卡死" and record.get("causeStatus")=="CONFIRMED","正式 MR 原因直接由正文帶入")
             workflow=api(eng,"/api/incidents/"+incident_id+"/workflow")
             check(workflow["incident"]["status"]=="IN_REPAIR","部分完成不可錯誤結案")
             visit(eng,"/maintenance/"+incident_id+"?tab=reports&record="+record["id"],".fluid-record-detail","engineer-saved-report")

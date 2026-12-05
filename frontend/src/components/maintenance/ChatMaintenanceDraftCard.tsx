@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { draftFieldLabel, draftFieldValue } from "../../lib/reportPresentation";
+import { deriveReportCause, extractExplicitCause } from "../../lib/reportContent";
 import type { Incident, MaintenanceConfirmation, MaintenanceDraft, MaintenanceDraftAlternate, MaintenanceRecord } from "../../types";
 
 type Props = {
@@ -16,7 +17,6 @@ type Props = {
   onReview?: () => void;
   onConfirm?: () => void;
   onResult?: (result: "RESOLVED" | "PARTIAL" | "FAILED" | "UNKNOWN") => void;
-  onCauseStatus?: (status: "CONFIRMED" | "UNCONFIRMED") => void;
   onRecover?: () => void;
   alternates?: MaintenanceDraftAlternate[];
   onReconcile?: (alternate: MaintenanceDraftAlternate, payload: MaintenanceDraft["payload"]) => void;
@@ -24,26 +24,26 @@ type Props = {
 
 const resultLabels = { RESOLVED: "已排除", PARTIAL: "部分完成", FAILED: "未排除", UNKNOWN: "待確認" } as const;
 
-export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, incident, confirmation, missingFields = draft.missingFields, busy = false, canWrite, editHref, onReview, onResult, onCauseStatus, onRecover, alternates = [], onReconcile }: Props) {
+export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, incident, confirmation, missingFields = draft.missingFields, busy = false, canWrite, editHref, onReview, onResult, onRecover, alternates = [], onReconcile }: Props) {
   const record = confirmation?.record;
   if (record || draft.recordId || draft.state === "CONFIRMED") return <ConfirmedCard record={record} incident={incident} confirmation={confirmation} editHref={editHref} onRecover={onRecover} busy={busy} />;
   const payload = draft.payload;
   const statusText = confirmation?.phase === "INCOMPLETE" || confirmation?.phase === "REVIEW_REQUIRED" ? "正式紀錄已建立，尚有操作待完成" : draft.state === "EXPIRED" ? "草稿已逾期" : "未正式提交";
-  const missingLabels = missingFields.map(fieldLabel);
-  const isComplete = missingFields.length === 0;
+  const requiredFields = missingFields.filter(field => !["causestatus", "cause_status", "confirmedcause", "confirmed_cause"].includes(field.toLowerCase()));
+  const missingLabels = requiredFields.map(fieldLabel);
+  const isComplete = requiredFields.length === 0;
   const isExpandedPreview = isComplete;
 
   return <article className="chat-maintenance-draft-card" aria-label="維修紀錄草稿">
-    <header className="cmdc-header"><div><h3>維修紀錄草稿</h3><span>{statusText} · {draft.updatedAt ? `更新於 ${shortDate(draft.updatedAt)}` : `版本 ${draft.version}`}</span></div><span className={`cmdc-state ${isComplete ? "is-ready" : "is-pending"}`}>{isComplete ? "待確認" : `待補 ${missingFields.length} 項`}</span></header>
+    <header className="cmdc-header"><div><h3>維修紀錄草稿</h3><span>{statusText} · {draft.updatedAt ? `更新於 ${shortDate(draft.updatedAt)}` : `版本 ${draft.version}`}</span></div><span className={`cmdc-state ${isComplete ? "is-ready" : "is-pending"}`}>{isComplete ? "待確認" : `待補 ${requiredFields.length} 項`}</span></header>
     <div className="cmdc-context"><strong>{equipmentName ? `${equipmentName} · ` : ""}{equipmentCode || "尚未選擇設備"}</strong>{incident && <span>{incident.incidentNo} · {incidentStatus(incident.status)}</span>}</div>
     {isExpandedPreview ? <div className="cmdc-content">
       <section><span>實際處理</span><p>{payload.actionTaken}</p></section>
-      <div className="cmdc-facts"><span>處理結果：{resultLabels[payload.result || "UNKNOWN"]}</span><span>故障原因：{payload.causeStatus === "CONFIRMED" ? payload.confirmedCause || "待填寫原因" : "尚未確認"}</span></div>
+      <div className="cmdc-facts"><span>處理結果：{resultLabels[payload.result || "UNKNOWN"]}</span><span>故障原因：{extractExplicitCause(payload.actionTaken) || "尚未確認"}</span></div>
       {(payload.notes || payload.downtimeMinutes != null || payload.startedAt || payload.finishedAt || payload.feedback) && <details><summary>查看其他提交內容</summary><p>{payload.notes || ""}</p>{payload.downtimeMinutes != null && <p>停機 {payload.downtimeMinutes} 分鐘</p>}{payload.feedback && <p>{typeof payload.feedback === "string" ? payload.feedback : payload.feedback.comment || "診斷回饋"}</p>}</details>}
     </div> : <div className="cmdc-incomplete">
       <p>{missingLabels.length ? `下一步：${missingLabels[0]}` : "請補齊必要內容。"}</p>
       {(missingFields.includes("result") || missingFields.includes("RESULT")) && <fieldset><legend>本次處理結果</legend><div className="cmdc-quick-options">{(Object.keys(resultLabels) as Array<keyof typeof resultLabels>).map((value) => <button type="button" key={value} disabled={!canWrite || busy} aria-pressed={false} onClick={() => onResult?.(value)}>{resultLabels[value]}</button>)}</div></fieldset>}
-      {(missingFields.includes("causeStatus") || missingFields.includes("CAUSE_STATUS")) && <fieldset><legend>故障原因確認</legend><div className="cmdc-quick-options"><button type="button" disabled={!canWrite || busy} onClick={() => onCauseStatus?.("UNCONFIRMED")}>尚未確認</button><button type="button" disabled={!canWrite || busy} onClick={() => onCauseStatus?.("CONFIRMED")}>已確認</button></div></fieldset>}
       <ul>{missingLabels.map((label) => <li key={label}>{label}</li>)}</ul>
     </div>}
     {draft.legacyConflictCount ? <LegacyDraftCompare draft={draft} alternates={alternates} busy={busy} onReconcile={onReconcile} /> : null}
@@ -52,7 +52,7 @@ export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, 
   </article>;
 }
 
-const compareFields = ["actionTaken", "result", "causeStatus", "confirmedCause", "notes", "startedAt", "finishedAt", "downtimeMinutes", "feedback", "alarmOccurrenceIds"] as const;
+const compareFields = ["actionTaken", "result", "notes", "startedAt", "finishedAt", "downtimeMinutes", "feedback", "alarmOccurrenceIds"] as const;
 function LegacyDraftCompare({ draft, alternates, busy, onReconcile }: { draft: MaintenanceDraft; alternates: MaintenanceDraftAlternate[]; busy: boolean; onReconcile?: Props["onReconcile"] }) {
   const [candidateId, setCandidateId] = useState("");
   const [selected, setSelected] = useState(draft.payload);
@@ -70,7 +70,7 @@ function LegacyDraftCompare({ draft, alternates, busy, onReconcile }: { draft: M
             if (JSON.stringify(oldValue ?? null) === JSON.stringify(currentValue ?? null)) return null;
             return <div key={field}><strong>{draftFieldLabel(field)}</strong><p>目前：{draftFieldValue(field,currentValue)}</p><p>舊版：{draftFieldValue(field,oldValue)}</p><button type="button" className="button button-secondary" disabled={busy} onClick={() => setSelected((value) => ({ ...value, [field]: oldValue }))}>採用舊版欄位</button></div>;
           })}</div>
-          <button type="button" className="button button-secondary" disabled={busy} onClick={() => onReconcile?.(alternate, selected)}>套用已選欄位並保留舊版</button>
+          <button type="button" className="button button-secondary" disabled={busy} onClick={() => onReconcile?.(alternate, deriveReportCause(selected))}>套用已選欄位並保留舊版</button>
         </>}
       </>}
     </>}

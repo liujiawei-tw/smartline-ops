@@ -415,8 +415,6 @@ public class MaintenanceService {
             payload.put("equipmentCode", incident.equipmentCode());
             payload.put("incidentId", incidentId.toString());
             payload.put("alarmOccurrenceIds", incidentAlarmIds(incidentId).stream().map(UUID::toString).toList());
-            payload.put("causeStatus", incident.causeStatus());
-            if (incident.confirmedCause() != null) payload.put("confirmedCause", incident.confirmedCause());
             // 草稿預填與最終確認共用同一個未核對來源集合。
             List<WorkspacePrefillActivity> activities = reviewableReportSources(incidentId).stream()
                     .map(value -> new WorkspacePrefillActivity(value.id(), value.kind(), reportSourceContent(value)))
@@ -430,6 +428,7 @@ public class MaintenanceService {
             if (!observations.isEmpty()) payload.put("notes", String.join("\n", observations));
             payload.put("sourceActivityIds", activities.stream().filter(value -> value.content() != null && !value.content().isBlank()).map(value -> value.id().toString()).toList());
             payload.put("result", "UNKNOWN");
+            ReportCause.normalize(payload);
             jdbcTemplate.update("""
                     INSERT INTO maintenance_drafts(id,user_id,incident_id,payload,version,state,expires_at,created_at,updated_at,origin,is_current)
                     VALUES (?,?,?,?::jsonb,0,'PENDING','9999-12-31T00:00:00Z',?,?, 'WORKSPACE',true)
@@ -600,6 +599,7 @@ public class MaintenanceService {
             }
             if (version == null || version != draft.version()) throw ApiException.conflict("草稿版本已更新，請重新載入。");
             Map<String, Object> payload = readMap(draft.payload());
+            if (draft.recordId() == null && !ReportCause.matches(payload)) throw ApiException.conflict("原因已改為由實際維修內容帶入，請重新開啟維修成果核對並保存草稿。");
             List<String> missing = draft(id, user).missingFields();
             if (draft.recordId() == null && draft(id, user).legacyConflictCount() > 0) throw ApiException.conflict("此事件仍有舊草稿待比較，請先完成草稿 reconciliation。");
             if (draft.recordId() == null && !missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位：" + String.join("、", missing));
@@ -1040,6 +1040,7 @@ public class MaintenanceService {
                 if (canonicalIncident != null) payload.put("incidentId", canonicalIncident.toString());
                 payload.putIfAbsent("causeStatus", "UNCONFIRMED");
                 payload.putIfAbsent("result", "UNKNOWN");
+                ReportCause.normalize(payload);
                 validateDraftPayload(payload, false);
                 UUID id = UUID.randomUUID();
                 jdbcTemplate.update("""
@@ -1062,6 +1063,7 @@ public class MaintenanceService {
             Object priorCause = payload.get("confirmedCause");
             payload.putAll(patch);
             if (canonicalIncident != null) payload.put("incidentId", canonicalIncident.toString());
+            ReportCause.normalize(payload);
             validateDraftPayload(payload, false);
             UUID linkedIncident = parseUuid(payload.get("incidentId"));
             if (linkedIncident != null) verifyIncidentEquipment(linkedIncident, equipmentId(text(payload.get("equipmentCode"))));
@@ -1110,6 +1112,7 @@ public class MaintenanceService {
             validateDraftPayload(changes, true);
             Map<String, Object> merged = new LinkedHashMap<>(readMap(current.payload()));
             merged.putAll(changes);
+            ReportCause.normalize(merged);
             validateDraftPayload(merged, false);
             UUID linkedIncident = parseUuid(merged.get("incidentId"));
             if (linkedIncident != null) verifyIncidentEquipment(linkedIncident, equipmentId(text(merged.get("equipmentCode"))));
@@ -1266,6 +1269,7 @@ public class MaintenanceService {
             reconciled.put("incidentId", incidentId.toString());
             if (!java.util.Objects.equals(text(reconciled.get("equipmentCode")), text(currentPayload.get("equipmentCode"))))
                 throw ApiException.invalid("草稿設備必須與維修事件相符。");
+            ReportCause.normalize(reconciled);
             validateDraftPayload(reconciled, false);
             boolean resultAck = acknowledgements != null && Boolean.TRUE.equals(acknowledgements.get("resultAcknowledged"));
             boolean causeAck = acknowledgements != null && Boolean.TRUE.equals(acknowledgements.get("causeAcknowledged"));
@@ -1463,7 +1467,7 @@ public class MaintenanceService {
         }
         if (payload.get("actionTaken") != null && payload.get("actionTaken").toString().trim().length() < 2) missing.add("actionTaken");
         if (!payload.containsKey("result") || !resultAcknowledged) missing.add("result");
-        if (!causeAcknowledged && !missing.contains("causeStatus")) missing.add("causeStatus");
+        // 原因由正文產生，正式確認時一併核對，不要求額外點擊。
         if ("CONFIRMED".equals(payload.get("causeStatus")) && (payload.get("confirmedCause") == null
                 || payload.get("confirmedCause").toString().isBlank())) missing.add("confirmedCause");
         return missing;

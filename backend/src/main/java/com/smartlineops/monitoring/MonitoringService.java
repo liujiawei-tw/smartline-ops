@@ -25,6 +25,14 @@ public class MonitoringService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
 
+    // 延遲快照或心跳不能將舊量測視為即時資料。
+    public static boolean staleSnapshot(Instant observed, Instant received) {
+        Instant now = Instant.now();
+        Instant cutoff = now.minusSeconds(OFFLINE_AFTER_SECONDS);
+        return observed == null || received == null || !observed.isAfter(cutoff) || !received.isAfter(cutoff)
+                || observed.isAfter(now.plusSeconds(30));
+    }
+
     public ApiDtos.LineListResponse lines() {
         List<ApiDtos.LineSummary> lines = jdbcTemplate.query(
                 "SELECT id, code, name FROM production_lines ORDER BY sort_order, code",
@@ -54,7 +62,7 @@ public class MonitoringService {
                 """, (rs, row) -> {
             Instant observed = rs.getTimestamp("observed_at") == null ? null : rs.getTimestamp("observed_at").toInstant();
             Instant received = rs.getTimestamp("received_at") == null ? null : rs.getTimestamp("received_at").toInstant();
-            boolean stale = received == null || received.isBefore(Instant.now().minusSeconds(OFFLINE_AFTER_SECONDS));
+            boolean stale = staleSnapshot(observed, received);
             String state = stale ? "OFFLINE" : rs.getString("operating_state");
             List<String> codes = stringList(rs.getObject("alarm_codes"));
             return new ApiDtos.EquipmentDetails(rs.getObject("id", UUID.class), rs.getString("code"),
@@ -122,7 +130,7 @@ public class MonitoringService {
                  WHERE l.code=? ORDER BY e.position,e.code
                 """, (rs, row) -> {
             Instant received = instant(rs, "received_at");
-            boolean stale = received == null || received.isBefore(Instant.now().minusSeconds(OFFLINE_AFTER_SECONDS));
+            boolean stale = staleSnapshot(instant(rs, "observed_at"), received);
             return new ApiDtos.EquipmentSummary(rs.getObject("id", UUID.class), rs.getString("code"), rs.getString("name"),
                     rs.getString("line_code"), rs.getString("model_code"), stale ? "OFFLINE" : rs.getString("operating_state"),
                     rs.getString("alarm_level"), rs.getInt("active_count"), stringList(rs.getObject("alarm_codes")),

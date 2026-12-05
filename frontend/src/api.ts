@@ -52,7 +52,12 @@ export const AUTH_EXPIRED_EVENT = "smartlineops:auth-expired";
 async function readResponse<T>(response: Response): Promise<T> {
   if (response.status === 204) return undefined as T;
   const text = await response.text();
-  const body = (text ? JSON.parse(text) : null) as ApiErrorBody;
+  let body: ApiErrorBody | null;
+  try { body = (text ? JSON.parse(text) : null) as ApiErrorBody; }
+  catch {
+    if (!response.ok) throw new ApiError(response.status, { message: "伺服器暫時無法提供資料，請稍後重試。" } as ApiErrorBody);
+    throw new Error("伺服器回傳了無法辨識的資料，請重新載入。");
+  }
   if (!response.ok) throw new ApiError(response.status, body || {});
   return body as T;
 }
@@ -121,8 +126,8 @@ export const api = {
     request<{ equipmentCode: string; items: TelemetryItem[]; stale: boolean }>(
       `/api/equipment/${encodeURIComponent(code)}/telemetry?minutes=${minutes}`,
     ),
-  alarms: (lineCode?: string) => {
-    const query = new URLSearchParams({ status: "ACTIVE", page: "0", size: "100" });
+  alarms: (lineCode?: string, page = 0) => {
+    const query = new URLSearchParams({ status: "ACTIVE", page: String(page), size: "100" });
     if (lineCode) query.set("lineCode", lineCode);
     return request<Page<import("./types").Alarm>>(`/api/alarms?${query}`);
   },
@@ -199,6 +204,7 @@ export const api = {
     request<AlarmClearPreview>(`/api/incidents/${encodeURIComponent(id)}/alarm-clear/preview`, { method: "POST", body: json(input) }),
   confirmAlarmClear: (id: string, input: { previewId: string; clientRequestId: string }) =>
     request<AlarmClearResult>(`/api/incidents/${encodeURIComponent(id)}/alarm-clear/confirm`, { method: "POST", body: json(input) }),
+  reportOrigin: (id: string) => request<IncidentActivity | undefined>(`/api/incidents/${encodeURIComponent(id)}/report-origin`),
   incident: (id: string) => request<Incident>(`/api/incidents/${encodeURIComponent(id)}`),
   incidentActivities: (id: string, page = 0, size = 50, order: "asc" | "desc" = "asc") =>
     request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=${page}&size=${size}&order=${order}`),
@@ -253,6 +259,7 @@ export const api = {
   updateIncident: (id: string, input: { version: number; status?: Incident["status"]; causeStatus?: Incident["causeStatus"]; confirmedCause?: string }) =>
     request<Incident>(`/api/incidents/${encodeURIComponent(id)}`, { method: "PATCH", body: json(input) }),
   knowledge: {
+    document: (id: string) => request<KnowledgeDocument>(`/api/knowledge/documents/${encodeURIComponent(id)}`),
     documents: (page = 0, q = "", documentType = "") => request<Page<KnowledgeDocument>>(`/api/knowledge/documents?${new URLSearchParams({page:String(page),size:"100",q,documentType}).toString()}`),
     upload: async (file: File, title: string, documentType: string, modelCode: string) => {
       const form = new FormData();

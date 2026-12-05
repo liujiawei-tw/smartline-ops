@@ -23,9 +23,9 @@ type Props = {
 
 const resultLabels = { RESOLVED: "已排除", PARTIAL: "部分完成", FAILED: "未排除", UNKNOWN: "待確認" } as const;
 
-export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, incident, confirmation, missingFields = draft.missingFields, busy = false, canWrite, editHref, onReview, onConfirm, onResult, onCauseStatus, onRecover, alternates = [], onReconcile }: Props) {
+export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, incident, confirmation, missingFields = draft.missingFields, busy = false, canWrite, editHref, onReview, onResult, onCauseStatus, onRecover, alternates = [], onReconcile }: Props) {
   const record = confirmation?.record;
-  if (record || draft.state === "CONFIRMED") return <ConfirmedCard record={record} incident={incident} confirmation={confirmation} editHref={editHref} onRecover={onRecover} busy={busy} />;
+  if (record || draft.recordId || draft.state === "CONFIRMED") return <ConfirmedCard record={record} incident={incident} confirmation={confirmation} editHref={editHref} onRecover={onRecover} busy={busy} />;
   const payload = draft.payload;
   const statusText = confirmation?.phase === "INCOMPLETE" || confirmation?.phase === "REVIEW_REQUIRED" ? "正式紀錄已建立，尚有操作待完成" : draft.state === "EXPIRED" ? "草稿已逾期" : "未正式提交";
   const missingLabels = missingFields.map(fieldLabel);
@@ -47,7 +47,7 @@ export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, 
     </div>}
     {draft.legacyConflictCount ? <LegacyDraftCompare draft={draft} alternates={alternates} busy={busy} onReconcile={onReconcile} /> : null}
     {confirmation?.message && <p className="cmdc-message" role="status">{confirmation.message}</p>}
-    <footer className="cmdc-actions">{onReview?<button type="button" className="button button-primary" disabled={busy} onClick={onReview}>核對維修成果</button>:<Link className="button button-primary" to={editHref}>前往維修成果核對</Link>}{!onReview&&isComplete&&canWrite&&!draft.legacyConflictCount&&onConfirm&&<details><summary>在此確認（選用）</summary><button className="button button-secondary" type="button" disabled={busy||draft.state!=="PENDING"} onClick={onConfirm}>{busy?"正在儲存…":"確認並儲存維修紀錄"}</button></details>}</footer>
+    <footer className="cmdc-actions">{onReview?<button type="button" className="button button-primary" disabled={busy} onClick={onReview}>核對維修成果</button>:<Link className="button button-primary" to={editHref}>前往維修成果核對</Link>}</footer>
   </article>;
 }
 
@@ -79,8 +79,8 @@ function LegacyDraftCompare({ draft, alternates, busy, onReconcile }: { draft: M
 function displayValue(value: unknown) { return value == null || value === "" ? "（空白）" : typeof value === "string" ? value : JSON.stringify(value); }
 
 function ConfirmedCard({ record, incident, confirmation, editHref, onRecover, busy }: { record?: MaintenanceRecord | null; incident?: Props["incident"]; confirmation?: MaintenanceConfirmation | null; editHref: string; onRecover?: () => void; busy: boolean }) {
-  const incomplete = confirmation?.phase === "INCOMPLETE" || confirmation?.phase === "REVIEW_REQUIRED";
-  return <article className="chat-maintenance-draft-card is-confirmed" aria-label="正式維修紀錄結果"><header className="cmdc-header"><div><h3>{incomplete ? "紀錄已建立" : "正式維修紀錄"}</h3><span>{record?.recordNo || "已確認"} · {incident?.incidentNo || "維修事件"}</span></div><span className="cmdc-state is-ready">已保存</span></header><div className="cmdc-confirmed-copy"><p>事件目前狀態：{incident ? incidentStatus(confirmation?.incidentStatus || incident.status) : confirmation?.incidentStatus ? incidentStatus(confirmation.incidentStatus) : "請返回工作台核對"}</p><p>{confirmation?.message || (record?.result === "RESOLVED" ? "請返回工作台核對設備恢復與警報，再確認結案。" : "本次處理已記錄，維修可依事件狀態繼續。")}</p></div><footer className="cmdc-actions">{incomplete && confirmation?.retryable && onRecover && <button type="button" className="button button-secondary" disabled={busy} onClick={onRecover}>{busy ? "正在恢復…" : "重試未完成步驟"}</button>}{record && <Link className="button button-primary" to={`/maintenance/${record.incidentId}?tab=reports&record=${encodeURIComponent(record.id)}`}>查看維修紀錄 {record.recordNo}</Link>}<Link className="button button-secondary" to={incident?.id ? `/workspace/${incident.id}` : editHref}>返回工作台</Link></footer></article>;
+  const incomplete = confirmation?.phase !== "COMPLETE";
+  return <article className="chat-maintenance-draft-card is-confirmed" aria-label="正式維修紀錄結果"><header className="cmdc-header"><div><h3>{incomplete ? "紀錄已建立" : "正式維修紀錄"}</h3><span>{record?.recordNo || "已確認"} · {incident?.incidentNo || "維修事件"}</span></div><span className="cmdc-state is-ready">{incomplete ? "待完成提交" : "已保存"}</span></header><div className="cmdc-confirmed-copy"><p>事件目前狀態：{incident ? incidentStatus(confirmation?.incidentStatus || incident.status) : confirmation?.incidentStatus ? incidentStatus(confirmation.incidentStatus) : "請返回工作台核對"}</p><p>{confirmation?.message || (record?.result === "RESOLVED" ? "請返回工作台核對設備恢復與警報，再確認結案。" : "本次處理已記錄，維修可依事件狀態繼續。")}</p></div><footer className="cmdc-actions">{incomplete && confirmation?.retryable && onRecover && <button type="button" className="button button-secondary" disabled={busy} onClick={onRecover}>{busy ? "正在恢復…" : "重試未完成步驟"}</button>}{record && <Link className="button button-primary" to={`/maintenance/${record.incidentId}?tab=reports&record=${encodeURIComponent(record.id)}`}>查看維修紀錄 {record.recordNo}</Link>}<Link className="button button-secondary" to={incident?.id ? `/workspace/${incident.id}` : editHref}>返回工作台</Link></footer></article>;
 }
 
 function fieldLabel(value: string) {

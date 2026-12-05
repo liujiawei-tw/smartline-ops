@@ -71,7 +71,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
   const controlPending = Boolean(workflow && (workflow.allowedActions.includes("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING")));
   const canCompleteNow = Boolean(workflow && !workflowUnavailable && !controlPending && workflow.delivery.monitoringValid
     && workflow.delivery.noActiveAlarms && workflow.delivery.running && workflow.newActiveAlarms.length === 0);
-  const canEditReport = Boolean(canWrite && incident?.status === "IN_REPAIR" && workflow?.allowedActions.includes("COMPLETE_REPAIR") && !submission && !terminal);
+  const canEditReport = Boolean(canWrite && incident?.status === "IN_REPAIR" && workflow?.allowedActions.includes("COMPLETE_REPAIR") && !draft?.recordId && !submission && !terminal);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
@@ -98,6 +98,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
         if (loadedDraft.recordId || loadedDraft.state === "CONFIRMED") {
           const current = await api.confirmation(loadedDraft.id).catch(() => null);
           if (current?.record) { setSubmission(current.record); setConfirmation(current); }
+          else if (loadedDraft.recordId) setError("正式紀錄已建立，但暫時無法讀取提交狀態；請重試。");
         }
       }
     } catch (cause) { if (activeIncident.current === incidentId) setError(errorText(cause)); }
@@ -250,7 +251,8 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
       const saved = result.confirmation?.record || result;
       if (!saved.id) throw new Error(result.confirmation?.message || "伺服器尚未確認正式紀錄，請重新取得狀態後再操作。");
       mutationIds.current.delete(requestKey);
-      setSubmission(saved); setConfirmation(result.confirmation || null);
+      const submittedStatus = result.confirmation || await api.confirmation(latest.id).catch(() => null);
+      setSubmission(saved); setConfirmation(submittedStatus);
       await sync.completeSubmission();
       const next = await api.workflow(incidentId).catch(() => null);
       if (next) setWorkflow(next);
@@ -262,10 +264,27 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
       if (confirmationStatus?.record) {
         mutationIds.current.delete(requestKey);
         setSubmission(confirmationStatus.record); setConfirmation(confirmationStatus); setRecoveredSubmission(true); await sync.completeSubmission();
-        setNotice(`已從伺服器確認紀錄 ${confirmationStatus.record.recordNo}，沒有重複建立。`);
+        setNotice(confirmationStatus.phase === "COMPLETE" ? `已從伺服器確認紀錄 ${confirmationStatus.record.recordNo}，沒有重複建立。` : `已保存正式紀錄 ${confirmationStatus.record.recordNo}；尚有提交步驟待完成。`);
         const next = await api.workflow(incidentId).catch(() => null); if (next) setWorkflow(next); onWorkflowRefresh?.();
       } else {setError(errorText(cause));if(cause instanceof ApiError&&cause.status===409)void sync.refreshRemote();}
     } finally { operation.current = false; setBusy(false); }
+  };
+
+  const recoverSubmission = async () => {
+    if (!draft || !online || operation.current) return;
+    operation.current = true; setBusy(true); setError("");
+    try {
+      const remote = await api.draft(draft.id);
+      if (!remote.recordId) { setError("尚未找到正式紀錄，請重新載入核對。"); return; }
+      await api.chat.confirmDraft(remote.id, remote.version);
+      const status = await api.confirmation(remote.id);
+      setDraft(await api.draft(remote.id)); setConfirmation(status); setSubmission(status.record);
+      if (status.phase === "COMPLETE") await sync.completeSubmission();
+      setNotice(status.phase === "COMPLETE" ? "原正式紀錄已完成提交，請依目前設備狀態確認下一步。" : status.message);
+      onWorkflowRefresh?.();
+      const next = await api.workflow(incidentId); setWorkflow(next);
+    } catch (cause) { setError(errorText(cause)); }
+    finally { operation.current = false; setBusy(false); }
   };
 
   const confirmDelivery = async () => {
@@ -304,6 +323,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     <header className="wrr-heading"><div>{!embedded && <><h2>{latestRecord ? "本次正式維修紀錄" : "維修完成內容"}</h2><p>{incident.equipmentName || workflow.equipment.name || incident.equipmentCode} · {incident.equipmentCode} · {incident.incidentNo}</p></>}{embedded && <span className="report-section-kicker">{isResolved || isClosed ? "正式維修成果" : "核對維修成果"}</span>}</div>{draft && !submission && <span className={`wrr-sync wrr-sync-${sync.state}`} role="status">{sync.syncLabel}</span>}</header>
     {error && <div className="wrr-error" role="alert"><p>{error}</p>{sync.state === "failed" && <button className="button button-secondary" type="button" onClick={() => void sync.flush()}>重試同步</button>}</div>}
     {notice && <div className="wrr-notice" role="status">{notice}</div>}
+    {draft && (submission || draft.recordId) && confirmation?.phase !== "COMPLETE" && <section className="wrr-warning" role="status"><strong>正式紀錄已建立，尚待確認提交完成</strong><p>{confirmation?.message || "目前無法確認剩餘步驟的狀態。原紀錄不會重複建立。"}</p><button type="button" className="button button-primary" disabled={busy || !online} onClick={()=>void recoverSubmission()}>續作原提交</button></section>}
     {sync.recovering && <p className="wrr-warning" role="status">正在恢復此裝置尚未同步的內容…</p>}
     {sync.state === "conflict" && sync.conflictDraft && <section className="wrr-conflict"><h3>草稿版本需要核對</h3><p>只有真正衝突或缺少可靠共同基準的內容需要人工核對。比較差異後再選擇，不會自動改變確認結果。</p><details open><summary>比較本機與伺服器內容</summary>{Array.from(new Set([...Object.keys(payload), ...Object.keys(sync.conflictDraft.payload)])).filter(key => JSON.stringify(payload[key as keyof DraftPayload]) !== JSON.stringify(sync.conflictDraft!.payload[key as keyof DraftPayload])).map(key => <div key={key}><strong>{({actionTaken:"實際處理",notes:"備註",result:"結果",causeStatus:"原因確認狀態",confirmedCause:"確認原因"} as Record<string,string>)[key] || key}</strong><p>本機：{JSON.stringify(payload[key as keyof DraftPayload]) || "未填寫"}</p><p>伺服器：{JSON.stringify(sync.conflictDraft!.payload[key as keyof DraftPayload]) || "未填寫"}</p></div>)}</details><div className="wrr-preview-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void sync.chooseRemote()}>保留伺服器版本</button><button type="button" className="button button-primary" disabled={busy || !online} onClick={() => void sync.chooseLocal()}>保留本機版本並同步</button></div></section>}
 

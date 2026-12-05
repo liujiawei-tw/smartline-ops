@@ -277,6 +277,17 @@ public class MaintenanceService {
     }
 
     /** Only actual, same-incident work and user observations after the latest formal-record cursor. */
+    public ApiDtos.MaintenanceActivityResponse reportOrigin(UUID incidentId) {
+        ensureIncidentExists(incidentId);
+        return jdbcTemplate.query("""
+                SELECT a.id,a.kind,COALESCE(u.username,a.actor_username_snapshot,'已刪除帳號') AS actor,
+                       a.occurred_at,a.payload,a.client_event_id
+                  FROM maintenance_activity a LEFT JOIN app_users u ON u.id=a.actor_user_id
+                 WHERE a.incident_id=? AND a.kind='REPORT_REQUESTED'
+                 ORDER BY a.occurred_at,a.id LIMIT 1
+                """, activityMapper(), incidentId).stream().findFirst().orElse(null);
+    }
+
     public List<ApiDtos.MaintenanceActivityResponse> reportSourceActivities(UUID incidentId) {
         ensureIncidentExists(incidentId);
         return jdbcTemplate.query("""
@@ -342,8 +353,20 @@ public class MaintenanceService {
                  WHERE user_id=? AND incident_id=? AND state='PENDING' AND is_current
                  ORDER BY updated_at DESC,id LIMIT 1
                 """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, owner, incidentId);
+        if (id == null) {
+            UUID latest = latestRecordId(incidentId);
+            if (latest != null) {
+                ApiDtos.MaintenanceRecordResponse record = record(latest);
+                if ("RESOLVED".equals(record.result()) && !hasResolvedRecord(record)) {
+                    id = jdbcTemplate.query("""
+                            SELECT id FROM maintenance_drafts WHERE user_id=? AND incident_id=? AND record_id=?
+                             AND state='CONFIRMED' ORDER BY updated_at DESC,id LIMIT 1
+                            """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, owner, incidentId, latest);
+                }
+            }
+        }
         if (id == null) return null;
-        return draft(id);
+        return draft(id, owner);
     }
 
     public ApiDtos.MaintenanceDraftResponse createWorkspaceDraft(UUID incidentId, Authentication authentication) {
@@ -368,6 +391,8 @@ public class MaintenanceService {
                      ORDER BY updated_at DESC,id LIMIT 1
                     """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, owner, incidentId);
             if (existing != null) return draft(existing);
+            ApiDtos.MaintenanceDraftResponse recoverable = workspaceDraft(incidentId, authentication);
+            if (recoverable != null) return recoverable;
             UUID id = UUID.randomUUID();
             Instant now = Instant.now();
             Map<String, Object> payload = new LinkedHashMap<>();

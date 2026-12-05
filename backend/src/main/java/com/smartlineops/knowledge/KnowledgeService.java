@@ -203,6 +203,8 @@ public class KnowledgeService {
         float[] vector = embeddingService.embedQuery(query);
         String modelId = modelCode == null ? null : jdbcTemplate.query("SELECT id FROM equipment_models WHERE code=?",
                 rs -> rs.next() ? rs.getString(1) : null, modelCode);
+        if (modelCode != null && !modelCode.isBlank() && modelId == null)
+            throw ApiException.invalid("找不到指定設備型號，不能改用其他型號的文件回答。");
         String vectorValue = vectorLiteral(vector);
         int topK = Math.max(1, Math.min(limit, properties.getRag().getTopK()));
         return jdbcTemplate.query("""

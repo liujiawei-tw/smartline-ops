@@ -72,6 +72,12 @@ public class MaintenanceController {
         return maintenanceService.listActivities(id, page, size, order, authentication);
     }
 
+    @GetMapping("/api/incidents/{id}/report-origin")
+    public ResponseEntity<ApiDtos.MaintenanceActivityResponse> reportOrigin(@PathVariable UUID id) {
+        var origin = maintenanceService.reportOrigin(id);
+        return origin == null ? ResponseEntity.noContent().build() : ResponseEntity.ok(origin);
+    }
+
     @GetMapping("/api/incidents/{id}/alarms")
     public java.util.List<ApiDtos.AlarmResponse> incidentAlarms(@PathVariable UUID id) { return maintenanceService.incidentAlarms(id); }
 

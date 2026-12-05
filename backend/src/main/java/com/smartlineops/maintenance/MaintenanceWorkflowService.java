@@ -721,7 +721,7 @@ public class MaintenanceWorkflowService {
             Timestamp received = rs.getTimestamp("received_at");
             Timestamp observed = rs.getTimestamp("observed_at");
             if (received == null) return null;
-            boolean fresh = received.toInstant().isAfter(Instant.now().minus(FRESH_FOR));
+            boolean fresh = !MonitoringService.staleSnapshot(observed == null ? null : observed.toInstant(), received.toInstant());
             UUID runId = rs.getObject("run_id", UUID.class);
             long sequence = rs.getLong("sequence");
             String identity = (runId == null ? "" : runId.toString()) + ":" + sequence;

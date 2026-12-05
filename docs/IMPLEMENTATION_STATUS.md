@@ -605,3 +605,10 @@
 ## 2026-12-05 第五階段第五輪續作
 
 程式提交 0572e90：控制命令預留時重新鎖定核對案件、設備與快照、回執操作者及命令 ID；MCP 復機使用共用控制回執；歷史文件索引重建不自動升版且保留 READY。詳見 ACCEPTANCE_REPORT.md 第五輪。未改 migration、CI workflow 或 main；未執行建置、測試或部署。FUXA 初始化/實際運作 DEFERRED；整體第五階段仍 NOT VERIFIED。
+
+## 2026-12-05 登入品牌 favicon 與 CX33 更新
+- 功能分支 `codex/add-favicon`，程式提交 `5b07d0a`：新增 `frontend/public/favicon.svg`，沿用登入頁品牌圖示的波形、色彩、比例與圓角；`frontend/index.html` 宣告 SVG favicon。
+- 使用者明確授權同步更新 CX33。僅更新 `/opt/smartline-ops` 的 Web 映像至 `smartline-ops-web:5b07d0a25a50d1e6164fffe4709bfeb3080ec917`；Backend／Industrial 保持 `cfe917a`，DB 未重啟、未修改資料。原 overlay 保存在 `backups/compose.cx33.before-favicon.yaml`。
+- PASS：`npm run build`（TypeScript＋Vite）、Web Docker build、`git diff --check`、Impeccable detector（無發現）、主機 `nginx -t`、正式 HTTPS 首頁 favicon 宣告、`/favicon.svg` HTTP 200／image/svg+xml／位元組與原始檔一致、CSRF API。既有大型 chunk 提醒仍在，不影響建置成功。
+- 部署網址：https://159.69.186.207:9443/ 。部署結果另存 `data/deployment-cx33/favicon-results.json`（本機忽略工件）及主機 deployment 目錄。
+- NOT_RUN：瀏覽器圖示實際顯示、完整角色流程、Gemini／語音／E2E。本次未推送功能分支或修改 Git main；下一步可依授權另行發布此功能分支及整合 main。

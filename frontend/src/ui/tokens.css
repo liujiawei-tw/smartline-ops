@@ -12,6 +12,8 @@
   --green: #19734C; --green-light: #E5F4EB;
   --blue: #2864AE; --blue-light: #EAF1FC;
   --shadow: none;
+  --focus-color: var(--teal); --focus-width: 2px; --focus-offset: 3px;
+  --text-title: clamp(28px,3vw,34px); --text-section: 18px;
   --radius: 16px; --control-radius: 12px;
   --text-body: 16px; --text-small: 13px; --control-font: 15px;
   --control-height: 44px; --primary-height: 48px;

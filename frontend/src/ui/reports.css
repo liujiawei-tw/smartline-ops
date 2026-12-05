@@ -794,7 +794,7 @@
 .report-confirm-form .rcf-choice { min-height:56px; border-radius:12px; padding:12px; }
 .report-confirm-form .rcf-optional { border:0; border-bottom:1px solid var(--line); background:transparent; border-radius:0; padding:8px 0 14px; }
 .report-confirm-form .rcf-submit-bar { background:transparent; border:0; border-radius:0; padding:0; }
-.report-confirm-form .rcf-submit-bar .button { min-height:56px; border-radius:12px; }
+.report-confirm-form .rcf-submit-bar .button { min-height:var(--primary-height); border-radius:var(--control-radius); }
 @media(max-width:767px) {
  .report-action-tools .wrr-preview-actions .button { width:100%; }
  .report-confirm-form .rcf-submit-actions { flex-direction:column; align-items:stretch; }

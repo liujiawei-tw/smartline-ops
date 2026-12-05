@@ -219,3 +219,9 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - 草稿選填 startedAt/finishedAt 為 ISO 時間、downtimeMinutes 為非負 int，兩起訖皆有且停機分鐘有值時需符合完整分鐘差值。feedback helpful/comment 使用既有欄位，確認及續作僅保存原確認內容；不相關回饋不代替本次草稿回饋。
 - 草稿 token 為服務端不透明一次性授權，綁帳號權限版本；舊格式需重新取得。MCP scope/grant 加強不可變帳號 ID 綁定，外部 API 不變。
 - 文件上傳登記成功後，索引排程拒絕保留檔案並記錄可重試狀態；檢索僅使用相同 embedding model/dimensions；未完成的索引可在後端重啟後恢復排程。
+
+## 第五輪控制與文件版本契約
+
+- 私有 MCP restore_equipment_operation 參數改為 incidentId、equipmentCode、clientRequestId、userScope、writeGrant。授權綁定前三者，驗證事件設備一致後走共用 MaintenanceControlService.restore。工作台 REST 端點不變；舊私有工具參數不得沿用。
+- 命令預留階段重新核對案件、快照及警報；缺乏 run 證據的舊警報預覽需重新取得。工業受理回覆須含相符 commandId。
+- 歷史 READY 文件重新索引不自動提升為目前檢索版本；INACTIVE 不索引；已 READY 的重建失敗保留 READY 及原索引。以上為程式契約，尚未實測。

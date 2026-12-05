@@ -135,3 +135,20 @@ Ben Shneiderman 八大黃金法則（https://www.cs.umd.edu/users/ben/goldenrule
 - 需求追溯 R01–R18 已建立，第四輪針對 R06/R08/R10/R11/R13 缺陷逐項補正。查閱 workflow 的 request／pending report／accept／review／split／resume／delivery 授權及鎖定入口、DataValidator 的固定數量／FK／時間／歷史分布規則、正式 compose/nginx 的內網與 public 路由限制。此為指定原始碼證據，不代表所有路徑逐分支完成驗證。
 - 未通過的證據門檻仍包含核准 Fluid Workspace 原圖與實際 React 畫面比對、三角色完整互動、實際 DB migration／MCP／Gemini 整合，以及未完成逐條閉環的靜態項目。FUXA 初始化及實際運作依使用者明示 DEFERRED，不列為本輪失敗理由。其他建置、測試、CI workflow 修復、Docker、瀏覽器、部署仍 NOT_RUN。
 - 第五階段總判定：**NOT VERIFIED／未通過完整驗收**。本輪已定位缺陷有對應修正，但不能從局部程式證據推出全站 PASS。不進入第六階段。
+
+## 第五輪續作：控制授權與歷史文件索引（2026-12-05）
+
+程式修正基準 0572e90425b876b59e1b6facd2d19e0bb249e5cd。重新追蹤 R02、R05、R08、R10、R11、R14 的程式契約，確認上一輪仍有以下具體缺陷並修改原始碼：
+
+| 缺陷 | 靜態修正證據 |
+| --- | --- |
+| 警報確認、復機在取得命令預留鎖前後存在狀態變更窗口 | MaintenanceControlService.reserveConfirm、reserveOperation：持案件鎖、設備級鎖、run 鎖再次檢查案件狀態、快照新鮮度、預覽範圍、關聯警報、復機條件。缺少 run 證據一律拒絕舊預覽。 |
+| 同請求 ID 競態可能取回另一位操作者的回執 | confirmAlarmClear、restore：預留返回後再次核對回執原操作者及操作類型；警報確認另比對 previewId。 |
+| 案件相關聊天控制未使用相同鎖定順序 | confirmChatAlarmClear：有指定案件時先鎖案件，再鎖設備與快照，重新核對可控制狀態及新警報。獨立無案件預覽仍保留。 |
+| 私有 MCP 復機工具仍可直接送命令 | McpWriteTools.restoreEquipmentOperation：grant 同時綁定 incidentId、equipmentCode、clientRequestId，改用 MaintenanceControlService.restore 共用回執。舊工具參數需依新契約調整。 |
+| 工業回覆未核對實際命令 ID | IndustrialService.sendCommand：接受回覆必須攜帶同一 commandId；不符則保留未知結果，由既有回執機制核對。 |
+| 重建歷史 READY 文件可能暗中重新啟用舊版本；較晚失敗可能覆蓋已 READY 狀態 | KnowledgeService.index、markFailed：歷史 READY 僅重建自己的索引，不提升為現行版；INACTIVE 不再啟動索引；失敗不把已 READY 降為 FAILED。 |
+
+已重新讀取提交後四個程式檔，確認上述實作存在；這是指定原始碼條件的複核，不是全站 PASS。自行採用的工程決策：拒絕無 run 證據的舊預覽、私有 MCP 復機改為明確案件及穩定請求 UUID、歷史 READY 不自動復用為 current。未改原有 V1–V16 migration、CI workflow、main，未執行建置或測試。FUXA 初始化及實際運作依指示 DEFERRED，不作未通過理由。
+
+**第五階段整體仍為 NOT VERIFIED**。尚需完整需求逐條實作證據與全站靜態分支複核，核准視覺稿也尚未取得。不能以本輪提交代替完整驗收；不得進入第六階段。

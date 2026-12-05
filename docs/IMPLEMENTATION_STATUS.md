@@ -579,3 +579,7 @@
 - 程式提交 0b8456c、eeaaad0、2a8bc6e：修正來源集合差異、手動選填欄位、草稿回饋冪等與續作、整數驗證、MCP 帳號與權限版號、文件登記後排程失敗、索引恢復與模型隔離、文件定位及來源 ID。
 - 依原契約重新恢復停機分鐘與起訖差值一致規則；沒有新增 migration 或服務。SeedDataLoader 測試 fixture 隨依賴調整，未執行測試。未變更 main、CI workflow、既有 V1–V16，不部署。
 - 第五階段完整驗收仍 NOT VERIFIED；FUXA 初始化／真實運作 DEFERRED。指定缺陷證據、範圍與未驗證門檻見 ACCEPTANCE_REPORT.md 第四輪。
+
+## 2026-12-05 第五階段第五輪續作
+
+程式提交 0572e90：控制命令預留時重新鎖定核對案件、設備與快照、回執操作者及命令 ID；MCP 復機使用共用控制回執；歷史文件索引重建不自動升版且保留 READY。詳見 ACCEPTANCE_REPORT.md 第五輪。未改 migration、CI workflow 或 main；未執行建置、測試或部署。FUXA 初始化/實際運作 DEFERRED；整體第五階段仍 NOT VERIFIED。

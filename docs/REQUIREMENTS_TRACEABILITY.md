@@ -73,3 +73,10 @@ E01–E20 動態結果本輪全數 NOT_RUN。下表只是靜態程式證據與�
 - R11：0b8456c 的 MCP scope 與 grant 綁定帳號 UUID 及 auth_version；草稿確認 token 增加帳號權限版本驗證。
 - R04/R05：查閱 MaintenanceWorkflowService 各報修、待核對、接手、警報分流、恢復及交付入口的角色及鎖定。R15：查閱 DataValidator 固定資料數量、關聯、分布、歷史及 telemetry 驗證規則。R18：查閱正式 compose 和 Nginx public/內部 API 路由。這些是指定程式入口證據，非真實操作驗收。
 - 完整靜態及現行視覺契約仍 NOT VERIFIED，FUXA 初始化及運作 DEFERRED；未執行任何測試／建置。詳見 ACCEPTANCE_REPORT.md 第四輪。
+
+## 第五輪續作（基準 0572e90）
+
+- R02/R05/R08/R14：MaintenanceControlService 預留鎖內再次核對案件、設備快照、警報範圍與操作者；工業回覆核對命令 ID；有案件聊天控制遵循案件、設備、快照的鎖順序。指定原始碼 guard 已確認，實際工業運作 DEFERRED。
+- R11：私有 MCP 復機綁定案件、設備與操作 UUID，改走共用控制回執，不再直接送命令。
+- R10：KnowledgeService 歷史 READY 重建不升為現行版、停用文件不啟動索引、失敗不降級已就緒版本。
+- R01–R18 整體完整靜態驗收仍 NOT VERIFIED；未執行動態驗證。

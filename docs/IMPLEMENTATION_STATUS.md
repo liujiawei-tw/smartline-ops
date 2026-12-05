@@ -563,3 +563,5 @@
 
 ## 2026-12-05 第五階段靜態驗收
 - 起點 7aa3fea，修正基準 2d4b376。六筆程式修正及部分複核；詳見 [ACCEPTANCE_REPORT.md](ACCEPTANCE_REPORT.md) 與 [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md)。七維度整體 NOT VERIFIED。未主動執行測試、建置、啟動、CI 修正或部署。
+
+- 補充複核：驗收報告列 O01–O04 具體缺口（控制回執、MR 續作接管、跨重載未提交文字、全站 CSS）；O05 為原排除 CI 啟動問題。保留 NOT VERIFIED 整體狀態，不宣稱 P0/P1/P2 全部關閉。需求追溯矩陣另補原始 E01–E20，全部動態 NOT_RUN。

@@ -45,3 +45,23 @@ Ben Shneiderman 八大黃金法則（https://www.cs.umd.edu/users/ben/goldenrule
 未完成全部頁面/方法逐行審查、FUXA/Node-RED、合成資料生成器及全部 P0/P1/P2 缺陷閉合。未執行測試、建置、Docker、瀏覽器、真實 Gemini/MCP/語音或 V14 migration；既有 Gemini CI 啟動問題不在本輪修正範圍。未修改 main 或部署正式環境。自動觸發 CI 不作本輪驗收證據。
 
 第五階段整體：NOT VERIFIED；未達完整交付門檻。
+
+## 補充複核：已定位的未通過項目
+
+以下是靜態審查發現的具體缺口，而非僅缺少實測。保留原報告的整體 NOT VERIFIED 判定，但下列特定項目為 FAIL，不得將本輪六筆修正解讀成所有 P0/P1/P2 已關閉。
+
+| ID | 分級 | 仍未通過的問題與證據 |
+|---|---|---|
+| O01 | P0 | 自然語言警報確認仍走 ChatService → McpWriteTools.confirmAlarmClear → AlarmClearService.confirm → IndustrialService.sendCommand；工作台則經 MaintenanceControlService.reserveConfirm/reserveOperation 寫入 CONTROL_ACTION。尚未完整共用同設備的持久化在途回執，可能使交付看不到另一入口的控制命令。須保留已確認的自然語言控制能力，從共用控制授權、回執與交易邊界修正。 |
+| O02 | P1 | MaintenanceService.workspaceDraft/getDraft 依 owner 限制，而 createDraftRecordFromMcp 阻擋案件任何未完成正式紀錄；原草稿擁有者若停用／刪除，缺少已證實的有稽核接管或安全續作機制，可能卡住案件。不可直接移除 owner 授權。 |
+| O03 | P1 | useReportDraft 在本頁收到 recordId 時已保留本機衝突文字，但正常恢復仍依 enabled、locked、draft.id。跨重載／後續新草稿時的舊本機未提交文字恢復入口未完整，不能聲稱所有離線內容均可取回。 |
+| O04 | P2 | frontend/src/ui/primitives.css 等仍有歷史規則與後段覆蓋；tokens 已集中，但尚未證明所有頁面 cascade、尺寸及可操作區域一致。核准圖未取得、未渲染，視覺不能驗收通過。 |
+| O05 | 既有排除事項 | Gemini CI 隔離環境初始化缺少設定（前次 browser-acceptance 失敗）；本輪未修 CI。AI 不可用時整站正常啟動的要求仍未證實。 |
+
+另有 FUXA/Node-RED 全流程、合成資料生成及關聯、全 API/方法與 CSS 分支等未完成完整審查；不得宣稱 PASS。O01–O04 尚未達「所有 P0/P1/P2 修正並複核」門檻。
+
+### 本輪工程決策
+- 沿用原有架構、資料表、MCP、鎖及 UI 元件，不新增服務、框架或 migration。
+- 確認 token 新增 300 秒期限；語音 ready timeout 為 15 秒；停機時間差以完整分鐘核對。舊未完成 token 需重新簽發，不沿用。
+- 聊天更新草稿攜帶實際讀取的 ID 與版本；模型不得以更新版取代；尚未確認的案件關聯不自動覆寫其他案件草稿。
+- 新版知識文件仍保留舊版本與引用，READY 不等同現行可檢索。實際索引及 MCP 參數序列化未執行驗證。

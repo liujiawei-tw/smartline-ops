@@ -26,3 +26,32 @@ PASS 僅限已找到充分原始碼證據的特定條件，不是整個功能已
 | R18 | Docker、設定、Migration | compose、.github/workflows/、B/config/SmartLineOpsProperties.java、migration：未建置、未執行 V14、未修 CI，NOT VERIFIED |
 
 整體需求完整性 NOT VERIFIED。
+
+## 原始 PROJECT_HANDOFF §19 驗收項目補充對照
+
+E01–E20 動態結果本輪全數 NOT_RUN。下表只是靜態程式證據與限制，不是實測。
+
+| ID | 原規格 | 對應需求及待驗證事項 |
+|---|---|---|
+| E01 | FUXA 內建 Node-RED 啟動、重啟 | R14/R18；flow、HMI、Tag 持久化 NOT VERIFIED |
+| E02 | S02 三警報、停止及上下游 | R02/R14/R15；情境數值與上下游 NOT VERIFIED |
+| E03 | 解除單碼，不清其他警報 | R02/R14；occurrence 重驗有實作；共用回執 O01 FAIL |
+| E04 | event 重送與舊 sequence | R02/R03；IndustrialService.acceptSnapshot 的 run lock、receipt/sequence 條件已定位 |
+| E05 | 斷線超時後重連 | R03；時間/現行 run 必要條件 PASS，實際重連 NOT VERIFIED |
+| E06 | 情境/獨立助手 | R07/R12/R17；實際設備與案件切換 NOT VERIFIED |
+| E07 | 四格式實際上傳與定位 | R10/R15；檔案清單 30 份（PDF10/DOCX8/XLSX6/TXT6），未核對檔內解析及內容 |
+| E08 | 型號區隔 | R10；未知型號拒絕及型號過濾條件有程式證據 |
+| E09 | RAG+MCP | R10/R11；真實工具、模型輸出及來源 NOT VERIFIED |
+| E10 | 缺資訊與文件提示注入 | R10/R11；所有安全及模型分支 NOT VERIFIED |
+| E11 | 表單／自然語言 MR | R06–R09；指定來源/版本 guard PASS；完整流程 NOT VERIFIED |
+| E12 | 重送、過期、跨使用者 | R07/R08/R11；O02/O03 FAIL；全路徑 NOT VERIFIED |
+| E13 | 已確認新紀錄用於相似案例 | R09/R10；MCP report_notes 讀取投影有證據；實際查詢 NOT VERIFIED |
+| E14 | 語音真機 | R12；桌機、Android、iPhone NOT VERIFIED |
+| E15 | RWD | R16/R17；O04 FAIL，實際尺寸與核准圖 NOT VERIFIED |
+| E16 | 角色、internal、MCP | R01/R11；已定位部分角色及 secret 檢查；全部端點與公開 FUXA 安全 NOT VERIFIED |
+| E17 | 同文檔新版本及原子切換 | R10；KnowledgePage→API→KnowledgeService/DB 已接通；真實 embedding NOT VERIFIED |
+| E18 | Docker 重啟保存資料 | R18；NOT VERIFIED |
+| E19 | 備份還原 | R18；NOT VERIFIED |
+| E20 | 無效 key/429/timeout 不影響監控 | R03/R10/R12/R18；O05 既有啟動隔離缺口，未修，NOT VERIFIED |
+
+30 題評估、A/B/C 比較、VPS 資源、併發、24h、TLS、備份還原及 V14 實際 migration 均未執行。整體仍未達完整交付門檻。已定位的未通過事項以 [驗收報告補充複核](ACCEPTANCE_REPORT.md#補充複核已定位的未通過項目) 為準。

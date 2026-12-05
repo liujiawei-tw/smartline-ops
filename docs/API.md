@@ -193,3 +193,10 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 ### 報修來源與正式成果確認補充
 - `GET /api/incidents/{id}/report-origin`：查詢最早報修活動；無來源為 204，前端與查詢失敗分開呈現。
 - 正式 MR 保存時核對草稿所列未消耗工作來源，已建立 MR 的草稿只能續作未完成提交。合併交付須帶已核對的 `incidentVersion`，並使用本次 MR 與待交付狀態轉換的版本，若中途變更須重新核對，不得以最新版本替代。
+
+
+### 第五階段增量：草稿確認與知識文件版本
+- 私有 MCP `save_maintenance_draft` 新增選用 `expectedDraftId`、`expectedVersion` 參數。目前 ChatService 簽發的寫入授權包含模型實際讀取的草稿版本（-1 代表原先無待提交草稿），資料庫交易內核對。
+- 正式確認 token 綁案件版本（首次確認流程）及 300 秒期限，僅存雜湊；已保存正式紀錄的續作可重新簽發，舊未完成 token 不沿用。
+- 知識文件 summary 新增 `currentVersion` boolean，須與 READY 一起判定現行可檢索。multipart 上傳可帶既有 `logicalDocumentId` 建立新版本，未知系列拒絕；已停用文件不可重建，較舊索引完成不得覆蓋較新 READY current。
+- 本輪上述變更為靜態實作；真實 MCP、文件索引及現有測試尚未執行。具體缺口見 ACCEPTANCE_REPORT.md。

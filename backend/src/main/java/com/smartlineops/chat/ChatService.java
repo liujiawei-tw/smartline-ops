@@ -533,17 +533,17 @@ public class ChatService {
                                 var current = maintenanceService.getIncident(record.incidentId());
                                 result.put("text", "已建立正式維修紀錄 " + record.recordNo() + "，案件目前：" + statusLabel(current.status())
                                         + "。如需結案，請在工作台核對最新交付狀態。");
-                                draft = null;
+                                draft = maintenanceService.getDraft(pendingDraft.id(), authentication);
                             }
                         } else if ("SAVE_DRAFT".equals(operation)) {
-                            if (pendingDraft != null && code.equals(text(pendingDraft.payload().get("equipmentCode")))) {
-                                Map<String,Object> merged = new LinkedHashMap<>(pendingDraft.payload()); merged.putAll(payload); payload = merged;
-                            }
+                            // 僅提交本輪欄位變更，不能將模型讀到的舊草稿整份覆蓋新版本。
+                            payload.remove("sourceActivityIds");
                             payload.remove("incidentId"); payload.put("equipmentCode", code);
                             if (target != null) payload.put("incidentId", target.toString());
-                            payload.putIfAbsent("causeStatus", "UNCONFIRMED"); payload.putIfAbsent("result", "UNKNOWN");
-                            payload.putIfAbsent("alarmOccurrenceIds", requestedAlarmIds == null
-                                    ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList() : requestedAlarmIds);
+                            if (pendingDraft == null && !payload.containsKey("alarmOccurrenceIds")) {
+                                payload.put("alarmOccurrenceIds", requestedAlarmIds == null
+                                        ? activeAlarms.stream().map(alarm -> text(alarm.get("occurrenceId"))).toList() : requestedAlarmIds);
+                            }
                             Map<String,Object> draftArgs = new LinkedHashMap<>();
                             draftArgs.put("sessionId", sessionId.toString());
                             if (target != null) draftArgs.put("incidentId", target.toString());

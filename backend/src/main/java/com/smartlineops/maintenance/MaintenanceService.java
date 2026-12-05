@@ -390,7 +390,15 @@ public class MaintenanceService {
                      WHERE user_id=? AND incident_id=? AND state='PENDING' AND is_current
                      ORDER BY updated_at DESC,id LIMIT 1
                     """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, owner, incidentId);
-            if (existing != null) return draft(existing);
+            if (existing != null) {
+                // 重開工作台時恢復過期的案件草稿，保留內容和原始來源。
+                jdbcTemplate.update("""
+                        UPDATE maintenance_drafts SET expires_at='9999-12-31T00:00:00Z',
+                               version=version+1,confirmation_hash=NULL,updated_at=now()
+                         WHERE id=? AND state='PENDING' AND record_id IS NULL AND expires_at<=now()
+                        """, existing);
+                return draft(existing);
+            }
             ApiDtos.MaintenanceDraftResponse recoverable = workspaceDraft(incidentId, authentication);
             if (recoverable != null) return recoverable;
             UUID id = UUID.randomUUID();
@@ -591,6 +599,8 @@ public class MaintenanceService {
                 .map(value -> value.id().toString()).toList();
         if (!reviewed.containsAll(required))
             throw ApiException.conflict("本次工作有尚未核對的來源，請回維修成果核對後再確認。");
+        if (!new HashSet<>(required).containsAll(reviewed))
+            throw ApiException.conflict("部分工作來源已由其他維修成果使用或不屬於本輪；請重新核對本輪來源。");
         return required;
     }
 
@@ -611,6 +621,27 @@ public class MaintenanceService {
             int separator = confirmationToken.indexOf('.');
             if (separator >= 0 && !String.valueOf(lockedVersion).equals(confirmationToken.substring(separator + 1)))
                 throw ApiException.conflict("案件已更新，請重新核對維修成果。");
+            // 所有提交入口均受同一案件鎖保護；前端按鈕停用不是安全邊界。
+            Boolean controlPending = jdbcTemplate.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM maintenance_activity a
+                      JOIN maintenance_incidents i ON i.id=a.incident_id
+                      WHERE i.equipment_id=(SELECT equipment_id FROM maintenance_incidents WHERE id=?)
+                      AND a.kind='CONTROL_ACTION' AND a.payload->>'status'='PENDING')
+                    """, Boolean.class, incidentId);
+            if (Boolean.TRUE.equals(controlPending))
+                throw ApiException.conflict("設備控制仍待確認，請先回工作台核對設備回覆。");
+            Boolean unfinished = jdbcTemplate.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM maintenance_drafts
+                    WHERE incident_id=? AND id<>? AND record_id IS NOT NULL AND state='PENDING')
+                    """, Boolean.class, incidentId, draftId);
+            if (Boolean.TRUE.equals(unfinished))
+                throw ApiException.conflict("此案件已有尚未完成提交的正式紀錄，請先續作原紀錄。");
+            UUID previousRecordId = latestRecordId(incidentId);
+            if (previousRecordId != null) {
+                var previousRecord = record(previousRecordId);
+                if ("RESOLVED".equals(previousRecord.result()) && !hasResolvedRecord(previousRecord))
+                    throw ApiException.conflict("已有已排除成果尚待完成狀態轉換，請先續作原紀錄。");
+            }
             Map<String, Object> payload = readMap(draft.payload());
             List<String> missing = draft(draftId, null).missingFields();
             if (!missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位。");
@@ -709,9 +740,8 @@ public class MaintenanceService {
         // 與正式 MR 同交易保存經人工確認的根因；不再由 AI 草稿提前改寫案件。
         jdbcTemplate.update("""
                 UPDATE maintenance_incidents SET cause_status=?,confirmed_cause=?,version=version+1
-                 WHERE id=? AND (cause_status IS DISTINCT FROM ? OR confirmed_cause IS DISTINCT FROM ?)
-                """, request.causeStatus(), nullableCause(request.causeStatus(), request.confirmedCause()), request.incidentId(),
-                request.causeStatus(), nullableCause(request.causeStatus(), request.confirmedCause()));
+                 WHERE id=?
+                """, request.causeStatus(), nullableCause(request.causeStatus(), request.confirmedCause()), request.incidentId());
         payload.put("recordId", id.toString());
         payload.put("result", request.result());
         payload.put("actionTaken", request.actionTaken().trim());
@@ -819,9 +849,10 @@ public class MaintenanceService {
 
             UUID existingId = jdbcTemplate.query("""
                     SELECT id FROM maintenance_drafts
-                     WHERE user_id=? AND state='PENDING' AND (expires_at>now() OR record_id IS NOT NULL)
+                     WHERE user_id=? AND state='PENDING'
                        AND ((?::uuid IS NOT NULL AND incident_id=? AND is_current)
-                            OR (?::uuid IS NULL AND incident_id IS NULL AND session_id=?))
+                            OR (?::uuid IS NULL AND incident_id IS NULL AND session_id=?
+                                AND (expires_at>now() OR record_id IS NOT NULL)))
                      ORDER BY updated_at DESC,id LIMIT 1 FOR UPDATE
                     """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null,
                     user, canonicalIncident, canonicalIncident, canonicalIncident, sessionId);
@@ -830,6 +861,8 @@ public class MaintenanceService {
             if (existingId == null) {
                 Map<String,Object> payload = new LinkedHashMap<>(patch);
                 if (canonicalIncident != null) payload.put("incidentId", canonicalIncident.toString());
+                payload.putIfAbsent("causeStatus", "UNCONFIRMED");
+                payload.putIfAbsent("result", "UNKNOWN");
                 validateDraftPayload(payload, false);
                 UUID id = UUID.randomUUID();
                 jdbcTemplate.update("""
@@ -841,6 +874,9 @@ public class MaintenanceService {
 
             DraftCurrent current = draftCurrent(existingId, user, false);
             if (current.recordId() != null) throw ApiException.conflict("正式紀錄已建立，請先完成原提交，不可修改。");
+            if (current.expiresAt().isBefore(now)) throw ApiException.conflict("案件已有逾期草稿，請回工作台開啟維修成果恢復原內容。");
+            // 工作台長效草稿不因聊天修改而縮短為 30 分鐘。
+            Instant nextExpiry = current.expiresAt().isAfter(expires) ? current.expiresAt() : expires;
             Map<String,Object> payload = new LinkedHashMap<>(readMap(current.payload()));
             Object priorResult = payload.get("result");
             Object priorCauseStatus = payload.get("causeStatus");
@@ -857,7 +893,7 @@ public class MaintenanceService {
                            result_acknowledged=CASE WHEN ? THEN false ELSE result_acknowledged END,
                            cause_acknowledged=CASE WHEN ? THEN false ELSE cause_acknowledged END
                      WHERE id=? AND user_id=? AND state='PENDING'
-                    """, sessionId, linkedIncident, json(payload), Timestamp.from(expires), Timestamp.from(now), linkedIncident,
+                    """, sessionId, linkedIncident, json(payload), Timestamp.from(nextExpiry), Timestamp.from(now), linkedIncident,
                     !java.util.Objects.equals(priorResult,payload.get("result")),
                     !java.util.Objects.equals(priorCauseStatus,payload.get("causeStatus")) || !java.util.Objects.equals(priorCause,payload.get("confirmedCause")),
                     existingId, user);
@@ -875,6 +911,19 @@ public class MaintenanceService {
             Map<String, Boolean> acknowledgements, Authentication authentication) {
         UUID user = userId(authentication.getName());
         return transactionTemplate.execute(status -> {
+            // 先鎖案件再鎖草稿，與 MCP 寫入及工作台建立使用同一順序。
+            if (changes == null) throw ApiException.invalid("payload 不可為空。");
+            DraftCurrent initial = draftCurrent(id, user, false);
+            UUID priorIncident = parseUuid(readMap(initial.payload()).get("incidentId"));
+            UUID nextIncident = changes.containsKey("incidentId") ? parseUuid(changes.get("incidentId")) : priorIncident;
+            if (priorIncident != null && !priorIncident.equals(nextIncident))
+                throw ApiException.conflict("已關聯案件的草稿不得改綁或解除關聯。");
+            if (nextIncident != null) {
+                String incidentState = jdbcTemplate.query("SELECT status FROM maintenance_incidents WHERE id=? FOR UPDATE",
+                        rs -> rs.next() ? rs.getString(1) : null, nextIncident);
+                if (incidentState == null) throw ApiException.notFound("找不到指定維修事件。");
+                if ("CLOSED".equals(incidentState)) throw ApiException.conflict("已結案事件不可修改草稿。");
+            }
             DraftCurrent current = draftCurrent(id, user, true);
             if (current.recordId() != null) throw ApiException.conflict("正式紀錄已建立，請先完成原提交，不可修改。");
             if (!"PENDING".equals(current.state()) || current.expiresAt().isBefore(Instant.now())) throw ApiException.conflict("草稿已失效或已完成。");
@@ -886,7 +935,7 @@ public class MaintenanceService {
             UUID linkedIncident = parseUuid(merged.get("incidentId"));
             if (linkedIncident != null) verifyIncidentEquipment(linkedIncident, equipmentId(text(merged.get("equipmentCode"))));
             Map<String, Object> previous = readMap(current.payload());
-            if (linkedIncident != null && !current.isCurrent()) {
+            if (linkedIncident != null && (priorIncident == null || !current.isCurrent())) {
                 UUID canonical = jdbcTemplate.query("SELECT id FROM maintenance_drafts WHERE user_id=? AND incident_id=? AND state='PENDING' AND is_current AND id<>?",
                         rs -> rs.next() ? rs.getObject(1, UUID.class) : null, user, linkedIncident, id);
                 if (canonical != null) throw ApiException.conflict("此事件已有目前草稿；請先比較舊草稿差異後再採用。");
@@ -899,8 +948,8 @@ public class MaintenanceService {
             boolean causeAcknowledged = acknowledgements != null && acknowledgements.containsKey("causeAcknowledged")
                     ? Boolean.TRUE.equals(acknowledgements.get("causeAcknowledged")) : !causeChanged && current.causeAcknowledged();
             Instant now = Instant.now();
-            Instant expires = "WORKSPACE".equals(current.origin()) ? current.expiresAt()
-                    : now.plus(properties.getMaintenance().getDraftExpiryMinutes(), ChronoUnit.MINUTES);
+            Instant renewed = now.plus(properties.getMaintenance().getDraftExpiryMinutes(), ChronoUnit.MINUTES);
+            Instant expires = current.expiresAt().isAfter(renewed) ? current.expiresAt() : renewed;
             int changed = jdbcTemplate.update("""
                     UPDATE maintenance_drafts
                        SET payload=?::jsonb,incident_id=?,version=version+1,expires_at=?,updated_at=?,
@@ -957,6 +1006,7 @@ public class MaintenanceService {
         UUID owner = userId(authentication.getName());
         if (incidentId == null) throw ApiException.invalid("請選擇要關聯的維修事件。");
         return transactionTemplate.execute(status -> {
+            jdbcTemplate.queryForObject("SELECT id FROM maintenance_incidents WHERE id=? FOR UPDATE", UUID.class, incidentId);
             DraftCurrent current = draftCurrent(id, owner, true);
             if (current.recordId() != null) throw ApiException.conflict("正式紀錄已建立，不可變更案件。");
             if (!"PENDING".equals(current.state()) || current.expiresAt().isBefore(Instant.now()))

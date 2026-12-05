@@ -87,6 +87,9 @@ public class MaintenanceConfirmationService {
         if ("RESOLVED".equals(incident.status())) throw ApiException.conflict("此事件已有已排除的維修成果；若需再次處理，請明確選擇「繼續維修」。");
 
         if (completeDelivery && request.incidentVersion() == null) throw ApiException.invalid("交付前須核對案件版本。");
+        if (workflowService.workflow(incidentId, authentication).blockers().stream()
+                .anyMatch(blocker -> "CONTROL_PENDING".equals(blocker.code())))
+            throw ApiException.conflict("設備控制仍待確認，請先回工作台核對設備回覆。");
         maintenanceService.assertReportSourcesReviewed(incidentId, current.payload());
         int reviewedIncidentVersion = incident.version();
 

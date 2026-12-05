@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { VoiceInput } from "../VoiceInput";
 import { timeLabel } from "../../lib/presentation";
+import { draftFieldValue } from "../../lib/reportPresentation";
 import type { DraftPayload } from "../../types";
 import { extractExplicitCause, appendReportText } from "../../lib/reportContent";
 import type { DraftAcknowledgements } from "../../lib/useReportDraft";
@@ -92,7 +93,7 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
       {(payload.notes?.length||0)>4000&&<p className="rcf-error" role="alert">補充紀錄超過 4000 字，請精簡後確認。原始工作來源仍保留。</p>}
       <VoiceInput remaining={Math.max(0, 4000 - (payload.notes?.length ?? 0) - (payload.notes ? 1 : 0))} disabled={readOnly || busy || !active || (payload.notes?.length ?? 0) >= 4000} onText={(text) => addVoice("notes", text)} />
       {(payload.startedAt || payload.finishedAt || payload.downtimeMinutes != null || payload.feedback) && <details className="rcf-other"><summary>其他資訊（選填）</summary><dl>
-        {payload.startedAt && <div><dt>實際開始</dt><dd>{timeLabel(payload.startedAt)}</dd></div>}{payload.finishedAt && <div><dt>實際結束</dt><dd>{timeLabel(payload.finishedAt)}</dd></div>}{payload.downtimeMinutes != null && <div><dt>停機時間</dt><dd>{payload.downtimeMinutes} 分鐘</dd></div>}{payload.feedback && <div><dt>回饋</dt><dd>{typeof payload.feedback === "string" ? payload.feedback : JSON.stringify(payload.feedback)}</dd></div>}
+        {payload.startedAt && <div><dt>實際開始</dt><dd>{timeLabel(payload.startedAt)}</dd></div>}{payload.finishedAt && <div><dt>實際結束</dt><dd>{timeLabel(payload.finishedAt)}</dd></div>}{payload.downtimeMinutes != null && <div><dt>停機時間</dt><dd>{payload.downtimeMinutes} 分鐘</dd></div>}{payload.feedback && <div><dt>回饋</dt><dd>{draftFieldValue("feedback",payload.feedback)}</dd></div>}
       </dl></details>}
     </details>
 

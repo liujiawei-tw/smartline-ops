@@ -45,13 +45,16 @@ export function useCurrentUser() {
 export default function App() {
   const location = useLocation();
   const auth = useCurrentUser();
+  const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+  const resume = from?.pathname && from.pathname.startsWith("/") && !from.pathname.startsWith("//") && from.pathname !== "/login"
+    ? from.pathname + (from.search || "") + (from.hash || "") : defaultRoute(auth.user);
   if (auth.loading) return <main className="startup-state"><div className="spinner" /><span>正在確認登入狀態…</span></main>;
 
   return (
     <Suspense fallback={<main className="page"><LoadingState /></main>}>
     <Routes>
-      <Route path="/login" element={auth.user ? <Navigate to={defaultRoute(auth.user)} replace /> : <LoginPage onLogin={auth.setUser} error={auth.error} />} />
-      <Route element={auth.user ? <Shell user={auth.user} onLogout={async () => { await api.auth.logout().catch(() => undefined); auth.setUser(null); }} /> : <Navigate to="/login" replace state={{ from: location }} />}>
+      <Route path="/login" element={auth.user ? <Navigate to={resume} replace /> : <LoginPage onLogin={auth.setUser} error={auth.error} />} />
+      <Route element={auth.user ? <Shell user={auth.user} onLogout={async () => { try { await api.auth.logout(); } catch(cause) { if (!(cause instanceof ApiError && cause.status === 401)) throw cause; } auth.setUser(null); }} /> : <Navigate to="/login" replace state={{ from: location }} />}>
         <Route index element={<Navigate to={defaultRoute(auth.user)} replace />} />
         <Route path="/workspace" element={isEngineer(auth.user) ? <WorkspaceHomePage user={auth.user!} /> : <Navigate to={auth.user?.role === "OPERATOR" ? "/maintenance?mine=1" : "/monitoring"} replace />} />
         <Route path="/workspace/:incidentId" element={isEngineer(auth.user) ? <WorkspacePage user={auth.user!} /> : <OperatorIncidentRedirect />} />

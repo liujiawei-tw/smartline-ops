@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { draftFieldLabel, draftFieldValue } from "../../lib/reportPresentation";
 import type { Incident, MaintenanceConfirmation, MaintenanceDraft, MaintenanceDraftAlternate, MaintenanceRecord } from "../../types";
 
 type Props = {
@@ -67,7 +68,7 @@ function LegacyDraftCompare({ draft, alternates, busy, onReconcile }: { draft: M
             const oldValue = alternate.payload[field];
             const currentValue = selected[field];
             if (JSON.stringify(oldValue ?? null) === JSON.stringify(currentValue ?? null)) return null;
-            return <div key={field}><strong>{fieldLabel(field)}</strong><p>目前：{displayValue(currentValue)}</p><p>舊版：{displayValue(oldValue)}</p><button type="button" className="button button-secondary" disabled={busy} onClick={() => setSelected((value) => ({ ...value, [field]: oldValue }))}>採用舊版欄位</button></div>;
+            return <div key={field}><strong>{draftFieldLabel(field)}</strong><p>目前：{draftFieldValue(field,currentValue)}</p><p>舊版：{draftFieldValue(field,oldValue)}</p><button type="button" className="button button-secondary" disabled={busy} onClick={() => setSelected((value) => ({ ...value, [field]: oldValue }))}>採用舊版欄位</button></div>;
           })}</div>
           <button type="button" className="button button-secondary" disabled={busy} onClick={() => onReconcile?.(alternate, selected)}>套用已選欄位並保留舊版</button>
         </>}
@@ -75,8 +76,6 @@ function LegacyDraftCompare({ draft, alternates, busy, onReconcile }: { draft: M
     </>}
   </section>;
 }
-
-function displayValue(value: unknown) { return value == null || value === "" ? "（空白）" : typeof value === "string" ? value : JSON.stringify(value); }
 
 function ConfirmedCard({ record, incident, confirmation, editHref, onRecover, busy }: { record?: MaintenanceRecord | null; incident?: Props["incident"]; confirmation?: MaintenanceConfirmation | null; editHref: string; onRecover?: () => void; busy: boolean }) {
   const incomplete = confirmation?.phase !== "COMPLETE";

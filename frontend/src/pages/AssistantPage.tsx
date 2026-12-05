@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, ApiError } from "../api";
 import { Icon } from "../components/Icon";
+import { VoiceInput } from "../components/VoiceInput";
 import { ChatMaintenanceDraftCard } from "../components/maintenance/ChatMaintenanceDraftCard";
 import { ErrorNotice, LoadingState, PageHeading } from "../components/LoadingState";
 import { timeLabel } from "../lib/presentation";
 import type { ChatMessage, ChatSession, ChatResult, EquipmentDetails, Incident, LinesResponse, MaintenanceDraft, SourceRef, User } from "../types";
 
-export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewDraft }: { user: User; embeddedContext?: { incidentId: string; equipmentCode: string }; onSaveWorkNote?: (text: string) => Promise<boolean>; onReviewDraft?: () => void }) {
+export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewDraft, active = true }: { user: User; active?: boolean; embeddedContext?: { incidentId: string; equipmentCode: string }; onSaveWorkNote?: (text: string) => Promise<boolean>; onReviewDraft?: () => void }) {
   const [search] = useSearchParams();
   const requestedEquipment = embeddedContext?.equipmentCode || search.get("equipment") || undefined;
   const requestedIncident = embeddedContext?.incidentId || search.get("incident") || undefined;
@@ -40,13 +41,9 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
   const [sessionPage, setSessionPage] = useState(0);
   const [hasMoreSessions, setHasMoreSessions] = useState(false);
   const [loadingSessions, setLoadingSessions] = useState(false);
-  const [recording, setRecording] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
+  const [voiceActive, setVoiceActive] = useState(false);
   const [notice, setNotice] = useState("");
-  const recorder = useRef<MediaRecorder | null>(null);
   const activeSession = useRef("");
-  const chunks = useRef<Blob[]>([]);
-  const timer = useRef<number | undefined>(undefined);
   const messageRequest = useRef<{ text: string; id: string }>({ text: "", id: "" });
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrollAnchor = useRef<{ top: number; height: number } | null>(null);
@@ -95,7 +92,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
         setContextEquipment(page.items[0].equipmentCode || ""); setSelectedAlarms([]);
       }
     }).catch((cause) => { if (alive) setError(messageFor(cause)); });
-    return () => { alive = false; window.clearTimeout(timer.current); recorder.current?.stream.getTracks().forEach((track) => track.stop()); };
+    return () => { alive = false; };
   }, [requestedEquipment, requestedIncident, requestedAlarms]);
 
   useEffect(() => {
@@ -192,7 +189,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
   const sendMessage = async (event: FormEvent) => {
     event.preventDefault();
     const text = input.trim();
-    if (!text || busy) return;
+    if (!text || busy || voiceActive || !active) return;
     setBusy(true); setError(""); setNotice(""); setInput("");
     let activeId = sessionId;
     const clientRequestId = messageRequest.current.text === text && messageRequest.current.id ? messageRequest.current.id : crypto.randomUUID();
@@ -238,42 +235,6 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
         if (activeSession.current === activeId) { setMessages(page.items); setOlderPage(0); setHasOlder(page.totalPages > 1); }
       }).catch(() => undefined);
     } finally { setBusy(false); }
-  };
-
-  const startRecording = async () => {
-    setError(""); setNotice("");
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-      setError("此瀏覽器不支援錄音，請直接輸入文字。"); return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const preferred = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/aac"].find((type) => MediaRecorder.isTypeSupported(type));
-      const instance = preferred ? new MediaRecorder(stream, { mimeType: preferred }) : new MediaRecorder(stream);
-      chunks.current = [];
-      instance.ondataavailable = (event) => { if (event.data.size) chunks.current.push(event.data); };
-      instance.onerror = () => setError("錄音發生錯誤，請改用文字輸入。");
-      instance.onstop = () => {
-        stream.getTracks().forEach((track) => track.stop());
-        const blob = new Blob(chunks.current, { type: instance.mimeType || "audio/webm" });
-        if (!blob.size) { setError("沒有錄到音訊，請再試一次或輸入文字。"); return; }
-        setTranscribing(true);
-        void api.transcribe(blob).then((result) => {
-          setInput((current) => current ? `${current} ${result.text}` : result.text);
-          setNotice(result.warnings?.join(" ") || "轉寫完成；請檢查設備代碼與內容後再送出。 ");
-        }).catch((cause) => setError(messageFor(cause))).finally(() => setTranscribing(false));
-      };
-      recorder.current = instance;
-      instance.start(); setRecording(true);
-      timer.current = window.setTimeout(() => instance.state === "recording" && instance.stop(), 60_000);
-    } catch {
-      setError("無法使用麥克風。你仍可直接輸入文字。");
-    }
-  };
-
-  const stopRecording = () => {
-    window.clearTimeout(timer.current);
-    if (recorder.current?.state === "recording") recorder.current.stop();
-    setRecording(false);
   };
 
   const saveDraft = async () => {
@@ -385,7 +346,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
         {!embeddedContext && <details className="fluid-chat-context"><summary>{contextEquipment?`查詢情境：${contextEquipment}`:"查詢情境：不指定設備"}</summary><div className="chat-context-bar"><label htmlFor="chat-equipment">查詢設備</label><select id="chat-equipment" disabled={Boolean(embeddedContext)} value={contextEquipment} onChange={(event) => { setContextEquipment(event.target.value); setSelectedAlarms([]); }}><option value="">不指定設備</option>{lines?.lines.flatMap((line) => line.equipment).map((item) => <option key={item.code} value={item.code}>{item.code} · {item.name}</option>)}</select>{equipment && <span className="context-status">型號 {equipment.modelCode} · {equipment.activeAlarmCount} 組有效警報</span>}</div></details>}
         {equipment && equipment.activeAlarms.length > 0 && <details className="chat-alarm-context"><summary>警報查詢範圍 · {selectedAlarms.length} 組已選</summary><div className="alarm-selection">{equipment.activeAlarms.map((alarm) => <label key={alarm.occurrenceId}><input type="checkbox" checked={selectedAlarms.includes(alarm.occurrenceId)} disabled={selectedAlarms.length === 1 && selectedAlarms.includes(alarm.occurrenceId)} onChange={(event) => setSelectedAlarms((current) => event.target.checked ? [...current, alarm.occurrenceId] : current.filter((id) => id !== alarm.occurrenceId))} />{alarm.code}<small>{alarm.title}</small></label>)}</div></details>}
         <div className="chat-messages" ref={scrollRef} aria-live="polite">{!loadingMessages && hasOlder && <button type="button" className="button button-secondary" disabled={loadingOlder || busy} onClick={() => void loadOlderMessages()}>{loadingOlder ? "正在載入…" : "載入更早訊息"}</button>}{loadingMessages ? <LoadingState label="正在載入對話…" /> : messages.length === 0 ? <div className="chat-welcome"><span className="assistant-orbit" aria-hidden="true"><Icon name="assistant" size={23} /></span><h2>{user.role === "OPERATOR" ? "查詢設備或回報異常" : "從設備資料開始"}</h2><p>{user.role === "OPERATOR" ? "可查詢設備狀態、維修進度與知識來源。要報修時，直接說明設備與現場情況。" : "可詢問設備狀態、維修歷史或排查方向。維修紀錄與設備控制由工程師在工作台確認。"}</p><div className="suggestion-list"><button onClick={() => setInput(contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？")}>{contextEquipment ? `${contextEquipment} 目前狀態如何？` : "目前有哪些設備有警報？"}</button><button onClick={() => setInput(contextEquipment ? "請查詢 " + contextEquipment + " 的維修紀錄與事件。" : "請查詢最近的維修紀錄。")}>查詢維修紀錄</button>{user.role === "OPERATOR" ? <button onClick={() => setInput(contextEquipment ? `請替 ${contextEquipment} 報修，現場觀察：` : "我要為設備異常報修，設備代碼是：現場觀察：")}>回報設備異常</button> : <button onClick={() => setInput(contextEquipment ? `${contextEquipment} 已完成的實際工作：` : "我想整理本次實際維修工作：")}>整理維修草稿</button>}</div></div> : messages.map((message) => <MessageCard key={message.id} message={message} canSaveNote={user.role !== "OPERATOR"} />)}{busy && <div className="message-row assistant"><span className="message-avatar"><Icon name="assistant" size={15} /></span><div className="message-bubble assistant-bubble typing"><span /><span /><span />正在整理資料…</div></div>}{draft && canConfirm && (draft.payload.incidentId ? <ChatMaintenanceDraftCard draft={draft} equipmentCode={draft.payload.equipmentCode} incident={incidents.find((item) => item.id === draft.payload.incidentId) || null} confirmation={confirmation} alternates={draftAlternates} canWrite={canConfirm} busy={draftBusy} editHref={`/workspace/${encodeURIComponent(draft.payload.incidentId)}/report?from=assistant&session=${encodeURIComponent(sessionId)}`} onReview={draft.payload.incidentId===embeddedContext?.incidentId?onReviewDraft:undefined} onResult={(value) => void acknowledgeDraftField("result", value)} onCauseStatus={(value) => void acknowledgeDraftField("causeStatus", value)} onRecover={() => void recoverBoundDraft()} onReconcile={(alternate, payload) => void reconcileBoundDraft(alternate, payload)} /> : <DraftEditor onCreateIncident={() => void createDraftIncident()} incidents={incidents} incidentError={incidentError} draft={draft} disabled={!canConfirm} busy={draftBusy} onChange={setDraft} onSave={() => void saveDraft()} onBind={(id) => void bindExistingIncident(id)} />)}</div>
-        <form className="chat-composer" onSubmit={(event) => void sendMessage(event)}><div className="composer-actions"><button type="button" className={`icon-button microphone-button${recording ? " recording" : ""}`} disabled={transcribing} onClick={() => recording ? stopRecording() : void startRecording()} aria-label={recording ? "停止錄音" : transcribing ? "正在轉寫" : "語音輸入"}>{recording ? <Icon name="stop" size={17} /> : transcribing ? "…" : <Icon name="microphone" size={17} />}</button><span>{recording ? "錄音中，最長 60 秒" : transcribing ? "正在轉成文字…" : "可用文字或語音描述問題"}</span></div><div className="composer-input-row"><textarea aria-label="輸入問題" value={input} onChange={(event) => { setInput(event.target.value); if (messageRequest.current.text && event.target.value.trim() !== messageRequest.current.text) messageRequest.current = { text: "", id: "" }; }} placeholder={user.role === "OPERATOR" ? "例如：查詢 CV-001 維修進度，或回報設備異常…" : "詢問設備狀況、維修歷史或排查方向…"} maxLength={4000} rows={2} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button className="button button-primary send-button" disabled={busy || transcribing || !input.trim()} aria-label="送出訊息">送出 <span aria-hidden="true">↑</span></button></div>{onSaveWorkNote && <button type="button" className="button button-secondary" disabled={!input.trim() || busy || transcribing} onClick={async () => { const text = input.trim(); if (text && await onSaveWorkNote(text)) setInput(current => current.trim() === text ? "" : current); }}>將輸入文字保存為工作紀錄</button>}<small className="composer-footnote">{user.role === "OPERATOR" ? "報修會記錄設備、告警與現場觀察；AI 不會替你開始維修或控制設備。" : "AI 提供排查方向，不取代現場核對；設備控制只能在工作台核對實際範圍後執行。"}</small></form>
+        <form className="chat-composer" onSubmit={(event) => void sendMessage(event)}><div className="composer-actions"><VoiceInput key={`${sessionId}:${contextEquipment}`} disabled={busy || !active} remaining={Math.max(0,4000-input.length-(input?1:0))} onActiveChange={setVoiceActive} onText={text=>setInput(current=>[current,text].filter(Boolean).join("\n").slice(0,4000))}/><span>可用文字或即時語音描述問題</span></div><div className="composer-input-row"><textarea aria-label="輸入問題" value={input} onChange={(event) => { setInput(event.target.value); if (messageRequest.current.text && event.target.value.trim() !== messageRequest.current.text) messageRequest.current = { text: "", id: "" }; }} placeholder={user.role === "OPERATOR" ? "例如：查詢 CV-001 維修進度，或回報設備異常…" : "詢問設備狀況、維修歷史或排查方向…"} maxLength={4000} rows={2} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} /><button className="button button-primary send-button" disabled={busy || voiceActive || !input.trim()} aria-label="送出訊息">送出 <span aria-hidden="true">↑</span></button></div>{onSaveWorkNote && <button type="button" className="button button-secondary" disabled={!input.trim() || busy || voiceActive} onClick={async () => { const text = input.trim(); if (text && await onSaveWorkNote(text)) setInput(current => current.trim() === text ? "" : current); }}>將輸入文字保存為工作紀錄</button>}<small className="composer-footnote">{user.role === "OPERATOR" ? "報修會記錄設備、告警與現場觀察；AI 不會替你開始維修或控制設備。" : "AI 提供排查方向，不取代現場核對；設備控制只能在工作台核對實際範圍後執行。"}</small></form>
       </section>
     </div>
   </div>;
@@ -413,7 +374,7 @@ function MessageCard({ message, canSaveNote }: { message: ChatMessage; canSaveNo
 }
 
 function SourceChip({ source }: { source: SourceRef }) {
-  const destination = source.recordId ? "/maintenance?record=" + encodeURIComponent(source.title) : source.type === "MAINTENANCE_INCIDENT" ? "/maintenance?incident=" + encodeURIComponent(source.id.replace(/^incident:/, "")) : source.type === "DOCUMENT" ? "/knowledge" : "/monitoring";
+  const destination = source.recordId ? "/maintenance?record=" + encodeURIComponent(source.recordId) : source.type === "MAINTENANCE_INCIDENT" ? "/maintenance?incident=" + encodeURIComponent(source.id.replace(/^incident:/, "")) : source.type === "DOCUMENT" ? source.documentId ? "/knowledge?document=" + encodeURIComponent(source.documentId) : "/knowledge" : "/monitoring";
   return <Link to={destination} className="source-chip" title={source.snippet}><span className="source-type">{source.type === "DOCUMENT" ? "文件" : source.recordId ? "維修紀錄" : source.type === "MAINTENANCE_INCIDENT" ? "維修事件" : source.type === "ALARM" ? "警報" : source.type === "TELEMETRY" ? "量測" : "設備"}</span><span>{source.title}</span><small>{source.locator}</small></Link>;
 }
 

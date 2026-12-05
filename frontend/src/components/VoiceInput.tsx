@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
 
-export function VoiceInput({ disabled = false, remaining = 4000, onText }: { disabled?: boolean; remaining?: number; onText: (text: string) => void }) {
+export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiveChange }: { disabled?: boolean; remaining?: number; onText: (text: string) => void; onActiveChange?: (active: boolean) => void }) {
   const [state, setState] = useState<"idle" | "starting" | "recording" | "finishing">("idle");
   const phase = useRef(state);
   const [message, setMessage] = useState("");
@@ -17,7 +17,8 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
   const callback = useRef(onText); callback.current = onText;
   const capacity = useRef(remaining); capacity.current = remaining;
   const transcript = useRef("");
-  const updateState = (next: typeof state) => { phase.current = next; setState(next); };
+  const activeCallback = useRef(onActiveChange); activeCallback.current = onActiveChange;
+  const updateState = (next: typeof state) => { phase.current = next; setState(next); activeCallback.current?.(next !== "idle"); };
 
   const cleanup = () => {
     window.clearTimeout(timer.current);
@@ -31,7 +32,7 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
     if (socket.current && socket.current.readyState < WebSocket.CLOSING) socket.current.close(1000, "cancelled");
     socket.current = null; updateState("idle"); setPartial(""); setMessage("即時聽寫已停止。");
   };
-  useEffect(() => () => { generation.current++; cleanup(); socket.current?.close(); }, []);
+  useEffect(() => () => { generation.current++; cleanup(); socket.current?.close(); activeCallback.current?.(false); }, []);
   useEffect(() => { if (disabled && phase.current !== "idle") cancel(); }, [disabled]);
 
   const stop = () => {
@@ -43,10 +44,11 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
       if (transcript.current) { setMessage("聽寫完成，請檢查文字後再確認。"); }
       else setMessage("沒有收到可用文字，請重試或使用文字輸入。");
       generation.current++; socket.current?.close(); socket.current = null; setPartial(""); updateState("idle");
-    }, 1200);
+    }, 5000);
   };
 
   const start = async () => {
+    if (phase.current !== "idle" || remaining <= 0) return;
     if (!navigator.onLine) { setMessage("離線時無法即時聽寫，請使用文字輸入。"); return; }
     if (!navigator.mediaDevices?.getUserMedia || !window.AudioContext) { setMessage("此瀏覽器不支援麥克風串流，請使用 HTTPS 或文字輸入。"); return; }
     const token = ++generation.current; transcript.current = ""; setPartial(""); updateState("starting"); setMessage("正在連線即時聽寫…");
@@ -60,7 +62,7 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
         if (token !== generation.current) return;
         let data: { type: string; text: string };
         try { data = JSON.parse(String(event.data)); } catch { return; }
-        if (data.type === "ready" && token === generation.current) {
+        if (data.type === "ready" && token === generation.current && phase.current === "starting") {
           const audio = new AudioContext(); context.current = audio;
           const input = audio.createMediaStreamSource(mic); source.current = input;
           const node = audio.createScriptProcessor(4096, 1, 1); processor.current = node;
@@ -82,16 +84,18 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText }: { dis
         } else if (data.type === "interim") setPartial(`${transcript.current}${data.text}`);
         else if (data.type === "final" && data.text) {
           transcript.current += data.text;
-          if (data.text.length <= capacity.current) callback.current(data.text);
-          else setMessage("聽寫文字超過欄位剩餘容量，請停止聽寫並檢查內容。");
+          if (data.text.length <= capacity.current) {
+            capacity.current = Math.max(0, capacity.current - data.text.length - 1);
+            callback.current(data.text);
+          } else { stop(); setMessage("聽寫文字超過欄位剩餘容量，請檢查內容。"); }
           setPartial(transcript.current);
         }
-        else if (data.type === "error") { setMessage(data.text); recording.current = false; cleanup(); updateState("idle"); }
+        else if (data.type === "error") { generation.current++; setMessage(data.text); recording.current = false; cleanup(); ws.close(); socket.current = null; updateState("idle"); }
       };
       ws.onerror = () => { if (token === generation.current) { recording.current = false; cleanup(); updateState("idle"); setMessage("即時聽寫連線失敗，請改用文字輸入或重試。"); } };
       ws.onclose = (event) => { if (token === generation.current && phase.current !== "finishing") { recording.current = false; cleanup(); updateState("idle"); if (event.code !== 1000) setMessage("即時聽寫服務已中斷，請重試或使用文字。"); } };
     } catch { if (token !== generation.current) return; recording.current = false; cleanup(); updateState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字輸入。"); }
   };
 
-  return <div className="voice-input"><button type="button" className={`icon-button microphone-button${state === "recording" ? " recording" : ""}`} aria-label={state === "recording" ? "停止聽寫" : "即時語音聽寫"} disabled={disabled || state === "starting" || state === "finishing"} onClick={() => state === "recording" ? stop() : void start()}>{state === "recording" ? <Icon name="stop" size={17} /> : state !== "idle" ? "…" : <Icon name="microphone" size={17} />}</button>{state !== "idle" && <button type="button" className="button button-secondary" onClick={cancel}>取消</button>}{(message || partial) && <span className="voice-input-status" role="status">{message}{partial ? ` ${partial}` : ""}</span>}</div>;
+  return <div className="voice-input"><button type="button" className={`icon-button microphone-button${state === "recording" ? " recording" : ""}`} aria-label={state === "recording" ? "停止聽寫" : "即時語音聽寫"} disabled={disabled || (state === "idle" && remaining <= 0) || state === "starting" || state === "finishing"} onClick={() => state === "recording" ? stop() : void start()}>{state === "recording" ? <Icon name="stop" size={17} /> : state !== "idle" ? "…" : <Icon name="microphone" size={17} />}</button>{state !== "idle" && <button type="button" className="button button-secondary" onClick={cancel}>取消</button>}{(message || partial) && <span className="voice-input-status" role="status">{message}{partial ? ` ${partial}` : ""}</span>}</div>;
 }

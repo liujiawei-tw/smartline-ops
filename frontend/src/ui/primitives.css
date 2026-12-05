@@ -104,7 +104,7 @@ button:disabled {
 }
 
 .small-refresh, .icon-button {
-  display: inline-grid; min-width: 42px; min-height: 42px; place-items: center; border: 1px solid #e2e8ea; border-radius: 8px; background: white; color: #61757d; cursor: pointer;
+  display: inline-grid; min-width: var(--control-height); min-height: var(--control-height); place-items: center; border: 1px solid #e2e8ea; border-radius: 8px; background: white; color: #61757d; cursor: pointer;
 }
 
 .small-refresh {
@@ -680,19 +680,19 @@ input, textarea, select {
 }
 
 .route-content .eyebrow {
-  font-size:11px;letter-spacing:.08em;color:var(--muted);
+  font-size:var(--text-small);letter-spacing:.04em;color:var(--muted);
 }
 
 .route-content .section-heading p {
-  font-size:13px;color:var(--muted);
+  font-size:var(--text-small);color:var(--muted);
 }
 
 .route-content .text-link {
-  font-size:13px;color:var(--teal);
+  font-size:var(--text-small);color:var(--teal);
 }
 
 .route-content input:not([type=checkbox]):not([type=radio]),.route-content textarea,.route-content select {
-  max-width:100%;min-width:0;color:var(--ink);font-size:14px;border-color:#cbd6de;
+  max-width:100%;min-width:0;color:var(--ink);font-size:var(--control-font);border-color:var(--line);
 }
 
 .route-content textarea {

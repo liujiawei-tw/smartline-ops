@@ -613,6 +613,8 @@ public class MaintenanceService {
     private UUID saveRecord(RecordCreate request, UUID actor, String idempotencyKey) {
         UUID equipment = equipmentId(request.equipmentCode());
         verifyIncidentEquipment(request.incidentId(), equipment);
+        String currentStatus = jdbcTemplate.query("SELECT status FROM maintenance_incidents WHERE id=? FOR UPDATE", rs -> rs.next() ? rs.getString(1) : null, request.incidentId());
+        if (!"IN_REPAIR".equals(currentStatus)) throw ApiException.conflict("案件已離開維修中狀態，不能再建立此輪正式紀錄。");
         List<UUID> alarmIds = parseAlarmIds(request.alarmOccurrenceIds());
         validateAlarmIds(request.equipmentCode(), alarmIds, true);
         UUID id = UUID.randomUUID();
@@ -635,6 +637,12 @@ public class MaintenanceService {
             attachAlarmToIncident(request.incidentId(), alarmId, confirmed);
         }
         Map<String, Object> payload = new LinkedHashMap<>();
+        // 與正式 MR 同交易保存經人工確認的根因；不再由 AI 草稿提前改寫案件。
+        jdbcTemplate.update("""
+                UPDATE maintenance_incidents SET cause_status=?,confirmed_cause=?,version=version+1
+                 WHERE id=? AND (cause_status IS DISTINCT FROM ? OR confirmed_cause IS DISTINCT FROM ?)
+                """, request.causeStatus(), nullableCause(request.causeStatus(), request.confirmedCause()), request.incidentId(),
+                request.causeStatus(), nullableCause(request.causeStatus(), request.confirmedCause()));
         payload.put("recordId", id.toString());
         payload.put("result", request.result());
         payload.put("actionTaken", request.actionTaken().trim());

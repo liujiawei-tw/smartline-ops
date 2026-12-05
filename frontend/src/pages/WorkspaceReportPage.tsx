@@ -143,6 +143,8 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     onAcknowledgements: applyAcknowledgements,
   });
 
+  useEffect(()=>{if(active&&draft&&canEditReport&&!sync.recovering&&online)void sync.refreshRemote();},[active,draft?.id,canEditReport,sync.recovering,online,sync.refreshRemote]);
+
   // 以伺服器的本輪來源為準，避免重新開啟既有草稿時遺漏新增紀錄。
   const reconcileSources = (sources: IncidentActivity[]) => {
     const previous = payloadRef.current;
@@ -262,7 +264,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
         setSubmission(confirmationStatus.record); setConfirmation(confirmationStatus); setRecoveredSubmission(true); await sync.completeSubmission();
         setNotice(`已從伺服器確認紀錄 ${confirmationStatus.record.recordNo}，沒有重複建立。`);
         const next = await api.workflow(incidentId).catch(() => null); if (next) setWorkflow(next); onWorkflowRefresh?.();
-      } else setError(errorText(cause));
+      } else {setError(errorText(cause));if(cause instanceof ApiError&&cause.status===409)void sync.refreshRemote();}
     } finally { operation.current = false; setBusy(false); }
   };
 

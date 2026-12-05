@@ -69,6 +69,15 @@ class MaintenanceConfirmationServiceTest {
     }
 
     @Test
+    void staleReviewCannotAcknowledgeOrSaveNewerDraft() {
+        when(maintenanceService.getDraft(draftId, engineer)).thenReturn(draft("PARTIAL", 2, false, false));
+        assertThatThrownBy(() -> service.confirm(draftId, request("SAVE_ATTEMPT", null), engineer))
+                .isInstanceOf(ApiException.class).hasFieldOrPropertyWithValue("code", "CONFLICT");
+        verify(maintenanceService, never()).patchDraft(any(), anyInt(), anyMap(), anyMap(), any());
+        verify(mcpProtocolClient, never()).call(anyString(), anyString(), anyMap());
+    }
+
+    @Test
     void saveAttemptRejectsResolvedResultBeforeChangingDraft() {
         when(maintenanceService.getDraft(draftId, engineer)).thenReturn(draft("RESOLVED"));
 

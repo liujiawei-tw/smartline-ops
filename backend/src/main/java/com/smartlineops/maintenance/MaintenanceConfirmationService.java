@@ -67,6 +67,8 @@ public class MaintenanceConfirmationService {
             return status.record();
         }
 
+        // 首次確認必須對應使用者實際核對的草稿版本；不得用新的伺服器版本替代。
+        if (!request.version().equals(current.version())) throw ApiException.conflict("草稿已被更新，請重新核對完整維修成果後再確認。");
         ApiDtos.IncidentResponse incident = maintenanceService.getIncident(incidentId);
         if (request.incidentVersion() != null && request.incidentVersion() != incident.version()) {
             throw ApiException.conflict("事件已更新，請重新核對設備及工作內容後再儲存。");
@@ -75,7 +77,7 @@ public class MaintenanceConfirmationService {
         if ("RESOLVED".equals(incident.status())) throw ApiException.conflict("此事件已有已排除的維修成果；若需再次處理，請明確選擇「繼續維修」。");
 
         // One visible final acknowledgement marks both conservative defaults; users do not re-click each field.
-        ApiDtos.MaintenanceDraftResponse acknowledged = maintenanceService.patchDraft(draftId, current.version(), Map.of(),
+        ApiDtos.MaintenanceDraftResponse acknowledged = maintenanceService.patchDraft(draftId, request.version(), Map.of(),
                 Map.of("resultAcknowledged", true, "causeAcknowledged", true), authentication);
         if ("OPEN".equals(incident.status()) || "DIAGNOSING".equals(incident.status())) {
             workflowService.accept(incidentId,

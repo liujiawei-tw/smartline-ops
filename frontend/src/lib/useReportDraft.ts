@@ -237,6 +237,41 @@ export function useReportDraft(options: Options) {
     void flush();
   }, [online, draft?.id, enabled, locked, recovering, conflictDraft, flush]);
 
+  const refreshRemote = useCallback(() => {
+    const current=latest.current;
+    if(!current.draft||!current.online||current.locked||current.recovering||current.conflict)return Promise.resolve(false);
+    const currentGeneration=generation.current;
+    const queued=queue.current.then(async()=>{
+      const local=latest.current;
+      if(!local.draft||local.locked||local.recovering||local.conflict||generation.current!==currentGeneration)return null;
+      try {
+        const remote=await api.draft(local.draft.id);
+        if(generation.current!==currentGeneration||latest.current.draft?.id!==local.draft.id)return null;
+        if(remote.version===local.draft.version&&remote.state===local.draft.state)return remote;
+        const newest=latest.current;
+        const base=baseSnapshot.current;
+        if(remote.state==="PENDING"&&base){
+          const clean=savedSnapshot.current===JSON.stringify({payload:newest.payload,acknowledgements:newest.acknowledgements});
+          const merged=clean?{payload:remote.payload,acknowledgements:ackOf(remote),conflicts:[]}:mergeReportDraft(base,{payload:newest.payload,acknowledgements:newest.acknowledgements},remote);
+          if(!merged.conflicts.length){
+            baseSnapshot.current={payload:remote.payload,acknowledgements:ackOf(remote)};
+            savedSnapshot.current=JSON.stringify(baseSnapshot.current);
+            latest.current={...latest.current,draft:remote,payload:merged.payload,acknowledgements:merged.acknowledgements};
+            onDraft(remote);onPayload(merged.payload);onAcknowledgements(merged.acknowledgements);
+            if(clean){await removePendingDraft(`${userId}:${incidentId}:${remote.id}`);setState("saved");}
+            else {setState("local");}
+            setSyncError("");return remote;
+          }
+        }
+        latest.current.conflict=true;setConflictDraft(remote);setState("conflict");
+        setSyncError("伺服器草稿已更新，請核對兩份內容再確認。");
+      }catch(cause){setSyncError(cause instanceof Error?cause.message:"暫時無法核對最新草稿。");}
+      return null;
+    });
+    queue.current=queued;
+    return queued.then(Boolean);
+  },[userId,incidentId,onDraft,onPayload,onAcknowledgements]);
+
   const chooseRemote = useCallback(async () => {
     if (!conflictDraft) return;
     const entryId = `${userId}:${incidentId}:${conflictDraft.id}`;
@@ -297,5 +332,5 @@ export function useReportDraft(options: Options) {
   }, [userId, incidentId]);
 
   const syncLabel = state === "saved" ? "已儲存" : state === "unsaved" ? "未儲存" : state === "local" ? online ? "本機暫存／待同步" : "本機暫存／待同步" : state === "memory" ? "僅暫存在本頁" : state === "saving" ? "正在儲存" : state === "conflict" ? "版本衝突" : "同步失敗";
-  return { state, recovering, syncLabel: recovering ? "正在恢復草稿" : syncLabel, syncError, conflictDraft, flush, chooseRemote, chooseLocal, markSubmitting, completeSubmission, setConflictDraft };
+  return { state, recovering, syncLabel: recovering ? "正在恢復草稿" : syncLabel, syncError, conflictDraft, flush, refreshRemote, chooseRemote, chooseLocal, markSubmitting, completeSubmission, setConflictDraft };
 }

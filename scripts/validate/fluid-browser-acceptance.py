@@ -89,11 +89,20 @@ def main():
     deadline=time.monotonic()+180
     while time.monotonic()<deadline:
         if sql("SELECT count(*) FROM equipment")=="6":
-            break
+            # 不只等待資料列，還要確認重啟後 API 可用。
+            try:
+                from urllib.request import urlopen
+                with urlopen(BASE+"/api/auth/csrf", timeout=3) as response:
+                    if response.status == 200:
+                        break
+            except (OSError, ValueError):
+                pass
         time.sleep(2)
     else:
+        subprocess.run(["docker","compose","logs","--no-color","--tail=120","backend"], check=False)
         check(False,"真實種子資料初始化完成")
     check(sql("SELECT count(*) FROM production_lines")=="2","真實種子產線初始化完成")
+    check(sql("SELECT count(*) FROM knowledge_documents")=="30","真實種子文件登記完成")
     with sync_playwright() as p:
         browser=p.chromium.launch()
         contexts={}

@@ -34,7 +34,16 @@ jobs:
 
       - name: 驗證後端
         shell: pwsh
-        run: .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package
+        run: |
+          # 只重試 Maven Wrapper 下載失敗，程式編譯與測試失敗立即中止。
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            $output = & .\backend\mvnw.cmd -f backend/pom.xml -B -ntp package 2>&1
+            $exitCode = $LASTEXITCODE
+            $output | ForEach-Object { Write-Host $_ }
+            if ($exitCode -eq 0) { exit 0 }
+            if (($output | Out-String) -notmatch 'Cannot start maven from wrapper' -or $attempt -eq 3) { exit $exitCode }
+            Start-Sleep -Seconds (5 * $attempt)
+          }
 
       - name: 驗證前端
         shell: pwsh
@@ -82,6 +91,8 @@ jobs:
             echo "::add-mask::$secret"
             printf '%s=%s\n' "$name" "$secret" >> .env
           done
+          # Linux bind mount 會覆蓋映像內預先設定的目錄權限；只準備隔離 runner 的新資料目錄。
+          sudo install -d -m 0750 -o 10001 -g 10001 data/knowledge
           docker compose up -d --build
           for i in $(seq 1 120); do
             if curl -fsS http://127.0.0.1:18080/api/auth/csrf >/dev/null; then exit 0; fi
@@ -91,6 +102,11 @@ jobs:
           exit 1
       - name: 三角色真實瀏覽器操作與 RWD 驗收
         run: python -u scripts/validate/fluid-browser-acceptance.py
+      - name: 保存啟動及驗收失敗診斷
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail=180 backend
       - name: 保存截圖及真實驗收結果
         if: always()
         uses: actions/upload-artifact@v4

@@ -101,3 +101,7 @@ CI 在原文尚未找回前會阻止映像發布，恢復後才可通過 migrati
 
 ### 全站前端驗收
 本分支加入真實 Docker + Chromium 的 `browser-acceptance` CI 發布門檻，涵蓋角色登入、所有主要頁面、三種寬度、報修及維修成果一致性。GitHub Actions 提供 `fluid-browser-acceptance` 截圖與結果；未取得實際結果前不宣稱已通過。
+
+### Linux 開發環境的知識文件目錄
+
+後端容器以 UID/GID `10001:10001` 執行。Linux **全新**開發環境請先執行 `sudo install -d -m 0750 -o 10001 -g 10001 data/knowledge` 再啟動 Compose，否則 Docker 建立的 root 擁有 bind mount 可能使合成文件匯入與上傳失敗。已有資料時先核對目錄權限與備份，不刪除或自動遞迴變更既有檔案。Windows Docker Desktop 原有流程不變。

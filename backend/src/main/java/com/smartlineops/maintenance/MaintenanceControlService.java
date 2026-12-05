@@ -182,6 +182,78 @@ public class MaintenanceControlService {
         }
     }
 
+    /**
+     * 獨立聊天可能沒有維修事件，不能為保存控制回執而捏造案件。
+     * 與工作台共用設備交易鎖、在途查詢、快照觀察及回執狀態機。
+     */
+    public ControlReceipt confirmChatAlarmClear(Map<String, Object> preview, Authentication authentication) {
+        requireControlRole(authentication);
+        UUID actor = actorId(authentication);
+        String equipmentCode = text(preview.get("equipmentCode"));
+        UUID previewId;
+        Instant previewedAt;
+        try {
+            previewId = UUID.fromString(text(preview.get("previewId")));
+            previewedAt = Instant.parse(text(preview.get("previewedAt")));
+        } catch (RuntimeException cause) { throw ApiException.conflict("警報預覽已失效，請重新查詢。"); }
+        if (equipmentCode == null || equipmentCode.isBlank()) throw ApiException.invalid("請指定設備。");
+        UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=?", rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
+        if (equipmentId == null) throw ApiException.notFound("找不到指定設備。");
+        UUID commandId = commandId(actor, equipmentId, "CHAT_CLEAR_ALARM", previewId);
+        ControlEvent prior = eventById(commandId);
+        if (prior != null) { requireSameActor(prior, actor); return refreshReceipt(prior, equipmentCode); }
+        if (!previewedAt.plusSeconds(300).isAfter(Instant.now())) throw ApiException.conflict("警報預覽已逾時，請重新查詢。");
+        List<Map<String, Object>> alarms = alarmList(preview.get("alarms"));
+        if (alarms.isEmpty() || alarms.size()>5 || alarms.stream().map(value->text(value.get("code"))).distinct().count()!=alarms.size())
+            throw ApiException.invalid("請重新預覽 1 至 5 個不同的警報。");
+        refreshPendingReceipts(null, equipmentCode);
+        Map<String,Object> payload = new LinkedHashMap<>();
+        payload.put("action","ALARM_CLEAR"); payload.put("status","PENDING"); payload.put("pending",true);
+        payload.put("accepted",false); payload.put("observed",false); payload.put("commandId",commandId.toString());
+        payload.put("previewId",previewId.toString()); payload.put("equipmentCode",equipmentCode);
+        payload.put("incidentId",text(preview.get("incidentId")) == null ? "" : text(preview.get("incidentId")));
+        payload.put("targetOccurrenceIds",alarms.stream().map(value->text(value.get("occurrenceId"))).sorted().toList());
+        payload.put("requestedAt",Instant.now().toString());
+        boolean[] created = {false};
+        ControlEvent reserved = transactionTemplate.execute(tx -> {
+            lockEquipmentControl(equipmentId);
+            ControlEvent existing = eventById(commandId);
+            if (existing != null) return existing;
+            assertNoPendingEquipment(equipmentId);
+            ApiDtos.EquipmentDetails equipment = requireFreshEquipment(equipmentCode);
+            verifySameSnapshotRun(preview,equipmentCode);
+            if (text(preview.get("snapshotRunId")) == null || text(preview.get("snapshotRunId")).isBlank())
+                throw ApiException.conflict("警報預覽缺少有效快照，請重新查詢。");
+            Set<String> active = equipment.activeAlarms().stream().map(value->value.occurrenceId().toString()).collect(java.util.stream.Collectors.toSet());
+            if (!Set.copyOf(stringList(preview.get("equipmentBaselineOccurrenceIds"))).containsAll(active)
+                    || !active.containsAll(stringList(payload.get("targetOccurrenceIds"))))
+                throw ApiException.conflict("警報範圍已變更，請重新預覽。");
+            String linkedIncident = text(preview.get("incidentId"));
+            if (linkedIncident != null && !linkedIncident.isBlank()) {
+                UUID incidentId = UUID.fromString(linkedIncident);
+                ApiDtos.IncidentResponse incident = requireOpenIncident(incidentId);
+                if (!equipmentCode.equals(incident.equipmentCode())) throw ApiException.conflict("事件與設備不一致。");
+                Set<String> linked = maintenance.incidentAlarms(incidentId).stream().filter(value->"ACTIVE".equals(value.status()))
+                        .map(value->value.occurrenceId().toString()).collect(java.util.stream.Collectors.toSet());
+                if (!linked.containsAll(stringList(payload.get("targetOccurrenceIds")))) throw ApiException.conflict("警報已不屬於原事件，請重新預覽。");
+            }
+            payload.put("initialSnapshotIdentity",snapshotIdentity(equipmentCode).toString());
+            jdbc.update("""
+                    INSERT INTO equipment_control_receipts(id,equipment_id,actor_user_id,actor_username_snapshot,payload)
+                    VALUES (?,?,?,?,?::jsonb)
+                    """,commandId,equipmentId,actor,username(actor),json(payload));
+            created[0]=true;
+            return eventById(commandId);
+        });
+        requireSameActor(reserved, actor);
+        if (!created[0]) return refreshReceipt(reserved,equipmentCode);
+        try { return finishReceipt(reserved,alarmClear.confirm(commandId,equipmentCode,alarms,authentication),equipmentCode); }
+        catch (ApiException cause) {
+            boolean uncertain = !"CONFLICT".equals(cause.getCode()) && !"VALIDATION_ERROR".equals(cause.getCode());
+            return finishFailure(reserved,uncertain?"PENDING":"FAILED",cause.getMessage(),equipmentCode);
+        }
+    }
+
     public ControlReceipt restore(UUID incidentId, RestoreRequest request, Authentication authentication) {
         requireControlRole(authentication);
         if (request == null || !Boolean.TRUE.equals(request.confirmed())) throw ApiException.invalid("請明確確認已查看目前設備狀態後再恢復運轉。");
@@ -323,6 +395,11 @@ public class MaintenanceControlService {
                  ORDER BY a.occurred_at,a.id
                 """, (rs, row) -> new ControlEvent(rs.getObject("id", UUID.class), rs.getObject("incident_id",UUID.class),
                 rs.getObject("actor_user_id", UUID.class), readMap(rs.getString("payload"))), equipmentCode);
+        pending = new ArrayList<>(pending);
+        pending.addAll(jdbc.query("""
+                SELECT c.id,c.actor_user_id,c.payload::text FROM equipment_control_receipts c
+                JOIN equipment e ON e.id=c.equipment_id WHERE e.code=? AND c.payload->>'status'='PENDING'
+                """, (rs,row)->new ControlEvent(rs.getObject("id",UUID.class),null,rs.getObject("actor_user_id",UUID.class),readMap(rs.getString("payload"))),equipmentCode));
         for (ControlEvent event : pending) refreshReceipt(event, equipmentCode);
         return pending.stream().map(value -> eventById(value.id())).filter(java.util.Objects::nonNull)
                 .anyMatch(value -> "PENDING".equals(text(value.payload().get("status"))));
@@ -410,13 +487,24 @@ public class MaintenanceControlService {
                 rs -> rs.next() ? rs.getObject(1,UUID.class) : null,incidentId);
         if (equipmentId == null) throw ApiException.notFound("找不到設備。");
         // 以設備而非工單序列化命令預留，獨立異常不能繞過在途控制。
+        lockEquipmentControl(equipmentId);
+        assertNoPendingEquipment(equipmentId);
+    }
+
+    private void lockEquipmentControl(UUID equipmentId) {
         jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs -> null,"equipment-control:"+equipmentId);
+    }
+
+    private void assertNoPendingEquipment(UUID equipmentId) {
         Integer pending = jdbc.queryForObject("""
                 SELECT count(*) FROM maintenance_activity a JOIN maintenance_incidents i ON i.id=a.incident_id
                  WHERE i.equipment_id=? AND a.kind='CONTROL_ACTION' AND a.payload->>'status'='PENDING'
                    AND a.payload->>'action' IN ('ALARM_CLEAR','RESTORE_OPERATION')
                 """, Integer.class, equipmentId);
-        if (pending != null && pending > 0) throw ApiException.conflict("上一筆設備控制尚未確認結果，請等待下一筆有效快照後再操作。");
+        boolean chatPending = Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM equipment_control_receipts WHERE equipment_id=? AND payload->>'status'='PENDING')
+                """,Boolean.class,equipmentId));
+        if (chatPending || pending != null && pending > 0) throw ApiException.conflict("上一筆設備控制尚未確認結果，請等待下一筆有效快照後再操作。");
     }
 
     private void lockIncident(UUID incidentId) {
@@ -530,15 +618,19 @@ public class MaintenanceControlService {
     }
 
     private ControlEvent eventById(UUID id) {
-        return jdbc.query("""
+        ControlEvent activity = jdbc.query("""
                 SELECT incident_id,actor_user_id,payload::text FROM maintenance_activity
                  WHERE id=? AND kind='CONTROL_ACTION'
                 """, rs -> rs.next() ? new ControlEvent(id, rs.getObject("incident_id", UUID.class),
                 rs.getObject("actor_user_id", UUID.class), readMap(rs.getString("payload"))) : null, id);
+        if (activity != null) return activity;
+        return jdbc.query("SELECT actor_user_id,payload::text FROM equipment_control_receipts WHERE id=?",
+                rs -> rs.next() ? new ControlEvent(id,null,rs.getObject("actor_user_id",UUID.class),readMap(rs.getString("payload"))) : null,id);
     }
 
     private void savePayload(UUID eventId, Map<String, Object> payload) {
-        jdbc.update("UPDATE maintenance_activity SET payload=?::jsonb WHERE id=? AND kind='CONTROL_ACTION'", json(payload), eventId);
+        int count=jdbc.update("UPDATE maintenance_activity SET payload=?::jsonb WHERE id=? AND kind='CONTROL_ACTION'", json(payload), eventId);
+        if(count==0)jdbc.update("UPDATE equipment_control_receipts SET payload=?::jsonb WHERE id=?",json(payload),eventId);
     }
 
     private SnapshotIdentity snapshotIdentity(String equipmentCode) {

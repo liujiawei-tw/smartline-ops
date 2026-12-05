@@ -50,6 +50,10 @@ public class AlarmClearService {
         result.put("incidentId", incidentId == null ? "" : incidentId.toString());
         result.put("alarms", selected);
         result.put("previewedAt", Instant.now());
+        result.put("previewId", UUID.randomUUID().toString());
+        result.put("equipmentBaselineOccurrenceIds", active(equipmentCode).stream().map(alarm -> text(alarm.get("occurrenceId"))).sorted().toList());
+        result.put("snapshotRunId", jdbc.query("SELECT run_id FROM equipment_status WHERE equipment_id=?",
+                rs -> rs.next() && rs.getObject(1) != null ? rs.getObject(1).toString() : "", equipmentId));
         return result;
     }
 

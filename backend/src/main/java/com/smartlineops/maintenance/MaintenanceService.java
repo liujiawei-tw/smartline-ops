@@ -631,7 +631,10 @@ public class MaintenanceService {
                       WHERE i.equipment_id=(SELECT equipment_id FROM maintenance_incidents WHERE id=?)
                       AND a.kind='CONTROL_ACTION' AND a.payload->>'status'='PENDING')
                     """, Boolean.class, incidentId);
-            if (Boolean.TRUE.equals(controlPending))
+            boolean chatControlPending = Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM equipment_control_receipts WHERE equipment_id=? AND payload->>'status'='PENDING')
+                    """,Boolean.class,controlledEquipment));
+            if (Boolean.TRUE.equals(controlPending) || chatControlPending)
                 throw ApiException.conflict("設備控制仍待確認，請先回工作台核對設備回覆。");
             Boolean unfinished = jdbcTemplate.queryForObject("""
                     SELECT EXISTS (SELECT 1 FROM maintenance_drafts

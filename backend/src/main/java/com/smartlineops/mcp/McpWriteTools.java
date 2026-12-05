@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.smartlineops.maintenance.MaintenanceService;
+import com.smartlineops.maintenance.MaintenanceControlService;
 import com.smartlineops.api.ApiException;
 import com.smartlineops.chat.AlarmClearService;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -20,12 +21,14 @@ public class McpWriteTools {
     private final MaintenanceService maintenanceService;
     private final McpUserScopeRegistry userScopeRegistry;
     private final AlarmClearService alarmClearService;
+    private final MaintenanceControlService controlService;
 
     public McpWriteTools(MaintenanceService maintenanceService, McpUserScopeRegistry userScopeRegistry,
-                         AlarmClearService alarmClearService) {
+                         AlarmClearService alarmClearService, MaintenanceControlService controlService) {
         this.maintenanceService = maintenanceService;
         this.userScopeRegistry = userScopeRegistry;
         this.alarmClearService = alarmClearService;
+        this.controlService = controlService;
     }
 
     @McpTool(name = "create_maintenance_incident", description = "建立報修案件；須由後端在確認使用者操作意圖後提供一次性授權。", generateOutputSchema = true)
@@ -105,15 +108,13 @@ public class McpWriteTools {
 
     @McpTool(name = "confirm_alarm_clear", description = "確認並送出預覽中指定 occurrence 的警報解除命令；會重新驗證警報仍為作用中。", generateOutputSchema = true)
     public Map<String,Object> confirmAlarmClear(
-            @McpToolParam(description = "設備代碼") String equipmentCode,
-            @McpToolParam(description = "先前預覽保存的警報 occurrence 與故障代碼") List<Map<String,Object>> alarms,
+            @McpToolParam(description = "伺服器已保存並由人工核對的完整警報預覽") Map<String,Object> preview,
             @McpToolParam(description = "後端短效使用者 scope，不可由模型產生") String userScope,
             @McpToolParam(description = "後端一次性寫入授權，不可由模型產生") String writeGrant) {
-        Map<String,Object> arguments = Map.of("equipmentCode",equipmentCode,"alarms",alarms);
+        Map<String,Object> arguments = Map.of("preview",preview);
         var authentication = userScopeRegistry.consumeWriteGrant(writeGrant, userScope, "confirm_alarm_clear", arguments);
-        var result = alarmClearService.confirm(equipmentCode, alarms, authentication);
-        return output(Map.of("commandId",result.commandId(),"accepted",result.accepted()),
-                alarms.stream().map(alarm -> "alarm:" + alarm.get("occurrenceId")).toList());
+        var result = controlService.confirmChatAlarmClear(preview,authentication);
+        return output(result, List.of("equipment:"+preview.get("equipmentCode")));
     }
 
     @McpTool(name = "restore_equipment_operation", description = "人工確認後恢復單一模擬設備運轉；設備必須無作用中警報，不會結案。", generateOutputSchema = true)

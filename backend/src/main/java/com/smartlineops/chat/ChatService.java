@@ -488,13 +488,13 @@ public class ChatService {
                             String previewEquipment = text(pendingAlarmPreview.get("equipmentCode"));
                             List<Map<String,Object>> previewAlarms = mapList(pendingAlarmPreview.get("alarms"));
                             try {
-                                ApiDtos.CommandResponse commandResult = authorizedWrite(authentication,"confirm_alarm_clear",
-                                        Map.of("equipmentCode",previewEquipment,"alarms",previewAlarms),ApiDtos.CommandResponse.class,traces);
+                                var commandResult = authorizedWrite(authentication,"confirm_alarm_clear",
+                                        Map.of("preview",pendingAlarmPreview),com.smartlineops.maintenance.MaintenanceControlService.ControlReceipt.class,traces);
                                 result.put("commandId",commandResult.commandId());
-                                result.put("text","已送出 " + previewEquipment + " 的警報解除命令；實際是否解除，請以產線監控收到的設備回報為準。");
+                                result.put("text",commandResult.message() == null ? "請查看設備最新控制回覆。" : commandResult.message());
                             } catch (ApiException exception) {
                                 result.put("type","NEEDS_INFO");
-                                result.put("text","警報狀態可能已改變，沒有送出解除命令。請重新查詢作用中的警報再確認。");
+                                result.put("text","目前無法確認控制結果；請查看最新設備狀態與控制回覆，不要盲目重送。");
                             }
                         }
                     }

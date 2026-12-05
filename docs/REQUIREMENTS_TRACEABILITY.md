@@ -80,3 +80,15 @@ E01–E20 動態結果本輪全數 NOT_RUN。下表只是靜態程式證據與�
 - R11：私有 MCP 復機綁定案件、設備與操作 UUID，改走共用控制回執，不再直接送命令。
 - R10：KnowledgeService 歷史 READY 重建不升為現行版、停用文件不啟動索引、失敗不降級已就緒版本。
 - R01–R18 整體完整靜態驗收仍 NOT VERIFIED；未執行動態驗證。
+
+## 2026-12-05 最新補充（b39d9c5）
+
+2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。
+
+| 需求 | 實作／證據 | 判定 |
+|---|---|---|
+| 實際維修正文為原因唯一來源 | `reportContent.ts`、`ReportCause.java`、共用草稿服務；瀏覽器通過正文擷取、無重填與重複確認 | 局部 PASS；正式 MR 保存 FAIL／後續斷言 NOT_RUN |
+| 共用 Input 視覺 | `tokens.css`、`controls.css`、頁面 cascade layer；指定頁面三種寬度無整頁溢位 | 局部 PASS；主觀視覺比對 NOT VERIFIED |
+| 正式確認、續作與資料一致性 | verify 兩項失敗；browser 等待 confirm 回應逾時 | FAIL |
+
+FUXA 初始化與實際運作 DEFERRED。其餘既有未驗收項目不因整合 main 而取消。

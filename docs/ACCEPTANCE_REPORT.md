@@ -1,5 +1,19 @@
 # SmartLine-Ops 第五階段靜態驗收報告
 
+## 2026-12-05 合併前狀態（使用者授權整合 main，非驗收通過）
+
+2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。
+
+- 語音長連線安全及資源收尾：`f59815c`；帳號身分與請求錯誤：`3756728`；AI 草稿／交付指引及 CI 初始化：`f6bf102`；共用服務及 MCP UUID/權限版本：`8760054`；前端逾時／載入競態：`4b020aa`；隔離 CI Linux 文件目錄與 Maven 下載重試：`bf93649`。
+- 全站表單設計集中：`af775c3`。正文衍生原因：`b39d9c5`。故障原因與已核實原因皆由目前「實際維修內容」自動擷取，僅唯讀顯示；不得另設輸入、語音欄位或原因確認按鈕。修改正文即更新原因；無明確證據時保留尚未確認，不要求為此補填。擷取採保守文字規則，非任意自然語言均能辨識；不得以 AI 推測、歷史根因或設備恢復結果冒充已核實原因。人工在最終儲存時核對整份成果。既有正式紀錄不回寫。
+- 最新後端 CI：`MaintenanceConfirmationServiceTest.feedbackFailureRetryResumesExistingRecordWithoutReissuingCreate`（預期錯誤與實際 CONFLICT 不符）、`saveAttemptIntentPersistsUnknownResultAndKeepsIncidentInRepair`（CONFLICT）。目前不能將失敗判定為僅測試 fixture 問題。前端獨立 build/test 在該 verify job 未執行至該步驟；瀏覽器 job 已實際啟動 Compose 與 React。
+- 真實隔離瀏覽器：種子產線／文件初始化、三角色登入與首頁、1440/1024/390 寬度的指定頁面渲染及無整頁水平溢位、使用者管理／文件搜尋、操作員報修與權限拒絕、工程師正文帶入與原因擷取、手機切換保留正文、無原因獨立輸入與重複確認按鈕，均有 PASS 紀錄。正式維修紀錄 POST confirm 等待回應 30 秒逾時，原因未定位；正式 MR 正文/原因一致性、事件狀態、紀錄詳情等後續斷言未執行，不標 PASS。262 為 log 中 PASS 檢查次數，非 262 個獨立功能。
+- FUXA 初始化及實際運作依使用者要求 DEFERRED；真實 Gemini 回答／語音實機、主觀視覺比對、完整 30 題評估、正式 VPS 等未驗證。新 CI 的結果須依對應 SHA 查核，不能沿用舊版成功。此次整合授權不等於正式部署授權，不移除驗收或發布門檻。
+
+---
+
+## 歷史紀錄
+
 日期：2026-12-05。分支 feature/maintenance-workflow-refinement。起點 7aa3fea，修正基準 2d4b376157467d53e439101f25985abbde54111d。本報告記錄已執行的部分靜態審查及實作，不是全站驗收合格聲明。
 
 ## 七維度結果

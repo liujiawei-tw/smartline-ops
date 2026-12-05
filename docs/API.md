@@ -151,7 +151,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 - 本人同事件的 workspace draft 依 canonical 草稿取得；`GET /api/maintenance/drafts/{id}`、`GET .../{id}/confirmation` 可恢復正式紀錄提交狀態。草稿 PATCH 支援 `acknowledgements`，人員必須明確選擇結果及原因狀態。`POST .../{id}/confirm` 增加可選 `confirmStart`，與聊天共用可恢復、冪等確認流程；事件不會自動結案。
 - `POST /api/maintenance/drafts/{id}/bind-incident` 接受 `{version,incidentId}`；只允許本人、待確認且未過期草稿，核對設備、事件未結案及 canonical 衝突後，回傳綁定草稿。
 - `GET /api/maintenance/drafts/{id}/alternates` 回本人可比較舊草稿；`POST .../{id}/reconcile` 接受 `{version,alternateDraftId,alternateVersion,payload,acknowledgements}`，以雙版本核對避免覆蓋；已有正式紀錄的舊草稿不得合併。
-- `POST /api/incidents/{id}/workspace-report` 請求 `{actionTaken}`，使用目前工程師正文作為唯一整理來源；回 `{actionTaken,suggestedCause}`。原因為可核對的候選，正式提交仍需人工確認。已移除舊的無正文整理路徑。
+- `POST /api/incidents/{id}/workspace-report` 請求 `{actionTaken}`，使用目前工程師正文作為唯一整理來源；回 `{actionTaken,suggestedCause}`。`suggestedCause` 保留為整理 API 的候選相容欄位，不作為獨立原因來源；正式原因由目前 `actionTaken` 推導。已移除舊的無正文整理路徑。
 - `V9__canonical_maintenance_drafts.sql` 新增 canonical 與欄位明確確認旗標及索引，保留既有草稿 payload／歷史；部分已建立正式紀錄的草稿保留為恢復目標。
 
 
@@ -225,3 +225,9 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - 私有 MCP restore_equipment_operation 參數改為 incidentId、equipmentCode、clientRequestId、userScope、writeGrant。授權綁定前三者，驗證事件設備一致後走共用 MaintenanceControlService.restore。工作台 REST 端點不變；舊私有工具參數不得沿用。
 - 命令預留階段重新核對案件、快照及警報；缺乏 run 證據的舊警報預覽需重新取得。工業受理回覆須含相符 commandId。
 - 歷史 READY 文件重新索引不自動提升為目前檢索版本；INACTIVE 不索引；已 READY 的重建失敗保留 READY 及原索引。以上為程式契約，尚未實測。
+
+## 2026-12-05 原因衍生契約
+
+故障原因與已核實原因皆由目前「實際維修內容」自動擷取，僅唯讀顯示；不得另設輸入、語音欄位或原因確認按鈕。修改正文即更新原因；無明確證據時保留尚未確認，不要求為此補填。擷取採保守文字規則，非任意自然語言均能辨識；不得以 AI 推測、歷史根因或設備恢復結果冒充已核實原因。人工在最終儲存時核對整份成果。既有正式紀錄不回寫。
+
+`MaintenanceService` 在草稿建立、修改及合併時以 `ReportCause.normalize` 重新推導 `causeStatus`、`confirmedCause`。兩欄保留供 DTO、查詢及正式 MR 資料相容，不接受其覆蓋正文。正式確認前檢查舊草稿原因與正文一致，若不一致回 CONFLICT，重新開啟並同步草稿後核對。原因不再要求額外 acknowledgement；原有正式確認、版本與冪等契約仍有效。前後端須同步更新。實際提交閉環尚待驗收。

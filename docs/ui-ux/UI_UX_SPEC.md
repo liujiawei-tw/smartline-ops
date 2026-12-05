@@ -1,11 +1,11 @@
 # SmartLine-Ops — Fluid Workspace｜現行 UI/UX 與驗收契約
 
-日期：2026-12-05（Asia/Taipei）。分支：`feature/maintenance-workflow-refinement`。程式基準：`7c2bdf1`。本文件取代舊 UI/UX V1、V2、V3 中與介面及互動相關的內容；舊版 prototype.html、design-tokens.json、screenshots 與測試紀錄僅為歷史參考，不是現行視覺權威。使用者核准的 Fluid Workspace 示意圖為最低視覺目標；此文件不能宣稱實際畫面已達成該目標。
+日期：2026-12-05（Asia/Taipei）。來源分支：`feature/maintenance-workflow-refinement`，整合目標 `main`。程式基準：`b39d9c5`。本文件取代舊 UI/UX V1、V2、V3 中與介面及互動相關的內容；舊版 prototype.html、design-tokens.json、screenshots 與測試紀錄僅為歷史參考，不是現行視覺權威。使用者核准的 Fluid Workspace 示意圖為最低視覺目標；此文件不能宣稱實際畫面已達成該目標。
 
 ## 1. 已確認產品決策
 
 - 情境式導覽：日常頁面淺色工作區與精簡深色側欄；進入案件後使用專注工作空間，保留返回工作入口。
-- 持續累積、最後核對：現場紀錄是主要工作，維修成果不是另一份必須重新敘述的表單。AI 選用、原因擷取後人工核對、正式資料由後端驗證。
+- 持續累積、最後核對：現場紀錄是主要工作，維修成果不是另一份必須重新敘述的表單。AI 選用、原因由正文衍生、正式資料由後端驗證。
 - 允許重建前端架構及必要 API 契約；保留既有業務、權限、安全與資料。以實際操作成本與任務結果評估設計，不以新增功能數量衡量。
 - 不另加 UI framework、微服務、3D 模型或新資料庫；延續 React/TypeScript/CSS/SVG 與原本後端。禁止用假 API、固定示意資料或靜態原型冒充成品。
 
@@ -33,7 +33,7 @@
 | 故障／警告／正常 | #D13B36／#A65F08／#19734C |
 | 文字次階／分隔線 | #596C79／#DCE3E8 |
 | 字體 | Noto Sans TC、Microsoft JhengHei、系統字型 |
-| 圓角 | 表面 16px、控制元件 12px |
+| 圓角 | 表面 16px、控制元件 10px |
 | 手機主要操作高度 | 工程／操作角色 56px；ADMIN token 52px |
 
 實際值與示意設計目標如有落差，須於真實視覺驗收確認並修正，不能以文件變更掩蓋落差。窄畫面避免導覽、鍵盤及固定工具列遮擋輸入／提交；支援 reduced motion。
@@ -44,7 +44,7 @@ ADMIN：選取設備原地查看設備與相關案件；需細節才進入設備
 
 ENGINEER：案件為操作情境。設備區顯示最新狀態、量測、多警報與安全控制；工作區累積實際文字／語音與時間軸；右側情境 AI 可收合並保留會話。手機工具列是檢視切換，不是固定維修階段。核對成果前嘗試保存尚未送出的工作文字，失敗時不可假稱成功。保持同一案件上下文、草稿及原文。
 
-成果：實際維修內容在補充紀錄之前。建立草稿時預填本輪 NOTE/CHECK_RESULT；現場回報保留為觀察資料。AI 整理只使用目前正文，候選可取消或採用替換正文；不擅自新增事實。明確原因可擷取為待核對內容，未知或推測不得當作確認。保存結果依 SAVE_ATTEMPT／SAVE_REPAIR／COMPLETE_DELIVERY；已有 RESOLVED 正式紀錄時只核對交付，不重填。後端驗證角色、草稿／案件版本、冪等、控制回執、新鮮度與警報條件。原始紀錄、歷史 MR 與資料庫 migration 保留。
+成果：實際維修內容在補充紀錄之前。建立草稿時預填本輪 NOTE/CHECK_RESULT；現場回報保留為觀察資料。AI 整理只使用目前正文，候選可取消或採用替換正文；不擅自新增事實。故障原因與已核實原因皆由目前「實際維修內容」自動擷取，僅唯讀顯示；不得另設輸入、語音欄位或原因確認按鈕。修改正文即更新原因；無明確證據時保留尚未確認，不要求為此補填。擷取採保守文字規則，非任意自然語言均能辨識；不得以 AI 推測、歷史根因或設備恢復結果冒充已核實原因。人工在最終儲存時核對整份成果。既有正式紀錄不回寫。保存結果依 SAVE_ATTEMPT／SAVE_REPAIR／COMPLETE_DELIVERY；已有 RESOLVED 正式紀錄時只核對交付，不重填。後端驗證角色、草稿／案件版本、冪等、控制回執、新鮮度與警報條件。原始紀錄、歷史 MR 與資料庫 migration 保留。
 
 OPERATOR：報修結果以伺服器成功回應及後續真實進度為準；不先顯示成功。已有未結案事件可查看進度或補充觀察，歸屬不明由工程角色處理。禁止工程控制、正式報告確認及結案。
 
@@ -70,9 +70,13 @@ OPERATOR：報修結果以伺服器成功回應及後續真實進度為準；不
 
 5 秒內找到設備並報修、10 秒內掌握管理異常為設計目標，不是實測成績。完整操作見 [DEMO_RUNBOOK.md](../DEMO_RUNBOOK.md)。
 
-2026-12-05 Fluid Workspace（現行分支：`feature/maintenance-workflow-refinement`）。程式基準 `7c2bdf1`；CI run [47404607154](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47404607154) 的 verify 與 publish-images 均成功。尚未執行此版真實登入、三角色端到端操作、實機視覺比對、Gemini／DB／語音整合或正式部署。
+2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。
 
 真實介面、實機及完整閉環的現行結果見 [IMPLEMENTATION_STATUS.md](../IMPLEMENTATION_STATUS.md)。舊 HTML 原型驗收不能替代本版。
 
 ## 7. 全站剩餘頁面（2026-12-05 更新）
 登入以品牌與表單為核心；設備明細合併設備、目前案件、警報與量測；我的報修以進度與責任人為主，歷史搜尋以表格及正式成果為主。知識庫先搜尋文件、管理功能按需展開，支援整庫篩選與分頁；帳號管理的重設密碼及永久刪除收進編輯情境，保留必要確認；模擬以情境或設備為主，命令受理與實際快照分離。AI 對話歷史與設備情境可收合，案件成果回到同一核對區。真實瀏覽器自動驗收及截圖由 CI browser-acceptance 提供；沒有取得驗收證據不得標記通過。
+
+## 共用表單元件規格（2026-12-05）
+
+全站表單由 `frontend/src/ui/tokens.css` 與 `frontend/src/ui/controls.css` 定義共同視覺，`styles.css` 使用 app cascade layer 管理頁面版型；頁面不得另造控制項配色、字級、圓角或焦點樣式。輸入框、textarea、select、搜尋、檔案上傳及勾選元件沿 Fluid Workspace 配色，控制項圓角 10px、手機文字 16px，支援 disabled、readonly、focus、invalid、hover；實際畫面保真度仍需核對。

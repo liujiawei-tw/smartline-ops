@@ -12,9 +12,9 @@
 
 ## 固定環境與安全界線
 - 唯一根目錄：`C:\Users\z0976\OneDrive\桌面\dev-side\smartline-ops`
-- Repo：https://github.com/liujiawei-tw/smartline-ops（private；現行開發分支為 `feature/maintenance-workflow-refinement`）
+- Repo：https://github.com/liujiawei-tw/smartline-ops（private；本輪整合目標為 `main`，來源 `feature/maintenance-workflow-refinement`）
 - 正式主機：Hetzner CX33 / 159.69.186.207；專案路徑 /opt/smartline-ops
-- 先確認 pwd、git status --short、git remote -v、default branch；保護既有及未提交資料。若尚未 clone，且根目錄為空，才 clone 到該目錄；若已有不相關內容不得覆寫。git fetch origin 後核對 `feature/maintenance-workflow-refinement`，使用 fast-forward-only 同步乾淨的同名分支；不另建舊分支、不從 main 重新開始。工作樹不乾淨時先保護未提交內容，不擅自 stash/pop 或覆蓋。
+- 先確認 pwd、git status --short、git remote -v、default branch；保護既有及未提交資料。若尚未 clone，且根目錄為空，才 clone 到該目錄；若已有不相關內容不得覆寫。git fetch origin 後以整合後 main 為基準；後續實作依新任務指定功能分支，未授權不得直接推 main。工作樹不乾淨時先保護未提交內容，不擅自 stash/pop 或覆蓋。
 - 禁止 git worktree、reset --hard、git clean、強制推送、直接 push main、無授權 merge 或部署。文件初始 main commit 是規劃方已完成的特例，不是程式碼 push main 授權。
 - 只在專案根目錄及獲授權的正式專案路徑操作。不得更改其他服務、刪 volume、公開 repo、購買新資源或洩漏 secret。功能分支 push/PR、GHCR 及 VPS 部署以使用者啟動時的明確授權為限。
 - 註解、使用者介面、錯誤及文件使用台灣繁體中文；程式識別字、API/DB 英文。Java 使用 Lombok 建構子注入，Entity 不用 @Data。
@@ -29,3 +29,8 @@
 
 - Fluid Workspace：情境導覽、角色任務優先、工作紀錄持續累積後核對成果；允許必要前後端重構及已確認無依賴的死碼清理，但保留歷史資料、MCP、權限、正式確認及控制安全。CI 成功不等同真實 UX 驗收；實際 React 登入與操作、視覺及資料一致性證據必須另行記錄。
 - 已執行的版本化 Flyway migration 不得原地修改；後續 schema 變更新增版本。CI 必須核對已知 V1–V13 歷史檔名與 checksum；禁止關閉 validate、無條件 repair、改寫歷史 checksum 或刪除資料以通過啟動。原始 SQL 遺失時從原始 Git／建置產物還原，禁止偽造或為配合 checksum 增加無意義字串。見 README。
+
+## 最新 UI 與維修成果規則（2026-12-05）
+- 故障原因與已核實原因皆由目前「實際維修內容」自動擷取，僅唯讀顯示；不得另設輸入、語音欄位或原因確認按鈕。修改正文即更新原因；無明確證據時保留尚未確認，不要求為此補填。擷取採保守文字規則，非任意自然語言均能辨識；不得以 AI 推測、歷史根因或設備恢復結果冒充已核實原因。人工在最終儲存時核對整份成果。既有正式紀錄不回寫。
+- 全站表單由 `frontend/src/ui/tokens.css` 與 `frontend/src/ui/controls.css` 定義共同視覺，`styles.css` 使用 app cascade layer 管理頁面版型；頁面不得另造控制項配色、字級、圓角或焦點樣式。輸入框、textarea、select、搜尋、檔案上傳及勾選元件沿 Fluid Workspace 配色，控制項圓角 10px、手機文字 16px，支援 disabled、readonly、focus、invalid、hover；實際畫面保真度仍需核對。
+- 本輪使用者僅授權既有功能分支透過 PR 合併 main；不視為日後直接推 main、刪除分支或部署的永久授權。

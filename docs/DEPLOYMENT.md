@@ -1,6 +1,6 @@
 # SmartLine-Ops｜部署計畫（尚未執行）
 
-> 2026-12-05 Fluid Workspace（現行分支：`feature/maintenance-workflow-refinement`）。程式基準 `7c2bdf1`；CI run [47404607154](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47404607154) 的 verify 與 publish-images 均成功。尚未執行此版真實登入、三角色端到端操作、實機視覺比對、Gemini／DB／語音整合或正式部署。 舊正式部署 gate 仍有效。CI 產出 image 不代表已部署；本輪 API 調整需要以同一已驗收 commit 的 Web/Backend 映像配套更新，禁止混用新舊寫入契約。
+> 2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。 舊正式部署 gate 仍有效。CI 產出 image 不代表已部署；本輪 API 調整需要以同一已驗收 commit 的 Web/Backend 映像配套更新，禁止混用新舊寫入契約。
 
 正式目標：既有 Hetzner CX33 159.69.186.207；/opt/smartline-ops；目標 HTTPS https://159.69.186.207/（尚未驗證，非目前可用網址）。使用者已授權條件式部署；依使用者要求，須先完成本機整合並由使用者親自操作後回覆確認，才可連線或變更正式主機。此文件為操作基準，詳規以 EXECUTION_CONTRACT §6 與 PROJECT_HANDOFF §17 為準。
 
@@ -48,3 +48,5 @@
 - 每日 pg_dump + 原始文件 + FUXA 配置/flow，使用一致快照策略及 SHA256 manifest；7份輪替。至少一次還原至隔離 DB/目錄，不覆蓋正式。腳本錯誤即非零退出、寫必要紀錄、不印密碼；備份不進 Git。
 - 回滾先保存現況，使用前一個已驗證 digest/設定；migration 不相容須從合適備份恢復，禁止無條件降版/刪庫；重大資料恢復須使用者授權。
 - 實際部署後記錄 URL、commit、image digest、配置（不含 secret）、操作命令、真實測試與阻塞，不將本文件當成部署成功證據。
+
+本輪僅獲授權整合 GitHub main，並非正式部署授權；最新驗收未通過，禁止把本輪 commit 視為已發布／可正式部署映像。保留既有部署前 gate。

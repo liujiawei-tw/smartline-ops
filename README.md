@@ -4,11 +4,11 @@
 
 整合 FUXA 原生工業 HMI、內建 Node-RED、Java/Spring Boot、Gemini RAG/MCP、語音轉文字、維修紀錄與 PostgreSQL/pgvector。兩條產線六台設備，支援多重警報、獨立 AI 聊天及工程師確認後的維修知識閉環。
 
-**目前狀態：Fluid Workspace 已提交，CI 建置／測試及私有映像發布成功；真實介面驗收尚未完成。** 本機 Docker 與合成產線環境用於開發及流程驗證，不連接實體工業控制系統，也不能作為實廠維修操作指引。驗收範圍與目前結果詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署。
+**目前狀態：Fluid Workspace 整合至 main 的程式基準 `b39d9c5`；最新 CI 未完整通過，尚未完成第五階段驗收。** 本機 Docker 與合成產線環境用於開發及流程驗證，不連接實體工業控制系統，也不能作為實廠維修操作指引。驗收範圍與目前結果詳見 [IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)。正式 VPS 尚未連線或部署。
 
 新版採設備與任務中心設計：ADMIN 預設工廠總覽 `/overview`，可原地選取設備檢視異常與案件；ENGINEER 預設「我的工作」`/workspace`，在同一案件工作區查看設備、累積紀錄、呼叫情境 AI、核對成果；OPERATOR 預設 `/monitoring`，由設備辨識、通知維修及「我的報修」掌握進度。手機案件提供工作／設備／AI／成果工具列，報告切換保留編輯元件。草稿依登入者與事件保存，短暫離線使用本機暫存並在連線恢復後同步。正式維修紀錄必須人工確認並經後端核對。現行設計與驗收門檻見 [UI/UX 規格](docs/ui-ux/UI_UX_SPEC.md)，API 見 [API.md](docs/API.md)。
 
-聊天模型預設為 `gemini-3.8-flash`，語音轉寫仍獨立使用 `gemini-3.5-flash-lite`；可在 `backend/src/main/resources/application.yaml` 修改 `smartlineops.llm.model` 與 `smartlineops.speech.model`，API key 等秘密則只放在 Git 忽略的 `.env`，不寫入 YAML 或程式碼。
+聊天模型預設為 `gemini-3.8-flash`，語音轉寫仍獨立使用 `gemini-3.5-transcribe-live`；可在 `backend/src/main/resources/application.yaml` 修改 `smartlineops.llm.model` 與 `smartlineops.speech.model`，API key 等秘密則只放在 Git 忽略的 `.env`，不寫入 YAML 或程式碼。
 
 ## 更新既有本機專案（PowerShell）
 
@@ -19,10 +19,10 @@ git branch --show-current
 git remote -v
 ```
 
-若有未提交修改，先檢查內容並自行提交，或以 `git stash push -u -m 'backup-before-fluid-workspace'` 暫存，保留 stash；不要直接 pop 舊修改覆蓋新版。若目前不在指定分支，先在乾淨工作樹執行 `git switch feature/maintenance-workflow-refinement`（本機尚無該分支時，先 fetch 後使用 `git switch --track origin/feature/maintenance-workflow-refinement`）。確認分支正確後：
+若有未提交修改，先檢查內容並自行提交，或以 `git stash push -u -m 'backup-before-fluid-workspace'` 暫存，保留 stash；不要直接 pop 舊修改覆蓋新版。本輪整合後以 `main` 為本機更新基準。確認工作樹乾淨後，先執行 `git fetch origin` 與 `git switch main`（尚無本機 main 時使用 `git switch --track origin/main`），再執行：
 
 ```powershell
-git pull --ff-only origin feature/maintenance-workflow-refinement
+git pull --ff-only origin main
 git log -1 --oneline
 docker compose up -d --build
 docker compose ps
@@ -74,22 +74,23 @@ docker compose restart backend
 
 工作台與維修報告的文字欄位可透過「語音輸入」錄音後轉寫，停止後可編輯文字；錄音需瀏覽器麥克風權限及 HTTPS 或 localhost。報告確認頁會整合同事件已保存的工作紀錄，已有處理草稿保留原文。
 
-成果核對時由本輪紀錄預填實際維修內容，可直接修改。AI 整理（選用）只處理目前編輯正文，採用候選替換同一份正文；明確原因可擷取後由工程師核對，不需重複敘述。未排除可保存本次嘗試，排除與交付仍依設備狀態判定。舊 `POST /api/maintenance/records` 直接寫入入口已移除，歷史查詢與資料保留。工作台語音以麥克風／停止圖示操作。
+成果核對時由本輪紀錄預填實際維修內容，可直接修改。AI 整理（選用）只處理目前編輯正文，採用候選替換同一份正文；故障原因與已核實原因皆由目前「實際維修內容」自動擷取，僅唯讀顯示；不得另設輸入、語音欄位或原因確認按鈕。修改正文即更新原因；無明確證據時保留尚未確認，不要求為此補填。擷取採保守文字規則，非任意自然語言均能辨識；不得以 AI 推測、歷史根因或設備恢復結果冒充已核實原因。人工在最終儲存時核對整份成果。既有正式紀錄不回寫。未排除可保存本次嘗試，排除與交付仍依設備狀態判定。舊 `POST /api/maintenance/records` 直接寫入入口已移除，歷史查詢與資料保留。工作台語音以麥克風／停止圖示操作。
 
 工作台「恢復運轉」經人工確認後使用私有 MCP 恢復單一無警報的模擬設備。管理者可在使用者編輯區永久刪除帳號，需輸入帳號再確認；歷史維修與稽核資料保留。
 
-## 本機 Flyway Migration 歷史不一致（2026-12-05）
+## Flyway Migration 歷史修復紀錄（2026-12-05）
+
+V1–V13 原始歷史已恢復，最新 CI migration-history 已通過。以下是原先不一致的歷史處置流程，正常更新 main 不需再執行 `--publish`；若其他環境仍有 checksum 不一致，先核對其歷史，不直接推送 main。
 
 本機已執行 V11 equipment_maintenance_requests、V12 chat_message_requests、V13 pending_equipment_reports；遠端錯將最後一項編為 V11 並缺少原始 V11/V12。這不是相同 migration 內容被修改，**禁止執行 Flyway repair 或改寫歷史 checksum**。上一版 repair-v11-checksum 已撤除。
 
 在乾淨的指定本機分支（保留所有 stash、舊 Docker 映像與 JAR）：
 
 ```powershell
-git pull --ff-only origin feature/maintenance-workflow-refinement
-python scripts/restore-migration-history.py --publish
+python scripts/restore-migration-history.py --verify-only
 ```
 
-腳本從本機 Git 歷史、stash、Maven 建置產物和本專案 backend 容器／映像尋找原文；只有 V1–V13 檔名與 checksum 全數符合時才還原、提交並正常推送指定分支。找不到原文則停止，不重建或猜測 SQL，不修改 DB。完成後再執行：
+歷史修復模式（非一般更新命令）從本機 Git 歷史、stash、Maven 建置產物和本專案 backend 容器／映像尋找原文；只有 V1–V13 檔名與 checksum 全數符合時才還原、提交並正常推送指定分支。找不到原文則停止，不重建或猜測 SQL，不修改 DB。完成後再執行：
 
 ```powershell
 docker compose up -d --build backend
@@ -105,3 +106,9 @@ CI 在原文尚未找回前會阻止映像發布，恢復後才可通過 migrati
 ### Linux 開發環境的知識文件目錄
 
 後端容器以 UID/GID `10001:10001` 執行。Linux **全新**開發環境請先執行 `sudo install -d -m 0750 -o 10001 -g 10001 data/knowledge` 再啟動 Compose，否則 Docker 建立的 root 擁有 bind mount 可能使合成文件匯入與上傳失敗。已有資料時先核對目錄權限與備份，不刪除或自動遞迴變更既有檔案。Windows Docker Desktop 原有流程不變。
+
+### 共用表單元件
+
+全站表單由 `frontend/src/ui/tokens.css` 與 `frontend/src/ui/controls.css` 定義共同視覺，`styles.css` 使用 app cascade layer 管理頁面版型；頁面不得另造控制項配色、字級、圓角或焦點樣式。輸入框、textarea、select、搜尋、檔案上傳及勾選元件沿 Fluid Workspace 配色，控制項圓角 10px、手機文字 16px，支援 disabled、readonly、focus、invalid、hover；實際畫面保真度仍需核對。
+
+最新驗收證據：[第五階段驗收報告](docs/ACCEPTANCE_REPORT.md)。

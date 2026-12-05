@@ -36,7 +36,7 @@ public class MaintenanceService {
     private static final Set<String> CAUSE_STATES = Set.of("CONFIRMED", "UNCONFIRMED");
     private static final Set<String> RECORD_RESULTS = Set.of("RESOLVED", "PARTIAL", "FAILED", "UNKNOWN");
     private static final Set<String> DRAFT_FIELDS = Set.of("equipmentCode", "incidentId", "alarmOccurrenceIds", "causeStatus",
-            "confirmedCause", "actionTaken", "result", "startedAt", "finishedAt", "downtimeMinutes", "notes", "feedback");
+            "confirmedCause", "actionTaken", "result", "startedAt", "finishedAt", "downtimeMinutes", "notes", "feedback", "sourceActivityIds");
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -364,16 +364,17 @@ public class MaintenanceService {
             payload.put("causeStatus", incident.causeStatus());
             if (incident.confirmedCause() != null) payload.put("confirmedCause", incident.confirmedCause());
             List<WorkspacePrefillActivity> activities = jdbcTemplate.query("""
-                    SELECT a.kind,COALESCE(a.payload->>'text',a.payload->>'description') AS content
+                    SELECT a.id,a.kind,concat_ws('；', NULLIF(COALESCE(a.payload->>'text',a.payload->>'description',''),''),
+                           CASE WHEN a.kind='CHECK_RESULT' THEN NULLIF(a.payload->>'note','') END) AS content
                       FROM maintenance_activity a
                      WHERE a.incident_id=? AND a.kind IN ('NOTE','CHECK_RESULT','REPORT_REQUESTED')
                        AND (NOT EXISTS (SELECT 1 FROM maintenance_activity c WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED')
                             OR (a.occurred_at,a.id) > (SELECT c.occurred_at,c.id FROM maintenance_activity c
                                   WHERE c.incident_id=a.incident_id AND c.kind='RECORD_CONFIRMED'
                                   ORDER BY c.occurred_at DESC,c.id DESC LIMIT 1))
-                       AND COALESCE(a.payload->>'text',a.payload->>'description','') <> ''
+                       AND COALESCE(a.payload->>'text',a.payload->>'description',a.payload->>'note','') <> ''
                      ORDER BY a.occurred_at,a.id
-                    """, (rs, row) -> new WorkspacePrefillActivity(rs.getString("kind"),rs.getString("content")), incidentId);
+                    """, (rs, row) -> new WorkspacePrefillActivity(rs.getObject("id", UUID.class),rs.getString("kind"),rs.getString("content")), incidentId);
             List<String> actualWork = activities.stream().filter(value -> Set.of("NOTE", "CHECK_RESULT").contains(value.kind()))
                     .map(WorkspacePrefillActivity::content).filter(value -> value != null && !value.isBlank()).toList();
             List<String> observations = activities.stream().filter(value -> "REPORT_REQUESTED".equals(value.kind()))
@@ -381,6 +382,7 @@ public class MaintenanceService {
                     .map(value -> "現場觀察：" + value).toList();
             if (!actualWork.isEmpty()) payload.put("actionTaken", String.join("\n", actualWork));
             if (!observations.isEmpty()) payload.put("notes", String.join("\n", observations));
+            payload.put("sourceActivityIds", activities.stream().filter(value -> value.content() != null && !value.content().isBlank()).map(value -> value.id().toString()).toList());
             payload.put("result", "UNKNOWN");
             jdbcTemplate.update("""
                     INSERT INTO maintenance_drafts(id,user_id,incident_id,payload,version,state,expires_at,created_at,updated_at,origin,is_current)
@@ -747,7 +749,6 @@ public class MaintenanceService {
                         INSERT INTO maintenance_drafts(id,user_id,session_id,incident_id,payload,version,state,expires_at,created_at,updated_at,is_current)
                         VALUES (?,?,?,?,?::jsonb,0,'PENDING',?,?,?,?)
                         """, id, user, sessionId, canonicalIncident, json(payload), Timestamp.from(expires), Timestamp.from(now), Timestamp.from(now), canonicalIncident != null);
-                synchronizeIncidentCause(canonicalIncident, payload);
                 return draft(id);
             }
 
@@ -772,30 +773,10 @@ public class MaintenanceService {
                     !java.util.Objects.equals(priorResult,payload.get("result")),
                     !java.util.Objects.equals(priorCauseStatus,payload.get("causeStatus")) || !java.util.Objects.equals(priorCause,payload.get("confirmedCause")),
                     existingId, user);
-            synchronizeIncidentCause(linkedIncident, payload);
             return draft(existingId);
         });
     }
 
-    /** 使用者自然語言確認的原因同步回報修案件；未確認假設不會寫成已確認原因。 */
-    private void synchronizeIncidentCause(UUID incidentId, Map<String,Object> payload) {
-        if (incidentId == null || (!payload.containsKey("causeStatus") && !payload.containsKey("confirmedCause"))) return;
-        List<IncidentCause> currentRows = jdbcTemplate.query("""
-                SELECT status,cause_status,confirmed_cause FROM maintenance_incidents WHERE id=?
-                """, (rs,row) -> new IncidentCause(rs.getString(1),rs.getString(2),rs.getString(3)), incidentId);
-        if (currentRows.isEmpty()) throw ApiException.notFound("找不到指定維修事件。");
-        IncidentCause current = currentRows.getFirst();
-        if ("CLOSED".equals(current.status())) throw ApiException.conflict("已結案報修單不可再修改。");
-        String causeStatus = payload.containsKey("causeStatus") ? text(payload.get("causeStatus"))
-                : payload.containsKey("confirmedCause") ? "CONFIRMED" : current.causeStatus();
-        String cause = payload.containsKey("confirmedCause") ? text(payload.get("confirmedCause")) : current.confirmedCause();
-        if ("UNCONFIRMED".equals(causeStatus) && !payload.containsKey("confirmedCause")) cause = null;
-        validateCause(causeStatus, cause);
-        if (!java.util.Objects.equals(causeStatus,current.causeStatus()) || !java.util.Objects.equals(cause,current.confirmedCause())) {
-            jdbcTemplate.update("UPDATE maintenance_incidents SET cause_status=?,confirmed_cause=?,version=version+1 WHERE id=?",
-                    causeStatus, "CONFIRMED".equals(causeStatus) ? cause.trim() : null, incidentId);
-        }
-    }
 
     public ApiDtos.MaintenanceDraftResponse patchDraft(UUID id, int version, Map<String, Object> changes,
                                                         Authentication authentication) {
@@ -1091,6 +1072,11 @@ public class MaintenanceService {
         if (result != null && !RECORD_RESULTS.contains(result.toString())) throw ApiException.invalid("result 格式不正確。");
         Object action = payload.get("actionTaken");
         if (action != null && (action.toString().length() > 10000)) throw ApiException.invalid("actionTaken 不可超過 10,000 字元。");
+        Object sources = payload.get("sourceActivityIds");
+        if (sources != null) {
+            if (!(sources instanceof List<?> ids) || ids.size() > 10000) throw ApiException.invalid("工作紀錄來源格式不正確。");
+            for (Object source : ids) parseUuid(source);
+        }
         Object alarms = payload.get("alarmOccurrenceIds");
         if (alarms != null && !(alarms instanceof List<?>)) throw ApiException.invalid("alarmOccurrenceIds 必須是陣列。");
         Object feedbackValue = payload.get("feedback");
@@ -1401,14 +1387,13 @@ public class MaintenanceService {
     public record ActivityCreate(UUID clientEventId,String kind,Map<String,Object> payload) { }
     public record ActivitySave(ApiDtos.MaintenanceActivityResponse activity,boolean created) { }
     private record IncidentCurrent(UUID equipmentId,String equipmentCode,String status,String causeStatus,String confirmedCause,UUID assignedUserId,int version) { }
-    private record IncidentCause(String status,String causeStatus,String confirmedCause) { }
     private record DraftCurrent(int version,String state,Instant expiresAt,String payload,String origin,boolean isCurrent,
                                 boolean resultAcknowledged,boolean causeAcknowledged,UUID recordId) { }
     private record BindIncidentTarget(String status,String equipmentCode) { }
     private record DraftAlternateRow(UUID userId,UUID incidentId,UUID sessionId,int version,String state,UUID recordId,
                                      Map<String,Object> payload) { }
     private record WorkspaceIncident(String status,String equipmentCode,String causeStatus,String confirmedCause) { }
-    private record WorkspacePrefillActivity(String kind,String content) { }
+    private record WorkspacePrefillActivity(UUID id,String kind,String content) { }
     private record DraftPrepareResult(String token,boolean expired) { }
     private record DraftFull(UUID id,UUID userId,int version,String state,Instant expiresAt,String payload,
                              String confirmationHash,UUID recordId) { }

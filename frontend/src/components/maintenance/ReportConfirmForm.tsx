@@ -40,7 +40,7 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
   const actionLength = payload.actionTaken?.length ?? 0;
   const candidateCause = extractExplicitCause(payload.actionTaken) || suggestedCause || "";
   const causeLength = payload.confirmedCause?.length ?? 0;
-  const actionInvalid = actionLength > 0 && actionLength < 2 || actionLength > 4000;
+  const actionInvalid = actionLength > 0 && actionLength < 2 || actionLength > 10000;
   const causeMissing = payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim();
   const actionMissing = actionLength < 2 || !payload.actionTaken?.trim();
   const missing = actionMissing || causeMissing;
@@ -57,11 +57,11 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     {readOnlyReason && <p className="rcf-readonly" role="status">{readOnlyReason}</p>}
     <section className="rcf-field" aria-labelledby="rcf-action-title">
       <div className="rcf-field-heading"><label id="rcf-action-title" htmlFor="rcf-action">實際維修內容 <span aria-hidden="true">*</span></label><span className="rcf-source">{actionSource}</span></div>
-      <textarea id="rcf-action" rows={5} maxLength={4000} value={payload.actionTaken || ""} disabled={readOnly || busy || !active} aria-describedby="rcf-action-help rcf-action-error" onChange={(event) => patch("actionTaken", event.target.value)} placeholder="描述本次實際完成的檢查或處理" />
-      <div className="rcf-field-foot"><span id="rcf-action-help">至少 2 個字，最多 4000 字。只記錄本次實際完成的內容。</span><span>{actionLength} 字</span></div>
-      {actionInvalid && <p className="rcf-error" id="rcf-action-error">{actionLength > 4000 ? "內容超過 4000 字，請修正後再儲存。" : "請至少輸入 2 個字。"}</p>}
+      <textarea id="rcf-action" rows={5} maxLength={10000} value={payload.actionTaken || ""} disabled={readOnly || busy || !active} aria-describedby="rcf-action-help rcf-action-error" onChange={(event) => patch("actionTaken", event.target.value)} placeholder="描述本次實際完成的檢查或處理" />
+      <div className="rcf-field-foot"><span id="rcf-action-help">至少 2 個字，最多 10000 字。只記錄本次實際完成的內容。</span><span>{actionLength} 字</span></div>
+      {actionInvalid && <p className="rcf-error" id="rcf-action-error">{actionLength > 10000 ? "內容超過 10000 字，請修正後再儲存。" : "請至少輸入 2 個字。"}</p>}
       {actionTools}
-      <VoiceInput remaining={Math.max(0, 4000 - actionLength - (actionLength ? 1 : 0))} disabled={readOnly || busy || !active || actionLength >= 4000} onText={(text) => addVoice("actionTaken", text)} />
+      <VoiceInput remaining={Math.max(0, 10000 - actionLength - (actionLength ? 1 : 0))} disabled={readOnly || busy || !active || actionLength >= 10000} onText={(text) => addVoice("actionTaken", text)} />
     </section>
 
     <fieldset className="rcf-field rcf-cause fluid-cause" disabled={readOnly || busy || !active}>
@@ -88,7 +88,7 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     <details className="rcf-optional" open={notesOpen} onToggle={(event) => setNotesOpen(event.currentTarget.open)}>
       <summary>補充紀錄（選填）{payload.notes?.trim() && <span>已有內容</span>}</summary>
       <label htmlFor="rcf-notes">補充紀錄</label>
-      <textarea id="rcf-notes" rows={3} value={payload.notes || ""} disabled={readOnly || busy || !active} onChange={(event) => patch("notes", event.target.value)} placeholder="補充本次處理的其他資訊" />
+      <textarea id="rcf-notes" rows={3} maxLength={4000} value={payload.notes || ""} disabled={readOnly || busy || !active} onChange={(event) => patch("notes", event.target.value)} placeholder="補充本次處理的其他資訊" />
       <VoiceInput remaining={Math.max(0, 4000 - (payload.notes?.length ?? 0))} disabled={readOnly || busy || !active || (payload.notes?.length ?? 0) >= 4000} onText={(text) => addVoice("notes", text)} />
       {(payload.startedAt || payload.finishedAt || payload.downtimeMinutes != null || payload.feedback) && <details className="rcf-other"><summary>其他資訊（選填）</summary><dl>
         {payload.startedAt && <div><dt>實際開始</dt><dd>{timeLabel(payload.startedAt)}</dd></div>}{payload.finishedAt && <div><dt>實際結束</dt><dd>{timeLabel(payload.finishedAt)}</dd></div>}{payload.downtimeMinutes != null && <div><dt>停機時間</dt><dd>{payload.downtimeMinutes} 分鐘</dd></div>}{payload.feedback && <div><dt>回饋</dt><dd>{typeof payload.feedback === "string" ? payload.feedback : JSON.stringify(payload.feedback)}</dd></div>}
@@ -99,6 +99,6 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
     {payload.result === "RESOLVED" && <p className="rcf-next-step">已排除只代表本次維修成果；設備狀態與交付會分開核對。</p>}
     {payload.result !== "RESOLVED" && <p className="rcf-next-step">此結果會保存本次處理嘗試，事件仍可繼續維修。</p>}
     {syncError && <p className="rcf-error" role="alert">{syncError}</p>}
-    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing && <span className="rcf-missing">請補上實際處理內容{causeMissing ? "與已確認原因" : ""}</span>}</div><div className="rcf-submit-actions"><span>確認即保存目前正文、原因及結果。</span><button className="button button-primary" type="submit" disabled={busy || missing || actionInvalid || submitDisabled}>{busy ? "正在保存…" : submitLabel}</button></div></div>}
+    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing && <span className="rcf-missing">請補上實際處理內容{causeMissing ? "與已確認原因" : ""}</span>}</div><div className="rcf-submit-actions"><span>確認即保存目前正文、原因及結果。</span><button className="button button-primary" type="submit" disabled={busy || missing || actionInvalid || (payload.notes?.length||0)>4000 || submitDisabled}>{busy ? "正在保存…" : submitLabel}</button></div></div>}
   </form>;
 }

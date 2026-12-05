@@ -73,7 +73,7 @@ export function useReportDraft(options: Options) {
     setConflictDraft(null);
     setSyncError("");
     setState("saved");
-    savedSnapshot.current = JSON.stringify({ payload, acknowledgements });
+    savedSnapshot.current = draft ? JSON.stringify({ payload: draft.payload, acknowledgements: ackOf(draft) }) : "";
     baseSnapshot.current = draft ? { payload: draft.payload, acknowledgements: ackOf(draft) } : null;
     return () => {
       generation.current++;
@@ -160,7 +160,7 @@ export function useReportDraft(options: Options) {
         else await savePendingDraft({ ...entry, payload: newest.payload as Record<string, unknown>, acknowledgements: newest.acknowledgements,
           baseVersion: updated.version, basePayload: updated.payload as Record<string, unknown>, baseAcknowledgements: ackOf(updated) });
         setSyncError("");
-        setState("saved");
+        setState(same(newest.payload, target.payload) && same(newest.acknowledgements, target.acknowledgements) ? "saved" : "local");
         return updated;
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 409) {
@@ -256,6 +256,7 @@ export function useReportDraft(options: Options) {
     setState("saving");
     try {
       const updated = await api.chat.updateDraft(remote.id, remote.version, current.payload, current.acknowledgements);
+      latest.current = { ...latest.current, draft: updated, conflict: false };
       onDraft(updated);
       savedSnapshot.current = JSON.stringify({ payload: current.payload, acknowledgements: current.acknowledgements });
       baseSnapshot.current = { payload: updated.payload, acknowledgements: ackOf(updated) };

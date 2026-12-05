@@ -13,6 +13,9 @@ const PAGE_SIZE = 20;
 
 export function MaintenanceDetailPage({ user }: { user: User }) {
   const { incidentId = "" } = useParams();
+  return <MaintenanceDetail key={incidentId} user={user} incidentId={incidentId}/>;
+}
+function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();

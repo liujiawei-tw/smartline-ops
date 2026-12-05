@@ -99,6 +99,8 @@ export interface ChatSession {
 }
 
 export interface DraftPayload {
+  /** 已帶入或人工核對的工作來源 ID；僅草稿追蹤，不代表正式確認。 */
+  sourceActivityIds?: string[];
   equipmentCode?: string;
   incidentId?: string | null;
   alarmOccurrenceIds?: string[];

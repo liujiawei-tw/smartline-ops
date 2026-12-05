@@ -81,6 +81,7 @@ export async function savePendingDraft(item: PendingReportDraft) {
     draftMemory.set(item.id, item);
     return "memory" as const;
   }
+  draftMemory.delete(item.id);
   return "indexeddb" as const;
 }
 
@@ -88,7 +89,10 @@ export async function listPendingDrafts(userId: string) {
   let values: PendingReportDraft[];
   try { values = await readAllDrafts(await database()); }
   catch { values = [...draftMemory.values()]; }
-  return values.filter((item) => item.userId === userId).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+  // 曾失敗的 IndexedDB 寫入可能只存在記憶體；恢復讀取後仍應合併最新副本。
+  const merged = new Map(values.map(item=>[item.id,item]));
+  for(const item of draftMemory.values()) if(!merged.has(item.id)||merged.get(item.id)!.updatedAt<=item.updatedAt) merged.set(item.id,item);
+  return [...merged.values()].filter((item) => item.userId === userId).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
 }
 
 export async function removePendingDraft(id: string) {

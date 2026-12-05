@@ -25,3 +25,33 @@ export function applyReportCandidate(payload: DraftPayload, actionTaken: string)
     ? { ...payload, actionTaken, causeStatus: "UNCONFIRMED", confirmedCause: "" }
     : { ...payload, actionTaken };
 }
+
+
+// 每一筆來源只帶入一次；人工整理過的正文不被重建。
+export type ReportSource = { id: string; kind: string; occurredAt: string; payload: Record<string, unknown> };
+export function reportSourceText(source: ReportSource): string {
+  const value = source.payload || {};
+  const main = typeof value.text === "string" ? value.text : typeof value.description === "string" ? value.description : "";
+  const note = source.kind === "CHECK_RESULT" && typeof value.note === "string" ? value.note.trim() : "";
+  const text = [main.trim(), note].filter(Boolean).join("；");
+  return text && source.kind === "REPORT_REQUESTED" ? "現場觀察：" + text : text;
+}
+export function reconcileReportSources(payload: DraftPayload, sources: ReportSource[], legacyCutoff?: string): DraftPayload {
+  const ids = new Set(payload.sourceActivityIds || []);
+  let action = payload.actionTaken || "", notes = payload.notes || "";
+  for (const source of sources) {
+    if (ids.has(source.id)) continue;
+    const text = reportSourceText(source);
+    if (!text) continue;
+    const observation = source.kind === "REPORT_REQUESTED";
+    const body = observation ? notes : action;
+    // 舊草稿不含追蹤 ID 時，先前已可能被人工摘要的內容不自動覆蓋；介面另列待核對來源。
+    if (body.includes(text)) { ids.add(source.id); continue; }
+    if (payload.sourceActivityIds === undefined && legacyCutoff && Date.parse(source.occurredAt) <= Date.parse(legacyCutoff)) continue;
+    if (observation) notes = appendReportText(notes, text); else action = appendReportText(action, text);
+    ids.add(source.id);
+  }
+  if (action === (payload.actionTaken || "") && notes === (payload.notes || "") && ids.size === (payload.sourceActivityIds || []).length) return payload;
+  // 舊草稿的未核對來源仍須保留為未追蹤狀態，直到使用者確認。
+  return { ...payload, actionTaken: action, notes, ...(payload.sourceActivityIds !== undefined ? { sourceActivityIds: [...ids] } : {}) };
+}

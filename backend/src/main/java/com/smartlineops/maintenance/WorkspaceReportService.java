@@ -23,8 +23,8 @@ public class WorkspaceReportService {
     public ComposeResponse compose(UUID id, ComposeRequest request) {
         maintenanceService.getIncident(id);
         String source = request == null ? null : request.actionTaken();
-        if (source == null || source.trim().length() < 2 || source.length() > 4000)
-            throw ApiException.invalid("請先填寫 2 至 4000 字的實際維修內容。");
+        if (source == null || source.trim().length() < 2 || source.length() > 10000)
+            throw ApiException.invalid("請先填寫 2 至 10000 字的實際維修內容。");
         ChatModel model = modelProvider.getIfAvailable();
         if (model == null) throw ApiException.unavailable("AI 整理暫時無法使用，原文仍保留，可直接完成維修。");
         String response = model.call(new Prompt(List.of(
@@ -34,14 +34,14 @@ public class WorkspaceReportService {
                     不增加原文沒有的處理結果、故障原因或設備恢復結論。不得把猜測改為事實。
                     suggestedCause 只摘錄原文中工程師明確陳述的故障原因，causeQuote 必須是包含該原因及確認語境的原文連續片段。
                     如果沒有明確原因、只是疑似或尚未確認，兩者皆為 null。整理不代表工程師已確認原因。
-                    僅回單一 JSON object：{"actionTaken":"整理後正文","suggestedCause":null,"causeQuote":null}。正文 2 至 4000 字。不輸出 code fence。
+                    僅回單一 JSON object：{"actionTaken":"整理後正文","suggestedCause":null,"causeQuote":null}。正文 2 至 10000 字。不輸出 code fence。
                     """),
                 new UserMessage(source)))).getResult().getOutput().getText();
         try {
             var parsed = objectMapper.readTree(response);
             if (parsed == null || !parsed.isObject() || !parsed.path("actionTaken").isTextual()) throw new IllegalArgumentException();
             String action = parsed.path("actionTaken").asText().trim();
-            if (action.length() < 2 || action.length() > 4000) throw new IllegalArgumentException();
+            if (action.length() < 2 || action.length() > 10000) throw new IllegalArgumentException();
             String cause = parsed.path("suggestedCause").isTextual() ? parsed.path("suggestedCause").asText().trim() : "";
             String quote = parsed.path("causeQuote").isTextual() ? parsed.path("causeQuote").asText().trim() : "";
             // 原文摘錄須可核對，且不得以模型自行推論的原因自動填寫。

@@ -27,6 +27,9 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(null);
   const [workflowUnavailable, setWorkflowUnavailable] = useState(false);
   const [activities, setActivities] = useState<IncidentActivity[]>([]);
+  const [activityTotal,setActivityTotal]=useState(0);
+  const [activityPage,setActivityPage]=useState(0);
+  const [olderLoading,setOlderLoading]=useState(false);
   const [pendingEvents, setPendingEvents] = useState<PendingWorkspaceEvent[]>([]);
   const [connected, setConnected] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -84,7 +87,7 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
     const results = await Promise.allSettled([api.workflow(incidentId), includeActivities ? api.incidentActivities(incidentId, 0, 50, "desc") : Promise.resolve(null)]);
     // 工作紀錄與監控更新分開核對請求世代，避免更晚的純監控更新丟棄最新歷程。
     if (activityRequest !== null && activityRequest === activitySequence.current) {
-      if (results[1].status === "fulfilled" && results[1].value) setActivities([...results[1].value.items].reverse());
+      if (results[1].status === "fulfilled" && results[1].value) { const page=results[1].value; setActivityTotal(page.totalElements); setActivities(current=>Array.from(new Map([...current,...page.items].map(item=>[item.id,item])).values()).sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt)||a.id.localeCompare(b.id))); }
       else if (results[1].status === "rejected") setError(errorText(results[1].reason));
     }
     if (sequence !== loadSequence.current) return;
@@ -100,6 +103,11 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
     setLoading(false);
   }, [incidentId]);
 
+  const loadOlderActivities = async () => {
+    if(olderLoading||activities.length>=activityTotal)return;
+    setOlderLoading(true);
+    try {const next=await api.incidentActivities(incidentId,activityPage+1,50,"desc");setActivityTotal(next.totalElements);setActivityPage(activityPage+1);setActivities(current=>Array.from(new Map([...current,...next.items].map(item=>[item.id,item])).values()).sort((a,b)=>a.occurredAt.localeCompare(b.occurredAt)||a.id.localeCompare(b.id)));}catch(cause){setError(errorText(cause));}finally{setOlderLoading(false);}
+  };
   const updateOutbox = useCallback(async () => setPendingEvents(await listPending(user.id, incidentId)), [user.id, incidentId]);
   const replayOutbox = useCallback(async () => {
     if (replaying.current) return;
@@ -286,7 +294,7 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   const deliveryFreshnessLabel = !workflow.equipment.freshness || workflow.equipment.freshness === "UNAVAILABLE" ? "監控資料不可用" : !isFresh ? "最後已知狀態（資料逾時）" : "即時資料有效";
   const saveNote = async () => { const text = note.trim(); if (!text) return true; if (busy || noteSubmitting.current) return false; noteSubmitting.current = true; try { const saved = await pushActivity({ text, source: "TEXT" }); if (saved) setNote(current => current.trim() === text ? "" : current); return saved; } finally { noteSubmitting.current = false; } };
   const addTextNote = async (event: FormEvent) => { event.preventDefault(); await saveNote(); };
-  const reviewResults = async () => { if (busy || noteSubmitting.current) return; if (note.trim() && !await saveNote()) return; updatePanel(true); };
+  const reviewResults = async () => { if (busy || noteSubmitting.current || !workflow || !canWrite || !(workflow.allowedActions.includes("COMPLETE_REPAIR") || workflow.displayStatus==="AWAITING_DELIVERY")) return; if (note.trim() && !await saveNote()) return; updatePanel(true); };
 
   const focusNote = () => { updatePanel(false); setMobileView("work"); window.requestAnimationFrame(() => { noteInput.current?.focus(); noteInput.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }); };
   const toggleAssistant = () => { setAssistantMounted(true); setAssistantOpen(value => !value); };
@@ -338,7 +346,7 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
       {offline && <p className="workflow-control-blocker" role="status">目前裝置離線；工作紀錄可暫存，設備控制及正式確認會在連線恢復後重新核對。</p>}
     </section>}
 
-    <section className="workflow-activity-section"><div className="workflow-section-heading"><div><h2 ref={activityHeading} tabIndex={-1}>工作紀錄</h2><p>已保存的現場觀察、狀態更新、控制結果與正式報告</p></div><span>{activities.length + pendingEvents.length} 筆</span></div>{pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>正式確認前請先恢復連線並同步。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}<ActivityTimeline activities={[...activities].reverse()} hasMore={false} loadingMore={false} onLoadMore={() => undefined} recordPath={(recordId) => `/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(recordId)}`} />{activities.length === 0 && pendingEvents.length === 0 && <EmptyState title="目前尚無工作紀錄" detail="接手後可直接新增紀錄，也可以完成時一次補充。" />}</section>
+    <section className="workflow-activity-section"><div className="workflow-section-heading"><div><h2 ref={activityHeading} tabIndex={-1}>工作紀錄</h2><p>已保存的現場觀察、狀態更新、控制結果與正式報告</p></div><span>已載入 {activities.length} / {activityTotal} 筆</span></div>{pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>正式確認前請先恢復連線並同步。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}<ActivityTimeline activities={activities} hasMore={activities.length<activityTotal} loadingMore={olderLoading} onLoadMore={()=>void loadOlderActivities()} recordPath={(recordId) => `/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(recordId)}`} />{activities.length === 0 && pendingEvents.length === 0 && <EmptyState title="目前尚無工作紀錄" detail="接手後可直接新增紀錄，也可以完成時一次補充。" />}</section>
     {workflow.latestRecord && <section className="workflow-latest-record"><div><h2>最近正式紀錄</h2><p>{workflow.latestRecord.recordNo} · {resultLabel(workflow.latestRecord.result)} · {timeLabel(workflow.latestRecord.confirmedAt)}</p><p>{workflow.latestRecord.actionTaken}</p></div><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(workflow.latestRecord.id)}`}>查看正式紀錄</Link></section>}
     </div>
     {(reportMounted || completePanel) && <section hidden={!completePanel} className="workflow-completion-panel" aria-labelledby="workspace-completion-heading"><div className="workflow-completion-heading"><div><h2 ref={completionHeading} id="workspace-completion-heading" tabIndex={-1}>{workflow.displayStatus === "AWAITING_DELIVERY" ? "完成交付" : "維修成果"}</h2><p>核對由本次工作帶入的內容，不必重新敘述。</p></div><button type="button" className="button button-secondary" onClick={() => updatePanel(false)}>返回工作</button></div><div className="workflow-delivery-summary"><strong>設備交付狀態：{deliveryFreshnessLabel}</strong><span>{isFresh ? stateLabelText : `最後已知${stateLabelText}`} · {isFresh ? `${activeAlarms.length} 組作用中警報` : `最後快照顯示 ${activeAlarms.length} 組警報（非目前數量）`}</span>{workflow.blockers.map((blocker, index) => <p key={`${blocker.code}:${index}`}>{blocker.message}</p>)}{isFresh && activeAlarms.length === 0 && workflow.equipment.operatingState === "RUNNING" && <p>監控符合交付條件。送出最終確認會同時核對本次報告與現場恢復結果。</p>}</div>

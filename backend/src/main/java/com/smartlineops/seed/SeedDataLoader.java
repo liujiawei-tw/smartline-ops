@@ -24,13 +24,12 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
-import com.smartlineops.knowledge.KnowledgeIndexRequested;
+import com.smartlineops.knowledge.KnowledgeService;
 
 /** 僅匯入合成資料 bundle；gold 與 scenario truth 不在執行期讀取路徑中。 */
 @Slf4j
@@ -42,7 +41,7 @@ public class SeedDataLoader implements ApplicationRunner {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate transactionTemplate;
-    private final ApplicationEventPublisher eventPublisher;
+    private final KnowledgeService knowledgeService;
     private final SmartLineOpsProperties properties;
 
     @Value("${SYNTHETIC_DATA_PATH:./synthetic-data}")
@@ -78,7 +77,7 @@ public class SeedDataLoader implements ApplicationRunner {
             List<DocumentSource> sources = prepareDocumentCopies(root.path("documents"), seedRoot, documentRoot);
             transactionTemplate.executeWithoutResult(status -> importBundle(root, sources));
             for (DocumentSource source : sources) {
-                eventPublisher.publishEvent(new KnowledgeIndexRequested(UUID.fromString(source.row().path("id").asText())));
+                knowledgeService.enqueueAfterCommit(UUID.fromString(source.row().path("id").asText()));
             }
             log.info("合成 seed 匯入完成：產線 {} 台、設備 {} 台、故障碼 {} 組、文件 {} 份。",
                     count(root, "lines"), count(root, "equipment"), count(root, "faultCodes"), count(root, "documents"));

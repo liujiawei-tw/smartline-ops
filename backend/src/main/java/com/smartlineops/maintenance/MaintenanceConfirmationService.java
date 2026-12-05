@@ -71,6 +71,8 @@ public class MaintenanceConfirmationService {
                     if (mcpProtocolClient.call(scope, "create_diagnosis_feedback", args).isError())
                         throw ApiException.unavailable("正式紀錄已保留，回饋尚未同步；請重試完成提交。");
                 }
+            } else if (!status.feedbackComplete()) {
+                maintenanceService.recoverConfirmedFeedback(draftId, authentication);
             }
             completeIncidentStatus(status.record(), authentication);
             // 續作不沿用舊設備核對結果；重新顯示最新交付狀態，另行確認結案。

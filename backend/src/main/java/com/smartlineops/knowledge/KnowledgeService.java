@@ -106,6 +106,7 @@ public class KnowledgeService {
         Path storageRoot = storageRoot();
         Path stored = storageRoot.resolve("uploads").resolve(documentId.toString()).resolve(filename).normalize();
         if (!stored.startsWith(storageRoot)) throw ApiException.invalid("文件名稱無效。");
+        boolean registered = false;
         try {
             Files.createDirectories(stored.getParent());
             try (var input = file.getInputStream()) { Files.copy(input, stored); }
@@ -126,13 +127,15 @@ public class KnowledgeService {
                         next, documentType, modelId, actor);
                 return next;
             });
+            registered = true;
+            // DB 已持久化後，排程失敗不可刪掉已登記的文件。
             enqueueAfterCommit(documentId);
-            return new ApiDtos.KnowledgeUploadResponse(documentId, "PENDING");
+            return new ApiDtos.KnowledgeUploadResponse(documentId, get(documentId).status());
         } catch (ApiException exception) {
-            deleteNewUpload(stored);
+            if (!registered) deleteNewUpload(stored);
             throw exception;
         } catch (Exception exception) {
-            deleteNewUpload(stored);
+            if (!registered) deleteNewUpload(stored);
             throw new ApiException("INGESTION_FAILED", "無法安全儲存知識文件。", org.springframework.http.HttpStatus.BAD_REQUEST);
         }
     }
@@ -191,10 +194,11 @@ public class KnowledgeService {
                     UUID chunkId = UUID.randomUUID();
                     jdbcTemplate.update("""
                             INSERT INTO document_chunks(id,document_id,chunk_no,content,location,metadata,embedding,embedding_model,dimensions)
-                            VALUES (?,?,?, ?,?::jsonb,?::jsonb,?::vector,'gemini-embedding-001',768)
+                            VALUES (?,?,?, ?,?::jsonb,?::jsonb,?::vector,?,?)
                             """, chunkId, id, index, chunk.content(), json(chunk.location()),
                             json(Map.of("documentType", document.documentType(), "modelCode", document.modelCode() == null ? "" : document.modelCode(),
-                                    "synthetic", document.synthetic())), vectorLiteral(vectors.get(index)));
+                                    "synthetic", document.synthetic())), vectorLiteral(vectors.get(index)),
+                            properties.getEmbedding().getModel(), properties.getEmbedding().getDimensions());
                 }
                 boolean newerReady = Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
                         SELECT EXISTS (SELECT 1 FROM knowledge_documents
@@ -216,12 +220,11 @@ public class KnowledgeService {
 
     public List<ApiDtos.KnowledgeRetrievedChunk> search(String query, String modelCode, int limit) {
         if (!embeddingService.available()) throw ApiException.unavailable("尚未設定 Gemini API Key，知識檢索目前無法使用。");
-        float[] vector = embeddingService.embedQuery(query);
-        String modelId = modelCode == null ? null : jdbcTemplate.query("SELECT id FROM equipment_models WHERE code=?",
+        String modelId = modelCode == null || modelCode.isBlank() ? null : jdbcTemplate.query("SELECT id FROM equipment_models WHERE code=?",
                 rs -> rs.next() ? rs.getString(1) : null, modelCode);
         if (modelCode != null && !modelCode.isBlank() && modelId == null)
             throw ApiException.invalid("找不到指定設備型號，不能改用其他型號的文件回答。");
-        String vectorValue = vectorLiteral(vector);
+        String vectorValue = vectorLiteral(embeddingService.embedQuery(query));
         int topK = Math.max(1, Math.min(limit, properties.getRag().getTopK()));
         return jdbcTemplate.query("""
                 SELECT c.id AS chunk_id,d.id AS document_id,d.logical_document_id,d.title,d.document_type,m.code AS model_code,
@@ -229,13 +232,15 @@ public class KnowledgeService {
                   FROM document_chunks c JOIN knowledge_documents d ON d.id=c.document_id
                   LEFT JOIN equipment_models m ON m.id=d.model_id
                  WHERE d.status='READY' AND d.current_version=true AND c.embedding IS NOT NULL
+                   AND c.embedding_model=? AND c.dimensions=?
                    AND (?::uuid IS NULL OR d.model_id IS NULL OR d.model_id=?::uuid)
                  ORDER BY c.embedding <=> ?::vector,c.id LIMIT ?
                 """, (rs, row) -> new ApiDtos.KnowledgeRetrievedChunk(rs.getObject("chunk_id", UUID.class),
                 rs.getObject("document_id", UUID.class), rs.getObject("logical_document_id", UUID.class),
                 rs.getString("title"), rs.getString("document_type"), rs.getString("model_code"), rs.getInt("version"),
                 rs.getString("content"), readLocation(rs.getString("location")), rs.getDouble("similarity")),
-                vectorValue, modelId, modelId, vectorValue, topK).stream()
+                vectorValue, properties.getEmbedding().getModel(), properties.getEmbedding().getDimensions(),
+                modelId, modelId, vectorValue, topK).stream()
                 .filter(chunk -> chunk.similarity() >= properties.getRag().getSimilarityThreshold()).toList();
     }
 
@@ -290,14 +295,31 @@ public class KnowledgeService {
         return rows.getFirst();
     }
 
-    private void enqueueAfterCommit(UUID id) {
+    public void enqueueAfterCommit(UUID id) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            eventPublisher.publishEvent(new KnowledgeIndexRequested(id));
+            dispatchIndex(id);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override public void afterCommit() { eventPublisher.publishEvent(new KnowledgeIndexRequested(id)); }
+            @Override public void afterCommit() { dispatchIndex(id); }
         });
+    }
+
+    private void dispatchIndex(UUID id) {
+        try {
+            eventPublisher.publishEvent(new KnowledgeIndexRequested(id));
+        } catch (RuntimeException failure) {
+            log.warn("知識文件未能排入索引 documentId={} errorType={}", id, failure.getClass().getSimpleName());
+            // 保留原文件、原已就緒的索引，讓管理者可以重新排程。
+            try {
+                jdbcTemplate.update("""
+                        UPDATE knowledge_documents SET status=CASE WHEN status='READY' THEN 'READY' ELSE 'FAILED' END,
+                            error_summary='索引工作暫時無法排程，請稍後重新索引。' WHERE id=? AND status<>'INACTIVE'
+                        """, id);
+            } catch (RuntimeException persistenceFailure) {
+                log.warn("無法更新索引排程錯誤 documentId={}", id);
+            }
+        }
     }
 
     private void markFailed(UUID id, String message, String priorStatus) {

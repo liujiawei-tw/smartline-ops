@@ -712,9 +712,13 @@ public class MaintenanceService {
         if (feedbackValue instanceof Map<?,?> feedback && (feedback.get("helpful") != null || nonBlank(text(feedback.get("comment"))))) {
             feedbackId = feedbackIdForDraft(draft);
             if (feedbackId == null) {
-                insertFeedback(null, draft.recordId(), persisted.incidentId(),
-                        feedback.get("helpful") instanceof Boolean value ? value : null, text(feedback.get("comment")), draft.userId());
-                feedbackId = feedbackIdForDraft(draft);
+                feedbackId = draftFeedbackId(draft.id());
+                jdbcTemplate.update("""
+                        INSERT INTO diagnosis_feedback(id,message_id,maintenance_record_id,incident_id,helpful,comment,submitted_by,confirmed_at,synthetic)
+                        VALUES (?,NULL,?,?,?,?,?,?,false)
+                        """, feedbackId, draft.recordId(), persisted.incidentId(),
+                        feedback.get("helpful") instanceof Boolean value ? value : null, text(feedback.get("comment")),
+                        draft.userId(), Timestamp.from(Instant.now()));
                 // 永久刪除帳號的原確認者身分由既有歷史關聯保留，而不是冒名記為接管者。
                 if (draft.userId()==null && feedbackId!=null) jdbcTemplate.update("""
                         INSERT INTO deleted_user_references(deleted_user_id,table_name,column_name,row_id)
@@ -903,9 +907,42 @@ public class MaintenanceService {
         }
     }
 
+    private UUID draftFeedbackId(UUID draftId) {
+        return UUID.nameUUIDFromBytes(("maintenance-draft-feedback:" + draftId).getBytes(StandardCharsets.UTF_8));
+    }
+
     private UUID feedbackIdForDraft(DraftFull draft) {
-        return jdbcTemplate.query("SELECT id FROM diagnosis_feedback WHERE maintenance_record_id=? ORDER BY confirmed_at DESC LIMIT 1",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, draft.recordId());
+        if (draft.recordId() == null || !(readMap(draft.payload()).get("feedback") instanceof Map<?,?> feedback)) return null;
+        UUID deterministic = draftFeedbackId(draft.id());
+        // 舊紀錄仍相容，但不把別人另外提交的診斷回饋視為本草稿已完成。
+        return jdbcTemplate.query("""
+                SELECT f.id FROM diagnosis_feedback f JOIN maintenance_records r ON r.id=f.maintenance_record_id
+                 WHERE f.maintenance_record_id=? AND f.incident_id=r.incident_id AND f.message_id IS NULL
+                   AND f.helpful IS NOT DISTINCT FROM CAST(? AS boolean)
+                   AND f.comment IS NOT DISTINCT FROM CAST(? AS text)
+                   AND (f.id=? OR (f.submitted_by IS NOT DISTINCT FROM CAST(? AS uuid)
+                        AND (f.submitted_by IS NOT NULL OR EXISTS(
+                          SELECT 1 FROM deleted_user_references a JOIN deleted_user_references d
+                            ON a.deleted_user_id=d.deleted_user_id
+                           WHERE a.table_name='diagnosis_feedback' AND a.column_name='submitted_by' AND a.row_id=f.id
+                             AND d.table_name='maintenance_drafts' AND d.column_name='user_id' AND d.row_id=?))))
+                 ORDER BY (f.id=?) DESC,f.confirmed_at,f.id LIMIT 1
+                """, rs -> rs.next() ? rs.getObject(1, UUID.class) : null, draft.recordId(),
+                feedback.get("helpful") instanceof Boolean value ? value : null, text(feedback.get("comment")),
+                deterministic, draft.userId(), draft.id(), deterministic);
+    }
+
+    /** 既有正式 MR 已確認但舊版曾錯認回饋完成時，只恢復原始已核對回饋。 */
+    public void recoverConfirmedFeedback(UUID id, Authentication authentication) {
+        if (!hasRole(authentication,"ENGINEER") && !hasRole(authentication,"ADMIN"))
+            throw ApiException.forbidden("需要工程師權限。");
+        UUID owner = userId(authentication.getName());
+        transactionTemplate.executeWithoutResult(status -> {
+            DraftFull draft = draftFull(id, owner, true);
+            if (!"CONFIRMED".equals(draft.state()) || draft.recordId()==null)
+                throw ApiException.conflict("只能續作已確認的正式紀錄。");
+            finalizePersistedDraftFeedback(draft);
+        });
     }
 
     private RecordCreate recordFromPayload(Map<String, Object> payload) {
@@ -917,13 +954,25 @@ public class MaintenanceService {
         return new RecordCreate(text(payload.get("equipmentCode")), UUID.fromString(text(payload.get("incidentId"))), alarmIds,
                 text(payload.get("causeStatus")), text(payload.get("confirmedCause")), text(payload.get("actionTaken")),
                 text(payload.get("result")), parsePayloadInstant(payload.get("startedAt")), parsePayloadInstant(payload.get("finishedAt")),
-                payload.get("downtimeMinutes") instanceof Number number ? number.intValue() : null,
+                parseDowntimeMinutes(payload.get("downtimeMinutes")),
                 text(payload.get("notes")), feedback);
     }
 
     private String hashToken(String token) {
         try { return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8))); }
         catch (Exception exception) { throw new IllegalStateException("無法建立草稿確認雜湊。", exception); }
+    }
+
+    private Integer parseDowntimeMinutes(Object value) {
+        if (value == null) return null;
+        if (!(value instanceof Number)) throw ApiException.invalid("停機分鐘數必須是非負整數。");
+        try {
+            int minutes = new java.math.BigDecimal(value.toString()).intValueExact();
+            if (minutes < 0) throw new ArithmeticException();
+            return minutes;
+        } catch (ArithmeticException | NumberFormatException e) {
+            throw ApiException.invalid("停機分鐘數必須是有效的非負整數。");
+        }
     }
 
     private Instant parsePayloadInstant(Object value) {
@@ -1358,6 +1407,9 @@ public class MaintenanceService {
     private void validateDraftPayload(Map<String, Object> payload, boolean patch) {
         if (payload == null) throw ApiException.invalid("payload 不可為空。");
         for (String key : payload.keySet()) if (!DRAFT_FIELDS.contains(key)) throw ApiException.invalid("草稿欄位不允許：" + key);
+        parseDowntimeMinutes(payload.get("downtimeMinutes"));
+        parsePayloadInstant(payload.get("startedAt"));
+        parsePayloadInstant(payload.get("finishedAt"));
         Object equipment = payload.get("equipmentCode");
         if (equipment != null) validateEquipment(equipment.toString());
         Object causeState = payload.get("causeStatus");
@@ -1517,13 +1569,6 @@ public class MaintenanceService {
         if (request.recordId() != null && request.incidentId() != null
                 && !request.incidentId().equals(record(request.recordId()).incidentId()))
             throw ApiException.invalid("回饋的正式維修紀錄與案件不一致。");
-    }
-
-    private void insertFeedback(UUID messageId, UUID recordId, UUID incidentId, Boolean helpful, String comment, UUID actor) {
-        jdbcTemplate.update("""
-                INSERT INTO diagnosis_feedback(id,message_id,maintenance_record_id,incident_id,helpful,comment,submitted_by,confirmed_at,synthetic)
-                VALUES (?,?,?,?,?,?,?,?,false)
-                """, UUID.randomUUID(), messageId, recordId, incidentId, helpful, comment, actor, Timestamp.from(Instant.now()));
     }
 
     private DraftCurrent draftCurrent(UUID id, UUID owner, boolean lock) {

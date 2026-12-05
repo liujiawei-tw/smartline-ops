@@ -74,6 +74,7 @@ public class DocumentExtractor {
                     for (var row : item.getRows()) {
                         rowNumber++;
                         List<String> cells = row.getTableCells().stream().map(cell -> cell.getText().strip()).toList();
+                        if (cells.stream().allMatch(String::isBlank)) continue;
                         String text = String.join(" | ", cells).strip();
                         if (!text.isBlank()) blocks.add(new TextBlock(text, Map.of("table", table, "row", rowNumber)));
                     }
@@ -99,7 +100,11 @@ public class DocumentExtractor {
                     Row row = sheet.getRow(rowIndex);
                     if (row == null) continue;
                     List<String> cells = new ArrayList<>();
-                    row.forEach(cell -> cells.add(formatter.formatCellValue(cell)));
+                    for (int column = 0; column < row.getLastCellNum(); column++) {
+                        var cell = row.getCell(column, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
+                        cells.add(cell == null ? "" : formatter.formatCellValue(cell));
+                    }
+                    if (cells.stream().allMatch(String::isBlank)) continue;
                     String text = String.join(" | ", cells).strip();
                     if (!text.isBlank()) blocks.add(new TextBlock(text, Map.of("sheet", sheet.getSheetName(), "row", rowIndex + 1)));
                 }

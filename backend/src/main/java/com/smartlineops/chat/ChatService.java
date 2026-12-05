@@ -315,7 +315,8 @@ public class ChatService {
         if (knowledgeService.hasReadyDocuments(modelCode)) {
             List<ApiDtos.KnowledgeRetrievedChunk> retrieved = knowledgeService.search(request.text(), modelCode, 5);
             context.put("knowledgeChunks", retrieved.stream().map(chunk -> Map.of("content", chunk.content(), "location", chunk.location(),
-                    "title", chunk.title(), "modelCode", chunk.modelCode() == null ? "" : chunk.modelCode())).toList());
+                    "title", chunk.title(), "modelCode", chunk.modelCode() == null ? "" : chunk.modelCode(),
+                    "sourceId", "doc:" + chunk.chunkId(), "documentId", chunk.documentId(), "version", chunk.version())).toList());
             for (ApiDtos.KnowledgeRetrievedChunk chunk : retrieved) {
                 String locator = locatorText(chunk.location());
                 sources.add(new ApiDtos.SourceRef("doc:" + chunk.chunkId(), "DOCUMENT", chunk.title(), locator,

@@ -75,7 +75,7 @@ export function EquipmentPage({ user }: { user: User }) {
       try { const items = await api.activeIncidents(code); if (alive) {setActiveCases(items);setCasesUnavailable(false);} }
       catch { if(alive)setCasesUnavailable(true); }
     };
-    setEquipment(null); setSamples([]); setActiveCases([]); setCasesUnavailable(true); setTrendUnavailable(false); setRequestedIncident(null); setPendingReportNotice("");
+    setEquipment(null); setSamples([]); setActiveCases([]); setCasesUnavailable(true); setTrendUnavailable(false); setRequestOpen(false);setRequestDescription("");setRequestError("");setRequestCandidates([]);setAssociationPrompt(null);setAcceptError("");setAcceptCandidates([]);requestId.current=crypto.randomUUID();acceptRequestId.current=crypto.randomUUID(); setRequestedIncident(null); setPendingReportNotice("");
     void load(); void refreshCases();
     let live=false,lastReconcile=Date.now();
     const close = openMonitoringStream(event => {
@@ -95,6 +95,7 @@ export function EquipmentPage({ user }: { user: User }) {
     setRequestBusy(true); setRequestError(""); setRequestedIncident(null); setPendingReportNotice("");
     try {
       const result = await api.requestMaintenance({ equipmentCode: equipment.code, description: description || undefined, clientRequestId: requestId.current, incidentId });
+      if(activeCode.current!==equipment.code)return;
       if (result.incident) setRequestedIncident({ id: result.incident.id, incidentNo: result.incident.incidentNo, status: result.incident.status });
       else setPendingReportNotice("已保存現場回報，等待工程師核對歸屬。");
       void api.activeIncidents(equipment.code).then(items => { if (activeCode.current === equipment.code) setActiveCases(items); }).catch(() => undefined);
@@ -115,6 +116,7 @@ export function EquipmentPage({ user }: { user: User }) {
     setRequestBusy(true); setAcceptError(""); setAcceptCandidates([]);
     try {
       const workflow = await api.acceptMaintenanceRequest({ equipmentCode: equipment.code, clientRequestId: acceptRequestId.current });
+      if(activeCode.current!==equipment.code)return;
       acceptRequestId.current = crypto.randomUUID();
       navigate(`/workspace/${workflow.incident.id}`);
     } catch (cause) {

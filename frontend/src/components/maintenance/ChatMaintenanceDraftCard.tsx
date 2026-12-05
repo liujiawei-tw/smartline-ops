@@ -12,6 +12,7 @@ type Props = {
   busy?: boolean;
   canWrite: boolean;
   editHref: string;
+  onReview?: () => void;
   onConfirm?: () => void;
   onResult?: (result: "RESOLVED" | "PARTIAL" | "FAILED" | "UNKNOWN") => void;
   onCauseStatus?: (status: "CONFIRMED" | "UNCONFIRMED") => void;
@@ -22,7 +23,7 @@ type Props = {
 
 const resultLabels = { RESOLVED: "已排除", PARTIAL: "部分完成", FAILED: "未排除", UNKNOWN: "待確認" } as const;
 
-export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, incident, confirmation, missingFields = draft.missingFields, busy = false, canWrite, editHref, onConfirm, onResult, onCauseStatus, onRecover, alternates = [], onReconcile }: Props) {
+export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, incident, confirmation, missingFields = draft.missingFields, busy = false, canWrite, editHref, onReview, onConfirm, onResult, onCauseStatus, onRecover, alternates = [], onReconcile }: Props) {
   const record = confirmation?.record;
   if (record || draft.state === "CONFIRMED") return <ConfirmedCard record={record} incident={incident} confirmation={confirmation} editHref={editHref} onRecover={onRecover} busy={busy} />;
   const payload = draft.payload;
@@ -46,7 +47,7 @@ export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, 
     </div>}
     {draft.legacyConflictCount ? <LegacyDraftCompare draft={draft} alternates={alternates} busy={busy} onReconcile={onReconcile} /> : null}
     {confirmation?.message && <p className="cmdc-message" role="status">{confirmation.message}</p>}
-    <footer className="cmdc-actions">{isComplete && canWrite && !draft.legacyConflictCount && onConfirm && <button className="button button-primary" type="button" disabled={busy || draft.state !== "PENDING"} onClick={onConfirm}>{busy ? "正在儲存…" : "確認並儲存維修紀錄"}</button>}<Link className="button button-secondary" to={editHref}>{isComplete ? "查看完整內容／編輯" : "補充草稿內容"}</Link></footer>
+    <footer className="cmdc-actions">{onReview?<button type="button" className="button button-primary" disabled={busy} onClick={onReview}>核對維修成果</button>:<Link className="button button-primary" to={editHref}>前往維修成果核對</Link>}{!onReview&&isComplete&&canWrite&&!draft.legacyConflictCount&&onConfirm&&<details><summary>在此確認（選用）</summary><button className="button button-secondary" type="button" disabled={busy||draft.state!=="PENDING"} onClick={onConfirm}>{busy?"正在儲存…":"確認並儲存維修紀錄"}</button></details>}</footer>
   </article>;
 }
 

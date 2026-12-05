@@ -50,14 +50,28 @@ public class KnowledgeService {
     private final SmartLineOpsProperties properties;
 
     public ApiDtos.PageResponse<ApiDtos.KnowledgeDocumentSummary> list(int page, int size) {
+        return list(page, size, "", "");
+    }
+
+    // 搜尋與計數使用相同條件；不在前端截斷文件庫後才篩選。
+    public ApiDtos.PageResponse<ApiDtos.KnowledgeDocumentSummary> list(int page, int size, String q, String documentType) {
         validatePage(page, size);
-        Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM knowledge_documents", Long.class);
+        String term = q == null ? "" : q.trim();
+        String kind = documentType == null ? "" : documentType.trim();
+        if (term.length() > 120 || kind.length() > 32) throw ApiException.invalid("文件搜尋條件過長。");
+        String where = """
+                 FROM knowledge_documents d LEFT JOIN equipment_models m ON m.id=d.model_id
+                WHERE (? = '' OR strpos(lower(d.title), lower(?)) > 0
+                       OR strpos(lower(d.filename), lower(?)) > 0
+                       OR strpos(lower(coalesce(m.code,'')), lower(?)) > 0)
+                  AND (? = '' OR d.document_type = ?)
+                """;
+        Long total = jdbcTemplate.queryForObject("SELECT count(*) " + where, Long.class, term, term, term, term, kind, kind);
         List<ApiDtos.KnowledgeDocumentSummary> items = jdbcTemplate.query("""
                 SELECT d.id,d.logical_document_id,d.title,d.filename,d.document_type,m.code AS model_code,d.version,d.status,
                        d.created_at,d.error_summary,(SELECT count(*) FROM document_chunks c WHERE c.document_id=d.id) AS chunk_count
-                  FROM knowledge_documents d LEFT JOIN equipment_models m ON m.id=d.model_id
-                 ORDER BY d.created_at DESC,d.id LIMIT ? OFFSET ?
-                """, summaryMapper(), size, page * size);
+                """ + where + " ORDER BY d.created_at DESC,d.id LIMIT ? OFFSET ?",
+                summaryMapper(), term, term, term, term, kind, kind, size, page * size);
         return page(items, page, size, total == null ? 0 : total);
     }
 

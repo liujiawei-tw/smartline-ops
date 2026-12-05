@@ -596,3 +596,5 @@
 }
 
 .app-frame .password-settings{background:var(--card);border-radius:var(--radius);border:0;box-shadow:0 8px 28px rgb(23 44 52 / 10%)}.app-frame .password-form input{font-size:16px;min-height:48px}.app-frame .mobile-more-menu{border-radius:var(--radius);background:var(--card)}
+
+.sidebar .fluid-brand-symbol{width:46px;height:46px;flex-shrink:0}.sidebar .brand{color:white}.mobile-brand .fluid-brand-symbol.small{width:30px;height:30px}.mobile-brand .fluid-brand-symbol.small svg{width:24px}.app-frame .sidebar .brand>div:last-child{display:none}

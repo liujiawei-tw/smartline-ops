@@ -253,7 +253,7 @@ export const api = {
   updateIncident: (id: string, input: { version: number; status?: Incident["status"]; causeStatus?: Incident["causeStatus"]; confirmedCause?: string }) =>
     request<Incident>(`/api/incidents/${encodeURIComponent(id)}`, { method: "PATCH", body: json(input) }),
   knowledge: {
-    documents: (page = 0) => request<Page<KnowledgeDocument>>(`/api/knowledge/documents?page=${page}&size=100`),
+    documents: (page = 0, q = "", documentType = "") => request<Page<KnowledgeDocument>>(`/api/knowledge/documents?${new URLSearchParams({page:String(page),size:"100",q,documentType}).toString()}`),
     upload: async (file: File, title: string, documentType: string, modelCode: string) => {
       const form = new FormData();
       form.append("file", file);

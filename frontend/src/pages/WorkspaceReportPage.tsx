@@ -32,8 +32,6 @@ function reviewedPayload(value: DraftPayload): string {
     equipmentCode:value.equipmentCode??null, incidentId:value.incidentId??null,
     alarmOccurrenceIds:[...(value.alarmOccurrenceIds||[])].sort(),
     sourceActivityIds:value.sourceActivityIds===undefined?null:[...value.sourceActivityIds].sort(),
-    causeStatus:value.causeStatus??"UNCONFIRMED",
-    confirmedCause:value.causeStatus==="CONFIRMED"?(value.confirmedCause||"").trim():"",
     actionTaken:(value.actionTaken||"").trim(), result:value.result??"UNKNOWN",
     notes:(value.notes||"").trim(), startedAt:instant(value.startedAt), finishedAt:instant(value.finishedAt),
     downtimeMinutes:value.downtimeMinutes??null,
@@ -118,7 +116,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
         if (!loadedDraft) { setError("案件狀態已變更，請重新核對最新工作狀態。"); return; }
         initialDraftUpdatedAt.current = loadedDraft.updatedAt;
         setDraft(loadedDraft);
-        const initial = { ...emptyPayload, ...loadedDraft.payload, confirmedCause: loadedDraft.payload.confirmedCause ?? "", equipmentCode: loadedIncident.equipmentCode, incidentId, alarmOccurrenceIds: loadedIncident.alarmOccurrenceIds };
+        const initial = deriveReportCause({ ...emptyPayload, ...loadedDraft.payload, equipmentCode: loadedIncident.equipmentCode, incidentId, alarmOccurrenceIds: loadedIncident.alarmOccurrenceIds });
         setPayload(initial);
         setAcknowledgements({ resultAcknowledged: loadedDraft.resultAcknowledged === true, causeAcknowledged: loadedDraft.causeAcknowledged === true });
         setActionSource(loadedDraft.origin === "CHAT" ? "由你的回報帶入" : loadedDraft.payload.actionTaken?.trim() ? "由工作紀錄帶入" : "手動填寫");
@@ -206,7 +204,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     setNotice(append?"已帶入尚未核對的來源，請確認正文。":"已保留核對後正文。");
   };
 
-  // 同一份正文即同一份原因；舊草稿及跨入口更新也重新擷取。
+  // 新成果不再保留獨立原因；舊草稿載入時僅正規化相容欄位。
   useEffect(() => {
     if (!canEditReport || !draft || sync.recovering || sync.conflictDraft || busy) return;
     const next = deriveReportCause(payload);
@@ -223,7 +221,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     operation.current = true; setBusy(true);
     try {
     const pending = await listPending(user.id, incidentId);
-    if (pending.length) { setError("此事件有未同步工作紀錄。請先回工作台同步，再使用 AI 整理；你仍可直接編輯報告內容。"); return; }
+    if (pending.length) { setError("此事件有未同步工作紀錄。工作紀錄尚待同步，可先直接編輯正文；你仍可直接編輯報告內容。"); return; }
     setError(""); setNotice("");
       const result = await api.composeWorkspaceReport(incidentId, source);
       if (!result.actionTaken?.trim()) throw new Error("目前工作紀錄不足以整理報告，可直接編輯實際處理內容。");

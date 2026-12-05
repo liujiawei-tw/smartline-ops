@@ -79,8 +79,8 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, act
       <legend>故障排除了嗎？ <span aria-hidden="true">*</span></legend>
       
       <div className="rcf-result-options">
-        {results.map((item) => <label className={`rcf-choice${payload.result === item.value ? " is-selected" : ""}`} key={item.value}>
-          <input type="radio" name="report-result" value={item.value} checked={payload.result === item.value} onChange={() => { patch("result", item.value); onAcknowledgements({ ...acknowledgements, resultAcknowledged: true }); }} />
+        {results.map((item) => <label className={`rcf-choice${acknowledgements.resultAcknowledged && payload.result === item.value ? " is-selected" : ""}`} key={item.value}>
+          <input type="radio" name="report-result" value={item.value} checked={acknowledgements.resultAcknowledged && payload.result === item.value} onChange={() => { patch("result", item.value); onAcknowledgements({ ...acknowledgements, resultAcknowledged: true }); }} />
           <span className="rcf-choice-copy"><strong>{item.title}</strong></span>
         </label>)}
       </div>

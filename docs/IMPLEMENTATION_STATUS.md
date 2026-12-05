@@ -1,5 +1,9 @@
 # SmartLine-Ops｜實作狀態與驗收紀錄
 
+## 現場 UX 最新規格（2026-12-05）
+本分支依 docs/ui-ux/FIELD_UX_REDESIGN_PLAN.md 執行；新維修不再使用獨立故障原因／已核實原因或原因衍生與確認；舊相容欄位保留，歷史不回寫。AI 整理直接更新同一正文並可復原。完成維修及設備交付就地引導，文字、語音可獨立使用。使用者最新要求只做必要靜態檢查與編譯，不做截圖、錄影、操作計時、逐案例結果表、瀏覽器 E2E 或第五階段驗收；不部署、不改 main。此段優先於舊原因、AI 候選與本輪驗收規定。
+
+
 ## 2026-12-05 合併前狀態（使用者授權整合 main，非驗收通過）
 
 2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。

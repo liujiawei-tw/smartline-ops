@@ -763,3 +763,12 @@
  .task-ai-panel .context-assistant-toolbar .icon-button { min-width:48px; min-height:48px; }
  .fluid-assistant .composer-input-row textarea { font-size:1.25rem; }
 }
+
+.field-ai-shortcuts { display:flex; flex-wrap:wrap; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); }
+.field-ai-shortcuts .button { min-height:48px; flex:1 1 120px; font-size:1rem; white-space:normal; }
+@media(max-width:767px) {
+ .task-ai-panel:not([hidden]) { display:flex; flex-direction:column; overflow:hidden; }
+ .task-ai-panel .workspace-inline-assistant,.task-ai-panel .assistant-layout,.task-ai-panel .chat-panel { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; overflow:hidden; }
+ .task-ai-panel .chat-messages { overflow:auto; }
+ .task-ai-panel .inline-ai-sessions { flex:0 0 auto; }
+}

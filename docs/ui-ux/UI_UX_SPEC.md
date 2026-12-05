@@ -1,5 +1,9 @@
 # SmartLine-Ops — Fluid Workspace｜現行 UI/UX 與驗收契約
 
+## 現場 UX 最新規格（2026-12-05）
+本分支依 docs/ui-ux/FIELD_UX_REDESIGN_PLAN.md 執行；新維修不再使用獨立故障原因／已核實原因或原因衍生與確認；舊相容欄位保留，歷史不回寫。AI 整理直接更新同一正文並可復原。完成維修及設備交付就地引導，文字、語音可獨立使用。使用者最新要求只做必要靜態檢查與編譯，不做截圖、錄影、操作計時、逐案例結果表、瀏覽器 E2E 或第五階段驗收；不部署、不改 main。此段優先於舊原因、AI 候選與本輪驗收規定。
+
+
 日期：2026-12-05（Asia/Taipei）。來源分支：`feature/maintenance-workflow-refinement`，整合目標 `main`。程式基準：`b39d9c5`。本文件取代舊 UI/UX V1、V2、V3 中與介面及互動相關的內容；舊版 prototype.html、design-tokens.json、screenshots 與測試紀錄僅為歷史參考，不是現行視覺權威。使用者核准的 Fluid Workspace 示意圖為最低視覺目標；此文件不能宣稱實際畫面已達成該目標。
 
 ## 1. 已確認產品決策

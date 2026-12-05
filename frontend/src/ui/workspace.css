@@ -1762,3 +1762,10 @@
  .fluid-desk .note-actions { flex-wrap:wrap; gap:12px; }
  .fluid-desk .note-actions .button { min-height:48px; font-size:1.125rem; }
 }
+
+.fluid-desk .workflow-completion-controls { display:grid; gap:12px; }
+@media(max-width:767px) {
+ .fluid-desk .task-command-bar .field-next-action { min-height:56px; }
+ .fluid-desk .workflow-main-action { flex-wrap:wrap; }
+ .fluid-desk .workflow-control-actions .button { flex:1 1 auto; }
+}

@@ -19,7 +19,7 @@ type AlarmPreviewState = { previewId: string; expiresAt: string; alarms: Array<{
 
 export function WorkspacePage({ user }: WorkspaceProps) {
   const { incidentId = "" } = useParams();
-  return <WorkspaceTask key={incidentId} user={user} incidentId={incidentId} />;
+  return <WorkspaceTask key={`${user.id}:${incidentId}`} user={user} incidentId={incidentId} />;
 }
 
 function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: string }) {
@@ -70,6 +70,7 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   const completionHeading = useRef<HTMLHeadingElement>(null);
   const activityHeading = useRef<HTMLHeadingElement>(null);
   const completePanelWasOpen = useRef(false);
+  const initialTaskPosition = useRef(false);
   const mutationIds = useRef(new Map<string, string>());
   const mutationIdFor = (key: string) => {
     const existing = mutationIds.current.get(key);
@@ -153,6 +154,14 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   useEffect(() => { void updateOutbox(); }, [updateOutbox]);
   useEffect(() => { if (!offline) void replayOutbox(); }, [offline, replayOutbox]);
   useEffect(() => { if (completePanel) { setReportMounted(true); setMobileView("work"); } }, [completePanel]);
+  useEffect(() => {
+    if (!workflow || loading || initialTaskPosition.current) return;
+    initialTaskPosition.current = true;
+    if (canWrite && workflow.displayStatus === "AWAITING_DELIVERY" && !completePanel) {
+      const next = new URLSearchParams(search); next.set("panel", "complete");
+      setReportMounted(true); setSearch(next, { replace: true });
+    }
+  }, [workflow, loading, canWrite, completePanel, search, setSearch]);
   useEffect(() => {
     if (!completePanel || loading || !workflow) return;
     const heading = completionHeading.current;
@@ -369,7 +378,7 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
       {pendingEvents.length > 0 && <div className="workflow-pending-events" role="status"><strong>此裝置有 {pendingEvents.length} 筆紀錄待同步</strong><span>請先恢復連線並完成同步，再正式確認維修結果。</span><button type="button" className="button button-secondary" disabled={offline || busy} onClick={() => void replayOutbox()}>同步紀錄</button></div>}
       {controlPending ? <div className="workflow-control-blocker" role="status"><p>控制命令仍在等待設備回覆。此期間不能再送控制命令或正式確認維修；仍可編輯草稿與新增紀錄。收到有效回報後會自動重新核對。</p>{can("ADD_NOTE") && <button type="button" className="button button-secondary" onClick={focusNote}>新增工作紀錄</button>}</div> : null}<WorkspaceReportPage key={`${incidentId}:${workflow.latestRecord?.id || "first"}:${incident.status === "IN_REPAIR" ? "repair" : "delivery"}`} user={user} embedded active={completePanel && mobileView !== "device"} newWork={newWork} workflow={workflow} workflowUnavailable={workflowUnavailable} onAttemptSaved={()=>{setNewWork([]);setReportMounted(false);updatePanel(false);}} onWorkflowRefresh={() => void refresh()} /></section>}
     </div>
-    {assistantMounted && !isClosed && <ContextAssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} equipmentCode={equipmentCode}><AssistantPage key={incidentId} user={user} active={assistantOpen} embeddedContext={{ incidentId, equipmentCode }} onSaveWorkNote={async text => pushActivity({ text, source: "TEXT" })} onReviewDraft={()=>{setAssistantOpen(false);void reviewResults();}} /></ContextAssistantPanel>}
+    {assistantMounted && !isClosed && <ContextAssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} equipmentCode={equipmentCode}><AssistantPage key={incidentId} user={user} active={assistantOpen} embeddedContext={{ incidentId, equipmentCode }} onSaveWorkNote={async text => pushActivity({ text, source: "TEXT" })} onReviewDraft={can("COMPLETE_REPAIR") || workflow.displayStatus === "AWAITING_DELIVERY" ? ()=>{setAssistantOpen(false);void reviewResults();} : undefined} onViewEquipment={()=>{setAssistantOpen(false);setMobileView("device");}} /></ContextAssistantPanel>}
     </div>
     {!isClosed && <nav className="fluid-task-dock" aria-label="案件工具">
       <button type="button" aria-pressed={mobileView==="work"&&!completePanel&&!assistantOpen} onClick={()=>{setAssistantOpen(false);updatePanel(false);}}><Icon name="maintenance" size={21}/>工作</button>

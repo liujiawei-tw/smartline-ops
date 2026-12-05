@@ -26,6 +26,22 @@ type ComposeResult = { actionTaken: string; suggestedCause?: string | null };
 const emptyPayload: DraftPayload = { causeStatus: "UNCONFIRMED", confirmedCause: "", actionTaken: "", result: "UNKNOWN", notes: "" };
 const emptyAcknowledgements: DraftAcknowledgements = { resultAcknowledged: false, causeAcknowledged: false };
 
+// 比對完整正式業務欄位，不因物件鍵順序、空選填欄位或 ISO 時區格式不同而誤判。
+function reviewedPayload(value: DraftPayload): string {
+  const instant=(v?:string|null)=>v ? (Number.isFinite(Date.parse(v)) ? new Date(v).toISOString() : v) : null;
+  return JSON.stringify({
+    equipmentCode:value.equipmentCode??null, incidentId:value.incidentId??null,
+    alarmOccurrenceIds:[...(value.alarmOccurrenceIds||[])].sort(),
+    sourceActivityIds:value.sourceActivityIds===undefined?null:[...value.sourceActivityIds].sort(),
+    causeStatus:value.causeStatus??"UNCONFIRMED",
+    confirmedCause:value.causeStatus==="CONFIRMED"?(value.confirmedCause||"").trim():"",
+    actionTaken:(value.actionTaken||"").trim(), result:value.result??"UNKNOWN",
+    notes:(value.notes||"").trim(), startedAt:instant(value.startedAt), finishedAt:instant(value.finishedAt),
+    downtimeMinutes:value.downtimeMinutes??null,
+    feedback:value.feedback?{helpful:value.feedback.helpful??null,comment:(value.feedback.comment||"").trim()}:null,
+  });
+}
+
 export function WorkspaceReportPage({ user, embedded = false, active = true, newWork, workflow: suppliedWorkflow, workflowUnavailable = false, onAttemptSaved, onWorkflowRefresh }: Props) {
   const { incidentId = "" } = useParams();
   const [incident, setIncident] = useState<Incident | null>(null);
@@ -239,7 +255,8 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     if (workflowUnavailable) { setError("暫時無法核對維修事件，請等最新狀態恢復後再正式確認；草稿仍可編輯。"); return; }
     if (!workflow.allowedActions.includes("COMPLETE_REPAIR") || controlPending) { setError("控制命令仍在等待設備回覆；請先保存工作紀錄，收到回覆後再完成維修。"); return; }
     if (incident.status !== "IN_REPAIR") { setError("此事件目前不在維修中，請返回工作台確認最新狀態。"); return; }
-    const target = payloadRef.current;
+    const target = structuredClone(payloadRef.current);
+    const reviewed = reviewedPayload(target);
     if (!target.actionTaken?.trim() || target.actionTaken.trim().length < 2) { setError("請填寫至少 2 個字的實際處理內容。"); return; }
     if (target.actionTaken.length > 10000 || (target.notes?.length||0)>4000) { setError("實際維修內容上限 10000 字、補充紀錄上限 4000 字，原始工作紀錄仍保留。請核對並精簡正文後確認。"); return; }
     if (target.causeStatus === "CONFIRMED" && !target.confirmedCause?.trim()) { setError("原因已選為確認，請核對已核實原因或改選尚未確認。"); return; }
@@ -262,10 +279,11 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
       if (!latest) { setError("草稿尚未同步完成，請稍後重試。"); return; }
       // 正式提交只能使用伺服器已保存且與眼前正文相符的同一版本。
       const savedPayload = latest.payload;
-      if ((savedPayload.actionTaken || "").trim() !== (target.actionTaken || "").trim() || savedPayload.result !== target.result || savedPayload.causeStatus !== target.causeStatus || (savedPayload.confirmedCause || "") !== (target.confirmedCause || "") || (savedPayload.notes || "") !== (target.notes || "")) { setError("草稿內容已變更，請核對目前內容後再確認。"); return; }
+      if (latest.recordId || latest.state !== "PENDING" || reviewedPayload(savedPayload)!==reviewed || reviewedPayload(payloadRef.current)!==reviewed) { setError("草稿內容已變更，請核對完整內容後再確認。"); return; }
       const intent = savedPayload.result === "RESOLVED" ? canCompleteNow ? "COMPLETE_DELIVERY" : "SAVE_REPAIR" : "SAVE_ATTEMPT";
       requestKey = `report:${latest.id}:${latest.version}:${intent}`;
       await sync.markSubmitting(latest.version);
+      if(reviewedPayload(payloadRef.current)!==reviewed){setError("確認期間內容已更新，請重新核對。");return;}
       const result = await api.confirmMaintenanceDraft(latest.id, {
         version: latest.version,
         intent,

@@ -12,6 +12,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
   const [search] = useSearchParams();
   const requestedEquipment = embeddedContext?.equipmentCode || search.get("equipment") || undefined;
   const requestedIncident = embeddedContext?.incidentId || search.get("incident") || undefined;
+  const requestedSession = !embeddedContext ? search.get("session") : null;
   const requestedAlarms = useMemo(() => {
     const all = search.get("alarms")?.split(",").filter(Boolean) ?? [];
     const single = search.get("alarm");
@@ -73,6 +74,25 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
       if (!alive) return;
       setSessions(requestedIncident ? page.items.filter((session) => session.incidentId === requestedIncident) : page.items);
       setSessionPage(0); setHasMoreSessions(page.totalPages > 1);
+      if (requestedSession) {
+        // 查詢全部必要分頁以恢復指定的本人對話，而非建立新會話或回到第一筆。
+        let found=page.items.find(item=>item.id===requestedSession);
+        for(let index=1;!found&&index<page.totalPages&&alive;index++){
+          const next=await api.chat.sessions(index);
+          if(!alive)return;
+          found=next.items.find(item=>item.id===requestedSession);
+        }
+        if(!alive)return;
+        if(!found || (requestedIncident && found.incidentId!==requestedIncident)){
+          setError("找不到原對話或其案件不一致，請從對話列表重新選擇。");
+          return;
+        }
+        const original=found;
+        setSessions(items=>[original,...items.filter(item=>item.id!==original.id)]);
+        activeSession.current=original.id;setSessionId(original.id);
+        setContextEquipment(original.equipmentCode||"");setSelectedAlarms([]);
+        return;
+      }
       if (requestedEquipment || requestedIncident) {
         // 監控入口交由後端依警報 occurrence 找回對話，不再依設備沿用舊故障。
         const created = await api.chat.createSession({
@@ -93,7 +113,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
       }
     }).catch((cause) => { if (alive) setError(messageFor(cause)); });
     return () => { alive = false; };
-  }, [requestedEquipment, requestedIncident, requestedAlarms]);
+  }, [requestedEquipment, requestedIncident, requestedAlarms, requestedSession]);
 
   useEffect(() => {
     if (!contextEquipment) { setEquipment(null); setSelectedAlarms([]); return; }

@@ -430,6 +430,13 @@ public class MaintenanceControlService {
 
     /** Refreshes durable control receipts from the latest snapshot before workflow decisions are presented. */
     public boolean refreshPendingForWorkflow(UUID incidentId, String equipmentCode) {
+        // 案件寫入交易只檢查持久回執，不在持有案件鎖時呼叫工業 HTTP 或反向取得 run 鎖。
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()) {
+            UUID equipmentId=jdbc.query("SELECT id FROM equipment WHERE code=?",rs->rs.next()?rs.getObject(1,UUID.class):null,equipmentCode);
+            if(equipmentId==null)throw ApiException.notFound("找不到設備。");
+            lockEquipmentControl(equipmentId);
+            return hasPendingForEquipment(equipmentCode);
+        }
         List<ControlEvent> pending = jdbc.query("""
                 SELECT a.id,a.incident_id,a.actor_user_id,a.payload::text FROM maintenance_activity a
                   JOIN maintenance_incidents i ON i.id=a.incident_id
@@ -445,8 +452,18 @@ public class MaintenanceControlService {
                 JOIN equipment e ON e.id=c.equipment_id WHERE e.code=? AND c.payload->>'status'='PENDING'
                 """, (rs,row)->new ControlEvent(rs.getObject("id",UUID.class),null,rs.getObject("actor_user_id",UUID.class),readMap(rs.getString("payload"))),equipmentCode));
         for (ControlEvent event : pending) refreshReceipt(event, equipmentCode);
-        return pending.stream().map(value -> eventById(value.id())).filter(java.util.Objects::nonNull)
-                .anyMatch(value -> "PENDING".equals(text(value.payload().get("status"))));
+        return hasPendingForEquipment(equipmentCode);
+    }
+
+    private boolean hasPendingForEquipment(String equipmentCode) {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM maintenance_activity a JOIN maintenance_incidents i ON i.id=a.incident_id
+                       JOIN equipment e ON e.id=i.equipment_id
+                       WHERE e.code=? AND a.kind='CONTROL_ACTION' AND a.payload->>'status'='PENDING'
+                         AND a.payload->>'action' IN ('ALARM_CLEAR','RESTORE_OPERATION'))
+                    OR EXISTS(SELECT 1 FROM equipment_control_receipts c JOIN equipment e ON e.id=c.equipment_id
+                       WHERE e.code=? AND c.payload->>'status'='PENDING')
+                """,Boolean.class,equipmentCode,equipmentCode));
     }
 
     private ControlEvent reserveEvent(UUID incidentId, UUID actorId, UUID requestId, Map<String, Object> payload) {

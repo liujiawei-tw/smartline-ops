@@ -89,7 +89,10 @@ function OperatorIncidentRedirect() {
 
 function ReportRedirect() {
   const { incidentId = "" } = useParams();
-  return <Navigate to={`/workspace/${encodeURIComponent(incidentId)}?panel=complete`} replace />;
+  const location=useLocation();
+  const params=new URLSearchParams(location.search);
+  params.set("panel","complete");
+  return <Navigate to={`/workspace/${encodeURIComponent(incidentId)}?${params}`} replace />;
 }
 
 function ForbiddenPage() {

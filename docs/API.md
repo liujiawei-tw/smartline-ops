@@ -200,3 +200,9 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - 正式確認 token 綁案件版本（首次確認流程）及 300 秒期限，僅存雜湊；已保存正式紀錄的續作可重新簽發，舊未完成 token 不沿用。
 - 知識文件 summary 新增 `currentVersion` boolean，須與 READY 一起判定現行可檢索。multipart 上傳可帶既有 `logicalDocumentId` 建立新版本，未知系列拒絕；已停用文件不可重建，較舊索引完成不得覆蓋較新 READY current。
 - 本輪上述變更為靜態實作；真實 MCP、文件索引及現有測試尚未執行。具體缺口見 ACCEPTANCE_REPORT.md。
+
+## 第五階段續作與控制回執補充
+- GET /api/incidents/{id}/unavailable-owner-submission：工程角色取得原草稿確認者不可用且未完成的既有 MR 摘要（無符合項目時 null），不傳回他人草稿。
+- POST /api/incidents/{id}/unavailable-owner-submission/{recordId}：明確續作指定既有 MR，後端再次核對帳號狀態、案件/紀錄、剩餘步驟與權限。保留原內容、原作者；新增 SUBMISSION_RECOVERED 稽核。不直接交付結案。
+- MCP confirm_alarm_clear：以伺服器保存的完整警報 preview 作為確認參數，包含 previewId、previewedAt、snapshotRunId、equipmentBaselineOccurrenceIds 及 alarms；由 grant 綁定，逾時/變更須重預覽。回傳共同控制回執，不把送出等同設備實際生效。V15 保留無案件回執並與案件控制共同阻擋同設備未終結操作。
+- 新增 V15、V16，尚未執行；以上為程式契約，並非已實測通過。控制 reservation 途中中斷與未知終態、MR 續作時的版本競態仍需閉合（驗收報告 O07/O08）。

@@ -65,3 +65,24 @@ Ben Shneiderman 八大黃金法則（https://www.cs.umd.edu/users/ben/goldenrule
 - 確認 token 新增 300 秒期限；語音 ready timeout 為 15 秒；停機時間差以完整分鐘核對。舊未完成 token 需重新簽發，不沿用。
 - 聊天更新草稿攜帶實際讀取的 ID 與版本；模型不得以更新版取代；尚未確認的案件關聯不自動覆寫其他案件草稿。
 - 新版知識文件仍保留舊版本與引用，READY 不等同現行可檢索。實際索引及 MCP 參數序列化未執行驗證。
+
+## 第二輪修正與靜態複核（2026-12-05）
+本輪由 ae17d5a 起續作；程式碼基準 662edac。原報告保留歷史，不得將前段的 FAIL 解讀為本輪未實作，亦不得將本輪提交解讀為整站驗收 PASS。
+
+| 項目 | 修正與靜態證據 | 本輪判定 |
+|---|---|---|
+| O01 | ChatService/McpWriteTools 的警報確認經 MaintenanceControlService.confirmChatAlarmClear；V15 持久化無案件控制回執；同設備 advisory lock 與 PENDING 檢查；預覽保存 occurrence、設備基準及 run；正式紀錄及交付檢查兩種回執。 | 已修正原本聊天入口繞過回執的缺口；完整異常時序未通過，見 O07。 |
+| O02 | MaintenanceService.unavailableOwnerSubmission/recoverUnavailableOwnerSubmission、MaintenanceController、WorkspaceReportPage；原帳號停用、刪除或失去工程權限時由工程角色明確續作已持久化 MR；不轉讓草稿、不重建 MR、不修改原確認內容；V16 SUBMISSION_RECOVERED 歷程。 | 修正已實作；資料庫交易與所有版本變動時序尚未證實。 |
+| O03 | LocalReportRecovery、workspaceOutbox、WorkspaceReportPage；依 userId/incidentId 讀取舊本機備份，即使原草稿鎖定或後端暫時不可用仍有唯讀入口；確認後才刪指定備份。 | 原缺少恢復入口已修正；IndexedDB 實際持久性及重新載入未執行驗證。 |
+| O04 | tokens.css、primitives.css、reports.css、workspace.css、operations.css；整理共用焦點、字級、觸控高度與重複規則，按鈕基礎定義先於變體。 | 靜態修正已提交；完整 cascade、核准圖與實際 RWD 仍 NOT VERIFIED。 |
+| O05 | OptionalGeminiEnvironment、spring.factories、ChatService、WorkspaceReportService；無 Gemini 金鑰時停用聊天模型自動配置，AI 失敗使用明確不可用回覆。未修改 CI workflow。 | 產品層修正已提交；啟動及無金鑰情境 NOT VERIFIED。 |
+
+### 補充靜態資料核對
+直接讀取 GitHub 版本的 JSON，不執行專案測試、生成器或服務：seed.json 為 2 產線、6 型號、6 設備、30 故障代碼、6 狀態、72 遙測、70 案件、100 警報、100 案件警報關聯、80 MR、120 MR 警報關聯、30 回饋、30 文件。核對 19 種非空 ID 關聯均無缺失、含 id 的資料集合無重複 ID。FUXA project 73 tags，tag mapping 6 設備，flow 15 節點且無不存在的 wire 目標，規格 12 情境。已閱讀 FUXA 生成、初始化與升級來源及合成資料生成/驗證器主要邏輯；實際初始化、生成可重現性、文件內容、工業端命令全路徑仍未實測。
+
+### 仍未閉合的缺陷與驗收門檻
+- O07（P0）：原有 refreshReceipt 僅處理 accepted 或 acceptanceUnknown 的 PENDING 回執；若 reservation 提交後、送出結果寫回前程序中斷，初始 PENDING 可能沒有任一旗標而無法自行收斂。另外未知送達時序不能僅由第一個新快照推斷命令已經結束。須有可證明的工業端命令冪等/終態或明確人工核對機制；不可為解除阻擋直接把未知命令標記成功。此處仍未通過。
+- O08（P1）：MR 已寫入後、狀態轉換前若工作來源或案件版本變動，包含原確認者/接管者的續作路徑仍須完整核對如何拒絕過時成果且不造成案件永久阻擋。尚未完成所有並行時序。
+- O09：全站各頁面與使用者路徑的核准視覺原圖未取得；靜態 CSS 不能證明像素、RWD、鍵盤及觸控結果。各角色完整流程與全部原始需求仍須逐項複核。
+
+本輪新增 V15、V16，未改寫既有 migration，未執行 migration。未主動執行測試、建置、Docker、瀏覽器或正式部署，未修改 main、CI workflow。**第五階段總判定仍為 NOT VERIFIED / 未通過；不進入第六階段。** 原因不只是未執行動態驗證，也包含上述已定位的靜態缺口。

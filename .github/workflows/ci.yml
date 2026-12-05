@@ -61,7 +61,7 @@ jobs:
         run: python3 scripts/restore-migration-history.py --verify-only
 
   browser-acceptance:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     needs: [migration-history]
     steps:
@@ -100,7 +100,7 @@ jobs:
           if-no-files-found: warn
       - name: 隔離環境停止服務
         if: always()
-        run: docker compose stop
+        run: if [ -f .env ]; then docker compose stop; fi
 
   publish-images:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/feature/')

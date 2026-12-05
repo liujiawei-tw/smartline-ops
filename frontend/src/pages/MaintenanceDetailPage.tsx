@@ -34,6 +34,11 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState("");
   const [panelError, setPanelError] = useState("");
+  const [panelLoading,setPanelLoading] = useState(true);
+  const [origin,setOrigin] = useState<IncidentActivity|null|undefined>(undefined);
+  const [originError,setOriginError] = useState(false);
+  const loadSequence = useRef(0);
+  const panelSequence = useRef(0);
   const canContinue = (user.role === "ENGINEER" || user.role === "ADMIN") && incident?.status !== "CLOSED";
   const isOperator = user.role === "OPERATOR";
   const canReportObservation = isOperator && workflow?.allowedActions.includes("REPORT_OBSERVATION") === true;
@@ -48,26 +53,32 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
   const pinnedRecord = searchParams.get("record");
 
   const load = useCallback(async () => {
-    setLoading(true); setError(""); setPanelError("");
+    const seq = ++loadSequence.current;
+    setLoading(true); setError(""); setOrigin(undefined); setOriginError(false);
     try {
       const loadedIncident = await api.incident(incidentId);
+      if(seq !== loadSequence.current)return;
       setIncident(loadedIncident);
-      const [details, loadedWorkflow] = await Promise.all([api.equipment(loadedIncident.equipmentCode).catch(() => null), api.workflow(incidentId).catch(() => null)]);
+      const [details, loadedWorkflow, reportOrigin] = await Promise.all([api.equipment(loadedIncident.equipmentCode).catch(() => null), api.workflow(incidentId).catch(() => null), api.reportOrigin(incidentId).catch(() => undefined)]);
+      if(seq !== loadSequence.current)return;
+      setOrigin(reportOrigin);setOriginError(reportOrigin===undefined);
       setEquipmentName(loadedIncident.equipmentName || details?.name || loadedIncident.equipmentCode);
       setCurrentEquipment(details);
       setWorkflow(loadedWorkflow);
       const latest = await api.incidentActivities(incidentId, 0, PAGE_SIZE, "desc");
+      if(seq !== loadSequence.current)return;
       const latestActivities = latest as Page<IncidentActivity>;
       setActivities([...latestActivities.items].sort(activityOrder));
       setActivityPage(0); setActivityPages(latestActivities.totalPages);
     } catch (cause) {
-      setError(cause instanceof ApiError && cause.status === 404 ? "找不到這筆維修事件。" : errorText(cause));
-    } finally { setLoading(false); }
+      if(seq === loadSequence.current)setError(cause instanceof ApiError && cause.status === 404 ? "找不到這筆維修事件。" : errorText(cause));
+    } finally { if(seq === loadSequence.current)setLoading(false); }
   }, [incidentId]);
 
   const loadReportsAndAlarms = useCallback(async () => {
     if (!incident) return;
-    setPanelError("");
+    const seq = ++panelSequence.current;
+    setPanelLoading(true);setPanelError("");
     try {
       const [firstReports, loadedAlarms] = await Promise.all([
         api.maintenanceRecordsByIncident(incidentId, 0, 100), api.incidentAlarms(incidentId),
@@ -79,9 +90,11 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
         all.push(...next.items);
       }
       all.sort((a, b) => (b.confirmedAt || "").localeCompare(a.confirmedAt || "") || b.id.localeCompare(a.id));
+      if(seq !== panelSequence.current)return;
       setRecords(all);
       setAlarms(loadedAlarms as IncidentAlarm[]);
-    } catch (cause) { setPanelError(errorText(cause)); }
+    } catch (cause) { if(seq === panelSequence.current)setPanelError(errorText(cause)); }
+    finally {if(seq === panelSequence.current)setPanelLoading(false);}
   }, [incident, incidentId]);
 
   useEffect(() => { setIncident(null); setWorkflow(null); setActivities([]); setRecords([]); setAlarms([]); void load(); }, [incidentId, load]);
@@ -134,9 +147,9 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
   if (loading && !incident) return <main className="page maintenance-records-page"><LoadingState label="正在載入維修事件…" /></main>;
   if (!incident) return <main className="page maintenance-records-page"><ErrorNotice message={error || "找不到這筆維修事件。"} onRetry={() => void load()} /><Link className="button button-secondary" to={returnTo}>返回維修紀錄</Link></main>;
 
-  const hasReportRequest = activities.some((item) => item.kind === "REPORT_REQUESTED");
+  const hasReportRequest = Boolean(origin);
   const progressItems = [
-    { label: hasReportRequest ? "已報修" : "報修來源未提供", done: hasReportRequest, unknown: !hasReportRequest },
+    { label: hasReportRequest ? "已報修" : originError ? "報修來源暫不可用" : origin===undefined ? "正在核對報修來源" : "報修來源未提供", done: hasReportRequest, unknown: !hasReportRequest },
     { label: incident.assignedUserName ? "已接手" : incident.status === "OPEN" ? "等待接手" : "已接手（姓名未提供）", done: incident.status !== "OPEN", unknown: false },
     { label: "處理中", done: ["DIAGNOSING", "IN_REPAIR", "RESOLVED", "CLOSED"].includes(incident.status), unknown: false },
     { label: "等待交付", done: ["RESOLVED", "CLOSED"].includes(incident.status), unknown: false },
@@ -154,15 +167,15 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
       <div><dt>事件建立</dt><dd>{timeLabel(incident.openedAt)}（台灣時間 UTC+8）</dd></div>
       <div><dt>開始維修</dt><dd>{incident.startedAt ? `${timeLabel(incident.startedAt)}（台灣時間 UTC+8）` : "尚未接手"}</dd></div>
       {incident.closedAt && <div><dt>結案時間</dt><dd>{timeLabel(incident.closedAt)}（台灣時間 UTC+8）</dd></div>}
-      <div><dt>報修人員</dt><dd>{activities.find((item) => item.kind === "REPORT_REQUESTED")?.actor || "來源未提供"}</dd></div>
+      <div><dt>報修人員</dt><dd>{originError?"暫不可用":origin===undefined?"核對中":origin?.actor || "來源未提供"}</dd></div>
       <div><dt>維修接手者</dt><dd>{incident.assignedUserName || (incident.status === "OPEN" ? "尚未接手" : "姓名未提供")}</dd></div>
     </dl></details>
     <section className="maintenance-progress" aria-label="維修進度"><h2>維修進度</h2><ol>{progressItems.map((item) => <li key={item.label} className={`${item.done ? "is-done" : ""}${item.unknown ? " is-unknown" : ""}`}><span aria-hidden="true" />{item.label}</li>)}</ol></section>
-    {incident.status === "CLOSED" && (currentEquipment?.activeAlarms.length || 0) > 0 && <section className="maintenance-new-equipment-alert" role="status"><div><strong>目前設備有新異常</strong><span>這筆歷史事件已結案，新警報不會併入原案件。</span></div><ul>{currentEquipment?.activeAlarms.map((alarm) => <li key={alarm.occurrenceId}>{alarm.code} · {alarm.title}</li>)}</ul><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(incident.equipmentCode)}`}>查看目前設備</Link></section>}
-    {canReportObservation && incident.status !== "CLOSED" && <form className="operator-observation-form" onSubmit={addObservation}><label htmlFor="operator-observation">追加現場觀察</label><textarea id="operator-observation" maxLength={4000} rows={3} value={observation} onChange={(event) => { setObservation(event.target.value); observationRequestId.current = crypto.randomUUID(); }} placeholder="補充新的現場情況，不必重複設備與告警資料…" /><div><span>{observation.length} / 4000</span><button className="button button-primary" disabled={observationBusy || !observation.trim()}>{observationBusy ? "正在送出…" : "追加觀察"}</button></div>{observationError && <p role="alert">{observationError}</p>}{observationNotice && <p role="status">{observationNotice}</p>}</form>}
+    {incident.status === "CLOSED" && currentEquipment && !currentEquipment.stale && currentEquipment.activeAlarms.length > 0 && <section className="maintenance-new-equipment-alert" role="status"><div><strong>目前設備有新異常</strong><span>這筆歷史事件已結案，新警報不會併入原案件。</span></div><ul>{currentEquipment?.activeAlarms.map((alarm) => <li key={alarm.occurrenceId}>{alarm.code} · {alarm.title}</li>)}</ul><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(incident.equipmentCode)}`}>查看目前設備</Link></section>}
+    {canReportObservation && incident.status !== "CLOSED" && <form className="operator-observation-form" onSubmit={addObservation}><label htmlFor="operator-observation">追加現場觀察</label><textarea id="operator-observation" maxLength={4000} rows={3} disabled={observationBusy} value={observation} onChange={(event) => { setObservation(event.target.value); observationRequestId.current = crypto.randomUUID(); }} placeholder="補充新的現場情況，不必重複設備與告警資料…" /><div><span>{observation.length} / 4000</span><button className="button button-primary" disabled={observationBusy || !observation.trim()}>{observationBusy ? "正在送出…" : "追加觀察"}</button></div>{observationError && <p role="alert">{observationError}</p>}{observationNotice && <p role="status">{observationNotice}</p>}</form>}
     {(error || panelError) && <ErrorNotice message={error || panelError} onRetry={() => error ? void load() : void loadReportsAndAlarms()} />}
-    <div className="detail-tablist" role="tablist" aria-label="事件詳細資料">
-      {TAB_VALUES.filter((value) => value !== "activity" || canViewHistory).map((value) => <button key={value} id={`maintenance-tab-${value}`} type="button" role="tab" aria-selected={tab === value} aria-controls={`maintenance-panel-${value}`} tabIndex={tab === value ? 0 : -1} className={tab === value ? "is-selected" : ""} onClick={() => setTabRoute(value)}>{TAB_LABELS[value]}{value === "reports" && <span>{records.length}</span>}{value === "alarms" && <span>{alarms.length}</span>}</button>)}
+    <div className="detail-tablist" role="tablist" aria-label="事件詳細資料" onKeyDown={event=>{const visible=TAB_VALUES.filter(value=>value!=="activity"||canViewHistory);const index=visible.indexOf(tab);let next:Tab|undefined;if(event.key==="ArrowRight")next=visible[(index+1)%visible.length];if(event.key==="ArrowLeft")next=visible[(index-1+visible.length)%visible.length];if(event.key==="Home")next=visible[0];if(event.key==="End")next=visible[visible.length-1];if(next){event.preventDefault();setTabRoute(next);document.getElementById(`maintenance-tab-${next}`)?.focus();}}}>
+      {TAB_VALUES.filter((value) => value !== "activity" || canViewHistory).map((value) => <button key={value} id={`maintenance-tab-${value}`} type="button" role="tab" aria-selected={tab === value} aria-controls={`maintenance-panel-${value}`} tabIndex={tab === value ? 0 : -1} className={tab === value ? "is-selected" : ""} onClick={() => setTabRoute(value)}>{TAB_LABELS[value]}{value === "reports" && <span>{panelLoading||panelError?"—":records.length}</span>}{value === "alarms" && <span>{panelLoading||panelError?"—":alarms.length}</span>}</button>)}
     </div>
     <section className="detail-panel" id={`maintenance-panel-${tab}`} role="tabpanel" aria-labelledby={`maintenance-tab-${tab}`}>
       {tab === "activity" && canViewHistory && <>
@@ -170,8 +183,8 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
         <ActivityTimeline activities={activities} hasMore={activityPage + 1 < activityPages} loadingMore={loadingOlder} onLoadMore={() => void loadOlder()} recordPath={recordPath} />
       </>}
       {tab === "reports" && <>
-        <div className="detail-panel-heading"><div><h2>正式報告</h2><p>每份報告記錄一次維修嘗試</p></div><span>{records.length} 份</span></div>
-        {records.length === 0 ? <EmptyState title="尚未建立正式維修報告" detail="工程師確認並儲存後，正式報告會顯示在這裡。" /> : <div className="detail-report-list">{records.map((record) => <article id={`maintenance-record-${record.id}`} className={`detail-report${pinnedRecord === record.id ? " is-pinned" : ""}`} key={record.id}>
+        <div className="detail-panel-heading"><div><h2>正式報告</h2><p>每份報告記錄一次維修嘗試</p></div><span>{panelLoading||panelError?"—":records.length} 份</span></div>
+        {panelLoading ? <LoadingState label="正在讀取正式報告…"/> : panelError ? <ErrorNotice message="正式報告暫不可用。" onRetry={()=>void loadReportsAndAlarms()}/> : records.length === 0 ? <EmptyState title="尚未建立正式維修報告" detail="工程師確認並儲存後，正式報告會顯示在這裡。" /> : <div className="detail-report-list">{records.map((record) => <article id={`maintenance-record-${record.id}`} className={`detail-report${pinnedRecord === record.id ? " is-pinned" : ""}`} key={record.id}>
           <details open={pinnedRecord ? pinnedRecord === record.id : record.id === records[0]?.id}>
             <summary><span><strong>{record.recordNo}</strong><span className={`report-result result-${record.result.toLowerCase()}`}>{resultLabel(record.result)}</span></span><time dateTime={record.confirmedAt}>{timeLabel(record.confirmedAt)}</time></summary>
             <div className="report-detail-body">
@@ -179,14 +192,14 @@ function MaintenanceDetail({user,incidentId}:{user:User;incidentId:string}) {
               <h3>實際處理</h3><p className="report-copy">{record.actionTaken}</p>
               {record.notes && <><h3>補充紀錄</h3><p className="report-copy">{record.notes}</p></>}
               {(record.startedAt || record.finishedAt || record.downtimeMinutes != null) && <dl className="report-meta"><div><dt>處理起訖</dt><dd>{record.startedAt ? timeLabel(record.startedAt) : "未提供"} – {record.finishedAt ? timeLabel(record.finishedAt) : "未提供"}</dd></div>{record.downtimeMinutes != null && <div><dt>停機時間</dt><dd>{record.downtimeMinutes} 分鐘</dd></div>}</dl>}
-              {record.alarmOccurrenceIds?.length ? <div className="report-related-alarms"><h3>關聯警報</h3><div>{record.alarmOccurrenceIds.map((id) => { const alarm = alarms.find((item) => item.occurrenceId === id); return <span key={id}>{alarm ? `${alarm.code} · ${alarm.modelCode}` : `警報 ${id.slice(0, 8)}`}</span>; })}</div></div> : null}
+              {record.alarmOccurrenceIds?.length ? <div className="report-related-alarms"><h3>關聯警報</h3><div>{record.alarmOccurrenceIds.map((id) => { const alarm = alarms.find((item) => item.occurrenceId === id); return <span key={id}>{alarm ? `${alarm.code} · ${alarm.modelCode}` : "警報資料未取得"}</span>; })}</div></div> : null}
             </div>
           </details>
         </article>)}</div>}
       </>}
       {tab === "alarms" && <>
-        <div className="detail-panel-heading"><div><h2>相關告警</h2><p>顯示事件關聯的歷史發生與解除狀態</p></div><span>{alarms.length} 組</span></div>
-        {alarms.length === 0 ? <EmptyState title="此事件沒有關聯警報" detail="不會依據其他設備或推測內容補入警報。" /> : <div className="detail-alarm-list">{alarms.map((alarm) => <article className="detail-alarm" key={alarm.occurrenceId}>
+        <div className="detail-panel-heading"><div><h2>相關告警</h2><p>顯示事件關聯的歷史發生與解除狀態</p></div><span>{panelLoading||panelError?"—":alarms.length} 組</span></div>
+        {panelLoading ? <LoadingState label="正在讀取相關警報…"/> : panelError ? <ErrorNotice message="相關警報暫不可用。" onRetry={()=>void loadReportsAndAlarms()}/> : alarms.length === 0 ? <EmptyState title="此事件沒有關聯警報" detail="不會依據其他設備或推測內容補入警報。" /> : <div className="detail-alarm-list">{alarms.map((alarm) => <article className="detail-alarm" key={alarm.occurrenceId}>
           <div className="detail-alarm-main"><span className={`detail-alarm-severity severity-${alarm.severity.toLowerCase()}`}>{alarm.severity === "FAULT" ? "故障" : "警告"}</span><div><h3>{alarm.code} · {alarm.title}</h3><p>{alarm.equipmentCode} <span aria-hidden="true">·</span> {alarm.modelCode}</p></div></div>
           <dl><div><dt>發生</dt><dd>{timeLabel(alarm.raisedAt)}</dd></div><div><dt>解除</dt><dd>{alarm.clearedAt ? timeLabel(alarm.clearedAt) : "尚未解除"}</dd></div><div><dt>目前狀態</dt><dd>{alarm.status === "ACTIVE" ? "作用中" : "已解除"}</dd></div></dl>
         </article>)}</div>}

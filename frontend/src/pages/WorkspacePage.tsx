@@ -284,7 +284,7 @@ function WorkspaceTask({ user, incidentId }: WorkspaceProps & { incidentId: stri
   const equipmentCode = workflow.equipment.code;
   const isClosed = incident.status === "CLOSED";
   const canWriteTask = canWrite && !isClosed;
-  const isFresh = workflow.equipment.freshness === "FRESH";
+  const isFresh = !workflowUnavailable && workflow.equipment.freshness === "FRESH";
   const stateLabelText = workflow.equipment.operatingState ? stateLabel(workflow.equipment.operatingState) : "狀態不可用";
   const linked = workflow.linkedAlarms || [];
   const newAlarms = workflow.newActiveAlarms || [];

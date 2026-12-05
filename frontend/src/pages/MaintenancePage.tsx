@@ -24,6 +24,7 @@ export function MaintenancePage({ user }: { user: User }) {
   const [page, setPage] = useState(() => validPage(searchParams.get("page")));
   const [items, setItems] = useState<IncidentSummary[]>([]);
   const [pendingReports, setPendingReports] = useState<import("../types").PendingEquipmentReport[]>([]);
+  const [pendingError,setPendingError] = useState(false);
   const [counts, setCounts] = useState<IncidentSummaryCounts>({ active: 0, pendingClose: 0, closed: 0 });
   const [equipment, setEquipment] = useState<Array<{ code: string; name: string }>>([]);
   const [totalElements, setTotalElements] = useState(0);
@@ -38,6 +39,9 @@ export function MaintenancePage({ user }: { user: User }) {
   const [resolveAttempt, setResolveAttempt] = useState(0);
   const mine = searchParams.get("mine") === "1" || searchParams.get("mine") === "true";
   const maxPage = Math.max(0, totalPages - 1);
+  const scopeKey = mine ? "mine" : "all";
+  const previousScope = useRef(scopeKey);
+  useEffect(()=>{if(previousScope.current!==scopeKey){previousScope.current=scopeKey;setQuery(searchParams.get("q")||"");setDebouncedQuery(searchParams.get("q")||"");setEquipmentCode(searchParams.get("equipmentCode")||"");setStatus(validStatus(searchParams.get("status")));setPage(validPage(searchParams.get("page")));setItems([]);setUpdatedAt(null);}},[scopeKey,searchParams]);
   const returnToList = useMemo(() => {
     const params = new URLSearchParams({ page: String(page), status, sort: "updatedDesc" });
     if (mine) params.set("mine", "1");
@@ -82,7 +86,7 @@ export function MaintenancePage({ user }: { user: User }) {
   useEffect(() => {
     if (user.role !== "OPERATOR" || !mine) return;
     let alive = true;
-    const refresh = () => { void api.pendingReports().then(rows => { if (alive) setPendingReports(rows); }).catch(() => undefined); };
+    const refresh = () => { void api.pendingReports().then(rows => { if (alive) {setPendingReports(rows);setPendingError(false);} }).catch(() => {if(alive)setPendingError(true);}); };
     refresh(); const timer = window.setInterval(refresh, 15000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [user.role, mine]);
@@ -120,20 +124,21 @@ export function MaintenancePage({ user }: { user: User }) {
   const chooseStatus = (value: StatusGroup) => { setStatus(value); setPage(0); };
 
   if (loading && items.length === 0) return <main className={`page maintenance-records-page ${mine ? "my-requests-view" : "records-directory-view"}`}><LoadingState label="正在載入維修事件…" /></main>;
-  return <main className="page maintenance-records-page">
+  return <main className={`page maintenance-records-page fluid-records ${mine?"fluid-my-requests":"fluid-record-directory"}`}>
     <header className="records-heading">
       <div><h1>{mine ? "我的報修" : "維修紀錄"}</h1><p>{mine ? "查看你提出或追加現場觀察的維修事件進度。" : "查閱可讀維修事件、歷程與正式報告。"}</p></div>
       <button type="button" className="button button-secondary records-refresh" onClick={() => void load(true)} disabled={refreshing} aria-label="更新維修事件">
         <Icon name="refresh" size={17} className={refreshing ? "records-refresh-icon is-refreshing" : "records-refresh-icon"} />{refreshing ? "更新中…" : "更新"}
       </button>
     </header>
-    <div className="records-scope-toggle"><Link className={!mine ? "is-selected" : ""} to="/maintenance">全部可讀事件</Link><Link className={mine ? "is-selected" : ""} to="/maintenance?mine=1">我的報修</Link></div>
+    {user.role==="OPERATOR"&&<div className="records-scope-toggle"><Link className={mine?"is-selected":""} to="/maintenance?mine=1">我的報修</Link><Link className={!mine?"is-selected":""} to="/maintenance">歷史查詢</Link></div>}
+    {mine&&pendingError&&<ErrorNotice message="待核對回報資料暫時不可用。"/>}
 
     {user.role === "OPERATOR" && mine && pendingReports.length > 0 && <section className="section-block card-section"><h2>等待工程師核對的回報</h2>{pendingReports.map(item => <article className="engineer-task-row" key={item.id}><div><strong>{item.equipmentCode}</strong><p>{item.description || "設備異常回報"}</p><small>{timeLabel(item.reportedAt)}</small></div>{item.resolvedIncidentId ? <Link to={`/maintenance/${item.resolvedIncidentId}`}>已歸屬 · 查看進度</Link> : <span>已保存，待工程師核對</span>}</article>)}</section>}
     <section className="records-counts" aria-label="事件狀態統計">
-      <button type="button" className={`records-count${status === "ACTIVE" ? " is-active" : ""}`} aria-pressed={status === "ACTIVE"} onClick={() => chooseStatus("ACTIVE")}><span>進行中</span><strong>{counts.active}</strong></button>
-      <button type="button" className={`records-count${status === "PENDING_CLOSE" ? " is-active" : ""}`} aria-pressed={status === "PENDING_CLOSE"} onClick={() => chooseStatus("PENDING_CLOSE")}><span>待交付</span><strong>{counts.pendingClose}</strong></button>
-      <button type="button" className={`records-count${status === "CLOSED" ? " is-active" : ""}`} aria-pressed={status === "CLOSED"} onClick={() => chooseStatus("CLOSED")}><span>已結案</span><strong>{counts.closed}</strong></button>
+      <button type="button" className={`records-count${status === "ACTIVE" ? " is-active" : ""}`} aria-pressed={status === "ACTIVE"} onClick={() => chooseStatus("ACTIVE")}><span>進行中</span><strong>{error||!updatedAt?"—":counts.active}</strong></button>
+      <button type="button" className={`records-count${status === "PENDING_CLOSE" ? " is-active" : ""}`} aria-pressed={status === "PENDING_CLOSE"} onClick={() => chooseStatus("PENDING_CLOSE")}><span>待交付</span><strong>{error||!updatedAt?"—":counts.pendingClose}</strong></button>
+      <button type="button" className={`records-count${status === "CLOSED" ? " is-active" : ""}`} aria-pressed={status === "CLOSED"} onClick={() => chooseStatus("CLOSED")}><span>已結案</span><strong>{error||!updatedAt?"—":counts.closed}</strong></button>
     </section>
 
     <section className="records-filters" aria-label="搜尋與篩選">
@@ -157,7 +162,8 @@ export function MaintenancePage({ user }: { user: User }) {
     {items.length > 0 && <>
       <div className="records-list-meta"><span>{activeFilterLabel} · 共 {totalElements.toLocaleString("zh-TW")} 筆</span>{updatedAt && <span>{refreshing ? "正在更新" : `更新於 ${timeLabel(updatedAt)}`}</span>}</div>
       {!mine && <div className="records-table-wrap" aria-busy={refreshing}><table className="records-table"><thead><tr><th>設備／案件</th><th>狀態</th><th>負責人</th><th>最新紀錄</th><th>更新時間</th><th>明細</th></tr></thead><tbody>{items.map(incident => <tr key={incident.id}><td><strong>{incident.equipmentName || incident.equipmentCode}</strong><small>{incident.equipmentCode} · {incident.incidentNo}</small></td><td><span className={`record-status status-${incident.status.toLowerCase()}`}>{incidentStatusLabel(incident.status)}</span></td><td>{incident.assignedUserName || "未指派"}</td><td>{incident.latestActivity?.summary || "尚無工作紀錄"}</td><td>{timeLabel(incident.updatedAt)}</td><td><Link className="text-link" to={`/maintenance/${encodeURIComponent(incident.id)}`} state={{ from: returnToList }}>查看明細</Link></td></tr>)}</tbody></table></div>}
-      <section className={`records-list${mine ? "" : " records-list-mobile"}`} aria-label="維修事件清單" aria-busy={refreshing}>
+      {mine&&<section className="fluid-request-list" aria-label="我的報修清單">{items.map(incident=><Link key={incident.id} className="fluid-request-row" to={`/maintenance/${encodeURIComponent(incident.id)}`} state={{from:returnToList}}><div><small>{incident.equipmentCode} · {incident.incidentNo}</small><h2>{incident.equipmentName||incident.equipmentCode}</h2><p>{incident.assignedUserName?`維修人員：${incident.assignedUserName}`:incident.status==="OPEN"?"等待工程師接手":"維修人員未提供"}</p><span className={`record-status status-${incident.status.toLowerCase()}`}>{incidentStatusLabel(incident.status)}</span><small>更新於 {timeLabel(incident.updatedAt)}</small></div><span className="fluid-request-next">查看進度 →</span></Link>)}</section>}
+      {!mine&&<section className="records-list records-list-mobile" aria-label="維修事件清單" aria-busy={refreshing}>
         {items.map((incident) => <Link className="record-incident-card" key={incident.id} to={`/maintenance/${encodeURIComponent(incident.id)}`} state={{ from: returnToList }}>
           <div className="record-card-top"><span className="record-incident-number">{incident.incidentNo}</span><span className={`record-status status-${incident.status.toLowerCase()}`}><span aria-hidden="true" className="record-status-dot" />{incidentStatusLabel(incident.status)}</span></div>
           <h2>{incident.equipmentName || incident.equipmentCode}</h2>
@@ -170,7 +176,7 @@ export function MaintenancePage({ user }: { user: User }) {
           <p className="record-latest-activity">{incident.latestActivity ? <><span>{activityKindLabel(incident.latestActivity.kind)}</span>：{incident.latestActivity.summary}</> : "尚無工作紀錄"}</p>
           <div className="record-card-footer"><span>{incident.activityCount} 筆歷程 <i aria-hidden="true">·</i> {incident.recordCount} 份正式報告</span><time dateTime={incident.updatedAt}>{timeLabel(incident.updatedAt)}</time></div>
         </Link>)}
-      </section>
+      </section>}
       {totalPages > 1 && <nav className="records-pagination" aria-label="維修事件分頁">
         <button type="button" className="button button-secondary" onClick={() => setPage((value) => Math.max(0, value - 1))} disabled={page === 0}>上一頁</button>
         <span>第 {page + 1} / {totalPages} 頁</span>

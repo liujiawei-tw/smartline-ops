@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router";
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router";
 import { api, ApiError, AUTH_EXPIRED_EVENT } from "./api";
 import { Shell } from "./components/Shell";
 import { LoadingState } from "./components/LoadingState";
@@ -90,12 +90,12 @@ function ReportRedirect() {
 }
 
 function ForbiddenPage() {
-  return <main className="page"><div className="empty-state"><span className="empty-icon">!</span><h1>沒有管理權限</h1><p>此頁面僅供管理者使用，請從導覽列選擇可用功能。</p></div></main>;
+  return <main className="page"><div className="empty-state"><span className="empty-icon">!</span><h1>沒有此頁面的存取權限</h1><p>請返回你的工作空間。</p><Link className="button button-primary" to="/">返回首頁</Link></div></main>;
 }
 
 function NotFoundPage() {
   const location = useLocation();
-  return <main className="page"><div className="empty-state"><h1>找不到這個頁面</h1><p>{location.pathname}</p></div></main>;
+  return <main className="page"><div className="empty-state"><h1>找不到這個頁面</h1><p>{location.pathname}</p><Link className="button button-primary" to="/">返回首頁</Link></div></main>;
 }
 
 export function PageOutlet() { return <Outlet />; }

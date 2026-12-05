@@ -17,7 +17,7 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get("tab");
-  const [tab, setTab] = useState<Tab>(TAB_VALUES.includes(requestedTab as Tab) ? requestedTab as Tab : "activity");
+  const [tab, setTab] = useState<Tab>(TAB_VALUES.includes(requestedTab as Tab) ? requestedTab as Tab : "reports");
   const [incident, setIncident] = useState<Incident | null>(null);
   const [workflow, setWorkflow] = useState<WorkflowSnapshot | null>(null);
   const [equipmentName, setEquipmentName] = useState("");
@@ -41,7 +41,7 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
   const [observationNotice, setObservationNotice] = useState("");
   const observationRequestId = useRef(crypto.randomUUID());
   const returnTo = typeof (location.state as { from?: unknown } | null)?.from === "string"
-    ? (location.state as { from: string }).from : "/maintenance";
+    ? (location.state as { from: string }).from : user.role === "OPERATOR" ? "/maintenance?mine=1" : "/maintenance";
   const pinnedRecord = searchParams.get("record");
 
   const load = useCallback(async () => {
@@ -140,19 +140,20 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
     { label: "已結案", done: incident.status === "CLOSED", unknown: false },
   ];
 
-  return <main className="page maintenance-records-page maintenance-detail-page">
-    <Link className="records-back-link" to={returnTo}>返回維修紀錄</Link>
+  return <main className={`page maintenance-records-page maintenance-detail-page fluid-record-detail ${isOperator?"fluid-progress-detail":"fluid-history-detail"}`}>
+    <Link className="records-back-link" to={returnTo}>← {returnTo.includes("mine=1")?"我的報修":"維修紀錄"}</Link>
     <header className="detail-heading">
       <div className="detail-heading-main"><span className="detail-incident-no">{incident.incidentNo}</span><h1>{equipmentName}</h1><p>{incident.equipmentCode} <span aria-hidden="true">·</span> {incident.modelCode || "型號未提供"}</p></div>
       <span className={`record-status status-${incident.status.toLowerCase()}`}><span className="record-status-dot" aria-hidden="true" />{incidentStatusLabel(incident.status)}</span>
     </header>
-    <dl className="detail-facts">
+    <section className="fluid-result-summary"><div><small>{incident.status==="CLOSED"?"歷史維修成果":"目前進度"}</small><h2>{incidentStatusLabel(incident.status)}</h2><p>{incident.assignedUserName?`維修人員：${incident.assignedUserName}`:incident.status==="OPEN"?"等待工程師接手":"維修人員未提供"}</p></div>{canContinue&&<Link className="button button-primary" to={`/workspace/${encodeURIComponent(incident.id)}${incident.status==="RESOLVED"?"?panel=complete":""}`}>{incident.status==="OPEN"?"接手處理":incident.status==="RESOLVED"?"核對交付":"繼續維修"}</Link>}</section>
+    <details className="fluid-record-facts"><summary>案件與時間資訊</summary><dl className="detail-facts">
       <div><dt>事件建立</dt><dd>{timeLabel(incident.openedAt)}（台灣時間 UTC+8）</dd></div>
       <div><dt>開始維修</dt><dd>{incident.startedAt ? `${timeLabel(incident.startedAt)}（台灣時間 UTC+8）` : "尚未接手"}</dd></div>
       {incident.closedAt && <div><dt>結案時間</dt><dd>{timeLabel(incident.closedAt)}（台灣時間 UTC+8）</dd></div>}
       <div><dt>報修人員</dt><dd>{activities.find((item) => item.kind === "REPORT_REQUESTED")?.actor || "來源未提供"}</dd></div>
       <div><dt>維修接手者</dt><dd>{incident.assignedUserName || (incident.status === "OPEN" ? "尚未接手" : "姓名未提供")}</dd></div>
-    </dl>
+    </dl></details>
     <section className="maintenance-progress" aria-label="維修進度"><h2>維修進度</h2><ol>{progressItems.map((item) => <li key={item.label} className={`${item.done ? "is-done" : ""}${item.unknown ? " is-unknown" : ""}`}><span aria-hidden="true" />{item.label}</li>)}</ol></section>
     {incident.status === "CLOSED" && (currentEquipment?.activeAlarms.length || 0) > 0 && <section className="maintenance-new-equipment-alert" role="status"><div><strong>目前設備有新異常</strong><span>這筆歷史事件已結案，新警報不會併入原案件。</span></div><ul>{currentEquipment?.activeAlarms.map((alarm) => <li key={alarm.occurrenceId}>{alarm.code} · {alarm.title}</li>)}</ul><Link className="button button-secondary" to={`/equipment/${encodeURIComponent(incident.equipmentCode)}`}>查看目前設備</Link></section>}
     {canReportObservation && incident.status !== "CLOSED" && <form className="operator-observation-form" onSubmit={addObservation}><label htmlFor="operator-observation">追加現場觀察</label><textarea id="operator-observation" maxLength={4000} rows={3} value={observation} onChange={(event) => { setObservation(event.target.value); observationRequestId.current = crypto.randomUUID(); }} placeholder="補充新的現場情況，不必重複設備與告警資料…" /><div><span>{observation.length} / 4000</span><button className="button button-primary" disabled={observationBusy || !observation.trim()}>{observationBusy ? "正在送出…" : "追加觀察"}</button></div>{observationError && <p role="alert">{observationError}</p>}{observationNotice && <p role="status">{observationNotice}</p>}</form>}
@@ -168,7 +169,7 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
       {tab === "reports" && <>
         <div className="detail-panel-heading"><div><h2>正式報告</h2><p>每份報告記錄一次維修嘗試</p></div><span>{records.length} 份</span></div>
         {records.length === 0 ? <EmptyState title="尚未建立正式維修報告" detail="工程師確認並儲存後，正式報告會顯示在這裡。" /> : <div className="detail-report-list">{records.map((record) => <article id={`maintenance-record-${record.id}`} className={`detail-report${pinnedRecord === record.id ? " is-pinned" : ""}`} key={record.id}>
-          <details open={pinnedRecord === record.id}>
+          <details open={pinnedRecord ? pinnedRecord === record.id : record.id === records[0]?.id}>
             <summary><span><strong>{record.recordNo}</strong><span className={`report-result result-${record.result.toLowerCase()}`}>{resultLabel(record.result)}</span></span><time dateTime={record.confirmedAt}>{timeLabel(record.confirmedAt)}</time></summary>
             <div className="report-detail-body">
               <dl className="report-meta"><div><dt>確認人員</dt><dd>{record.confirmedBy || "未提供"}</dd></div><div><dt>故障原因</dt><dd>{record.causeStatus === "CONFIRMED" ? record.confirmedCause || "已確認，未提供文字" : "尚未確認"}</dd></div></dl>
@@ -188,7 +189,6 @@ export function MaintenanceDetailPage({ user }: { user: User }) {
         </article>)}</div>}
       </>}
     </section>
-    {canContinue && <div className="detail-continue"><Link className="button button-primary" to={incident.status === "RESOLVED" ? `/workspace/${encodeURIComponent(incident.id)}?panel=complete` : `/workspace/${encodeURIComponent(incident.id)}`}>{incident.status === "OPEN" ? "接手處理" : incident.status === "RESOLVED" ? "完成交付" : "繼續維修"}</Link></div>}
     {isOperator && <p className="detail-readonly-note">此頁顯示維修進度與歷史報告；工程操作由維修人員處理。</p>}
   </main>;
 }

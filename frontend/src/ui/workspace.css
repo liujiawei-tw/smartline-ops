@@ -1748,3 +1748,6 @@
  .fluid-desk:has(textarea:focus,input:not([type=checkbox]):not([type=radio]):focus) .fluid-task-dock { position:static; margin-top:8px; box-shadow:none; }
  .fluid-desk .task-ai-panel { width:100%; padding-bottom:env(safe-area-inset-bottom,0px); }
 }
+
+.workspace-home .fluid-management-search{display:grid;gap:6px;margin-bottom:12px;max-width:520px}.workspace-home .fluid-management-search input{min-height:48px;width:100%;font-size:16px}.workspace-home .management-case-directory{border:0;border-radius:var(--radius);background:var(--card);padding:24px}.workspace-home .queue-mine .engineer-task-row,.workspace-home .queue-delivery .engineer-task-row{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}.workspace-home .queue-mine,.workspace-home .queue-delivery{background:var(--card);border:0;border-radius:var(--radius);padding:20px}
+@media(max-width:767px){.workspace-home .management-case-directory,.workspace-home .queue-mine,.workspace-home .queue-delivery{padding:16px}}

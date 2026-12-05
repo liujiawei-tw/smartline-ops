@@ -763,3 +763,6 @@ body { margin:0; min-width:320px; min-height:100vh; background:var(--canvas); co
 :where(button,input,textarea,select) { font:inherit; }
 .card-section,.line-panel,.equipment-card { box-shadow:none; }
 @media(prefers-reduced-motion:reduce) { *,*::before,*::after { scroll-behavior:auto !important; transition-duration:0s !important; animation-duration:0s !important; } }
+
+/* 共同狀態與回饋。 */
+.empty-state{padding:32px 16px;gap:8px}.empty-state .empty-icon{display:grid;place-items:center;background:var(--canvas);color:var(--muted);border-radius:14px;width:52px;height:52px}.empty-state .button{margin-top:12px}.error-notice{align-items:center;flex-wrap:wrap;gap:12px}.error-notice .button{flex-shrink:0}.loading-state{min-height:80px}.button:focus-visible,button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}

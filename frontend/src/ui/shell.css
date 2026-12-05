@@ -594,3 +594,5 @@
  .app-frame-task .topbar { min-height:56px; }
  .app-frame-task .main-column { padding-bottom:0; }
 }
+
+.app-frame .password-settings{background:var(--card);border-radius:var(--radius);border:0;box-shadow:0 8px 28px rgb(23 44 52 / 10%)}.app-frame .password-form input{font-size:16px;min-height:48px}.app-frame .mobile-more-menu{border-radius:var(--radius);background:var(--card)}

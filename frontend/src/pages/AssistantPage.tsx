@@ -276,7 +276,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
       const latest = await api.draft(id);
       if (activeSession.current !== session) return;
       setConfirmation(status); setDraft(latest);
-      setNotice(status.phase === "COMPLETE" ? "原維修紀錄已完成提交。" : status.message);
+      setNotice(status.message);
     } catch (cause) {
       if (activeSession.current === session) setError(messageFor(cause));
     } finally { setDraftBusy(false); }

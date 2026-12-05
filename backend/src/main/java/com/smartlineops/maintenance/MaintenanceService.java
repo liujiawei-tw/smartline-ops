@@ -357,7 +357,7 @@ public class MaintenanceService {
             UUID latest = latestRecordId(incidentId);
             if (latest != null) {
                 ApiDtos.MaintenanceRecordResponse record = record(latest);
-                if ("RESOLVED".equals(record.result()) && !hasResolvedRecord(record)) {
+                if ("RESOLVED".equals(record.result()) && !hasCompletedRecordDisposition(record)) {
                     id = jdbcTemplate.query("""
                             SELECT id FROM maintenance_drafts WHERE user_id=? AND incident_id=? AND record_id=?
                              AND state='CONFIRMED' ORDER BY updated_at DESC,id LIMIT 1
@@ -500,14 +500,30 @@ public class MaintenanceService {
                     rs.getString("status"), rs.getString("cause_status"), rs.getString("confirmed_cause"),
                     rs.getObject("assigned_user_id", UUID.class), rs.getInt("version")) : null, incidentId);
             if (current == null) throw ApiException.notFound("找不到指定維修事件。");
-            if (expectedVersion != null && expectedVersion != current.version()) throw ApiException.conflict("維修成果已保存，但案件已更新；請重新核對交付。");
             UUID latest = latestRecordId(incidentId);
             if (!recordId.equals(latest)) throw ApiException.conflict("此紀錄已不是最新維修成果，請重新載入事件。");
             ApiDtos.MaintenanceRecordResponse record = record(recordId);
             if (!incidentId.equals(record.incidentId()) || !"RESOLVED".equals(record.result()))
                 throw ApiException.conflict("只有本事件最新且已排除的正式維修成果可進入待交付。");
-            if (hasResolvedRecord(record) || "RESOLVED".equals(current.status())) return incident(incidentId);
+            if (hasCompletedRecordDisposition(record) || "RESOLVED".equals(current.status())) return incident(incidentId);
             if (!"IN_REPAIR".equals(current.status())) throw ApiException.conflict("請先由工程師接手此事件，再確認維修成果。");
+            if (Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM maintenance_drafts WHERE record_id=? AND state<>'CONFIRMED')
+                    """, Boolean.class, recordId)))
+                throw ApiException.conflict("正式紀錄仍有確認步驟待完成。");
+            Integer savedVersion = incidentVersionAfterRecord(incidentId, recordId);
+            boolean sourceChanged = hasUnreviewedReportSources(incidentId);
+            // 不因續作而沿用更新後的案件版本。保留正式成果，將本次處置明確收束為需新一輪維修。
+            if (savedVersion == null || savedVersion != current.version()
+                    || (expectedVersion != null && !expectedVersion.equals(savedVersion)) || sourceChanged) {
+                jdbcTemplate.update("""
+                        INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
+                        VALUES (?,?,?,'SUBMISSION_RECOVERED',?,?::jsonb)
+                        """, UUID.randomUUID(), incidentId, userId(authentication.getName()), Timestamp.from(Instant.now()),
+                        json(Map.of("recordId",recordId.toString(),"statusOutcome","REVIEW_REQUIRED",
+                                "summary","正式紀錄已保留，但案件或工作來源已變更；維持維修中，請核對最新工作並建立新一輪成果。")));
+                return incident(incidentId);
+            }
             Instant now = Instant.now();
             jdbcTemplate.update("UPDATE maintenance_incidents SET status='RESOLVED',resolved_at=?,version=version+1 WHERE id=? AND version=?",
                     Timestamp.from(now), incidentId, current.version());
@@ -645,7 +661,7 @@ public class MaintenanceService {
             UUID previousRecordId = latestRecordId(incidentId);
             if (previousRecordId != null) {
                 var previousRecord = record(previousRecordId);
-                if ("RESOLVED".equals(previousRecord.result()) && !hasResolvedRecord(previousRecord))
+                if ("RESOLVED".equals(previousRecord.result()) && !hasCompletedRecordDisposition(previousRecord))
                     throw ApiException.conflict("已有已排除成果尚待完成狀態轉換，請先續作原紀錄。");
             }
             Map<String, Object> payload = readMap(draft.payload());
@@ -723,7 +739,7 @@ public class MaintenanceService {
             boolean feedbackRequired=readMap(draft.payload()).get("feedback") instanceof Map<?,?> feedback
                     && (feedback.get("helpful")!=null || nonBlank(text(feedback.get("comment"))));
             if (!"CONFIRMED".equals(draft.state()) || (feedbackRequired && feedbackIdForDraft(draft)==null) ||
-                    (saved.id().equals(latest) && "IN_REPAIR".equals(incident(incidentId).status()) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved)))
+                    (saved.id().equals(latest) && "IN_REPAIR".equals(incident(incidentId).status()) && "RESOLVED".equals(saved.result()) && !hasCompletedRecordDisposition(saved)))
                 return saved;
         }
         return null;
@@ -749,7 +765,7 @@ public class MaintenanceService {
             boolean feedbackRequired=readMap(draft.payload()).get("feedback") instanceof Map<?,?> feedback
                     && (feedback.get("helpful")!=null || nonBlank(text(feedback.get("comment"))));
             boolean incomplete=!"CONFIRMED".equals(draft.state()) || (feedbackRequired && feedbackIdForDraft(draft)==null);
-            boolean resolve=recordId.equals(latestRecordId(incidentId)) && "IN_REPAIR".equals(incident(incidentId).status()) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved);
+            boolean resolve=recordId.equals(latestRecordId(incidentId)) && "IN_REPAIR".equals(incident(incidentId).status()) && "RESOLVED".equals(saved.result()) && !hasCompletedRecordDisposition(saved);
             if(!incomplete && !resolve)return saved;
             if(incomplete)finalizePersistedDraftFeedback(draft);
             if(resolve)resolveAfterConfirmedRecord(incidentId,recordId,authentication);
@@ -1212,13 +1228,29 @@ public class MaintenanceService {
                 && (feedback.get("helpful") != null || nonBlank(text(feedback.get("comment"))));
         boolean feedbackComplete = !feedbackRequired || (draft.recordId() != null && feedbackIdForDraft(draft) != null);
         boolean statusComplete = record == null || !"RESOLVED".equals(record.result())
-                || hasResolvedRecord(record);
+                || hasCompletedRecordDisposition(record);
         String phase = "CONFIRMED".equals(draft.state()) && feedbackComplete && statusComplete ? "COMPLETE"
                 : draft.recordId() != null ? "INCOMPLETE" : "NOT_SUBMITTED";
-        String message = "COMPLETE".equals(phase) ? "維修紀錄已確認並完成。"
+        String message = "COMPLETE".equals(phase) ? (record != null && hasDeferredResolution(record)
+                ? "原正式紀錄已保留；案件或工作來源已更新，維持維修中，請確認新一輪成果。" : "維修紀錄已確認並完成。")
                 : draft.recordId() != null ? "維修紀錄已建立，仍有後續步驟待完成。" : "維修紀錄尚未送出。";
         return new ApiDtos.MaintenanceConfirmationResponse(id, phase, record, incidentId, incidentStatus,
                 feedbackComplete, statusComplete, message, !"COMPLETE".equals(phase));
+    }
+
+    public boolean hasUnreviewedReportSources(UUID incidentId) {
+        return reportSourceActivities(incidentId).stream().anyMatch(value -> !reportSourceContent(value).isBlank());
+    }
+
+    public boolean hasDeferredResolution(ApiDtos.MaintenanceRecordResponse record) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                SELECT EXISTS (SELECT 1 FROM maintenance_activity WHERE incident_id=?
+                  AND kind='SUBMISSION_RECOVERED' AND payload->>'recordId'=? AND payload->>'statusOutcome'='REVIEW_REQUIRED')
+                """,Boolean.class,record.incidentId(),record.id().toString()));
+    }
+
+    public boolean hasCompletedRecordDisposition(ApiDtos.MaintenanceRecordResponse record) {
+        return hasResolvedRecord(record) || hasDeferredResolution(record);
     }
 
     // 已完成的歷史紀錄不因後續重新開工而變成未提交。

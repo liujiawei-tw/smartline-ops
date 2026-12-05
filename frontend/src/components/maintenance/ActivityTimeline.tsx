@@ -18,7 +18,7 @@ export function ActivityTimeline({ activities, hasMore, loadingMore, onLoadMore,
     <ol className="mr-timeline">
       {activities.map((activity) => {
         const payload = activity.payload || {};
-        const summary = activity.kind==="SUBMISSION_RECOVERED"?"原確認者不可用，已完成原紀錄剩餘步驟。":typeof payload.text === "string" ? payload.text
+        const summary = activity.kind==="SUBMISSION_RECOVERED"?(typeof payload.summary==="string"?payload.summary:"已完成原紀錄剩餘步驟。"):typeof payload.text === "string" ? payload.text
           : typeof payload.description === "string" ? payload.description
           : typeof payload.note === "string" ? payload.note
             : typeof payload.result === "string" ? `檢查結果：${checkLabel(payload.result)}`

@@ -120,8 +120,8 @@ public class MaintenanceConfirmationService {
         ApiDtos.MaintenanceRecordResponse record = maintenanceService.confirmedDraftRecord(draftId, authentication);
         if (completeDelivery) {
             Integer afterRecordVersion = maintenanceService.incidentVersionAfterRecord(incidentId, record.id());
-            if (afterRecordVersion == null) throw ApiException.conflict("維修成果已保存；請重新核對交付狀態。");
             ApiDtos.IncidentResponse resolved = maintenanceService.resolveAfterConfirmedRecord(incidentId, record.id(), afterRecordVersion, authentication);
+            if (!"RESOLVED".equals(resolved.status()) || maintenanceService.hasDeferredResolution(record)) return record;
             workflowService.completeDelivery(incidentId, new MaintenanceWorkflowService.DeliveryRequest(record.id(), resolved.version(),
                     clientRequestId, new MaintenanceWorkflowService.DeliveryConfirmation(true)), authentication);
         } else completeIncidentStatus(record, authentication);
@@ -130,7 +130,7 @@ public class MaintenanceConfirmationService {
 
     private void completeIncidentStatus(ApiDtos.MaintenanceRecordResponse record, Authentication authentication) {
         if (!"RESOLVED".equals(record.result()) || !record.id().equals(maintenanceService.latestRecordId(record.incidentId()))
-                || maintenanceService.hasResolvedRecord(record)) return;
+                || maintenanceService.hasCompletedRecordDisposition(record)) return;
         ApiDtos.IncidentResponse latest = maintenanceService.getIncident(record.incidentId());
         if ("IN_REPAIR".equals(latest.status())) maintenanceService.resolveAfterConfirmedRecord(record.incidentId(), record.id(), authentication);
     }

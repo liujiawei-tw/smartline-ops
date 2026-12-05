@@ -579,6 +579,8 @@ public class MaintenanceWorkflowService {
             if (!request.recordId().equals(latestRecord)) throw ApiException.conflict("指定紀錄不是此事件最新維修成果，請重新載入後核對。");
             ApiDtos.MaintenanceRecordResponse record = maintenance.getRecord(request.recordId());
             if (!"RESOLVED".equals(record.result())) throw ApiException.conflict("最新維修成果尚未標記為已排除，不能結案。");
+            if (maintenance.hasDeferredResolution(record) || maintenance.hasUnreviewedReportSources(incidentId))
+                throw ApiException.conflict("案件有未核對的新工作，請繼續維修並保存新的成果後再交付。");
 
             UUID equipmentId = jdbc.query("SELECT equipment_id FROM maintenance_incidents WHERE id=?",
                     rs -> rs.next() ? rs.getObject(1, UUID.class) : null, incidentId);
@@ -643,10 +645,14 @@ public class MaintenanceWorkflowService {
         boolean monitoringValid = evidence != null && evidence.available() && evidence.fresh();
         boolean noAlarms = active.isEmpty();
         boolean running = evidence != null && "RUNNING".equals(evidence.operatingState());
-        boolean canConfirm = !controlPending && monitoringValid && noAlarms && running && latest != null && "RESOLVED".equals(latest.result())
+        boolean needsReportReview = "RESOLVED".equals(full.status()) && latest != null
+                && (maintenance.hasDeferredResolution(latest) || maintenance.hasUnreviewedReportSources(incidentId));
+        boolean canConfirm = !needsReportReview && !controlPending && monitoringValid && noAlarms && running && latest != null && "RESOLVED".equals(latest.result())
                 && "RESOLVED".equals(full.status());
         boolean humanConfirmed = "CLOSED".equals(full.status()) && latest != null && hasDeliveryReceipt(incidentId, latest.id());
         List<ApiDtos.WorkflowBlocker> blockers = blockers(full, evidence, active, newActive, latest, canConfirm, controlPending);
+        if (needsReportReview) blockers.add(new ApiDtos.WorkflowBlocker("REPORT_REVIEW_REQUIRED",
+                "有尚未核對的工作紀錄，請繼續維修並建立新成果後再交付。", "RESUME_REPAIR", null, null, full.version()));
         String displayStatus = switch (full.status()) {
             case "OPEN" -> "PENDING";
             case "DIAGNOSING", "IN_REPAIR" -> "PROCESSING";
@@ -673,6 +679,7 @@ public class MaintenanceWorkflowService {
             }
         }
         String nextAction = nextAction(full.status(), evidence, active, newActive, latest, canConfirm, controlPending, engineer);
+        if (needsReportReview && engineer && !controlPending && newActive.isEmpty()) nextAction = "RESUME_REPAIR";
         if ("PREVIEW_ALARM_CLEAR".equals(nextAction) && !hasLinkedActive) nextAction = "WAIT_FOR_MONITORING";
         ApiDtos.IncidentWorkflowIncident incident = new ApiDtos.IncidentWorkflowIncident(full.id(), full.incidentNo(), full.status(), full.version(),
                 full.equipmentCode(), full.openedAt(), full.startedAt(), full.resolvedAt(), full.closedAt(), full.assignedUserName());

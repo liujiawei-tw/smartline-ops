@@ -64,3 +64,12 @@ E01–E20 動態結果本輪全數 NOT_RUN。下表只是靜態程式證據與�
 - R02/R03/R05/R08/R14：9119ce5、6c83b68 共同控制回執增加工業端持久終態／封存與 current run 後續序號核對；未知不宣稱成功；回執 CAS 及交易內只讀在途狀態。FUXA 初始化與實際運作依使用者指令 DEFERRED，控制契約原始碼已修正但不是實測 PASS。
 - R07/R12/R17：App、WorkspacePage、AssistantPage 保留及恢復原本人 AI session，避免導向成果頁後失去原對話情境。
 - 原始 R01–R18 和 E01–E20 仍為完整追溯基準；本輪未完成全項逐方法證據，不以局部靜態守門證明代替全需求完成。實際 E01 初始化／運作 DEFERRED，其餘動態驗證仍 NOT_RUN。詳見 ACCEPTANCE_REPORT.md 第三輪。
+
+## 第四輪需求優先複核（程式基準 2a8bc6e）
+
+- R06：0b8456c 統一草稿預填、來源 API 與最終提交的非空來源集合；現場觀察進補充欄位。具體來源不一致缺陷已修。
+- R08/R13：0b8456c、eeaaad0、2a8bc6e 補齊選填欄位、精確分鐘／起訖驗證、回饋冪等與原確認者續作；保留原規格停機差值及歷史資料。
+- R10：eeaaad0、2a8bc6e 防止排程失敗刪除已登記文件、恢復未完成索引、同文件去重、向量模型隔離與正確來源 ID／版本、空白表格列處理。
+- R11：0b8456c 的 MCP scope 與 grant 綁定帳號 UUID 及 auth_version；草稿確認 token 增加帳號權限版本驗證。
+- R04/R05：查閱 MaintenanceWorkflowService 各報修、待核對、接手、警報分流、恢復及交付入口的角色及鎖定。R15：查閱 DataValidator 固定資料數量、關聯、分布、歷史及 telemetry 驗證規則。R18：查閱正式 compose 和 Nginx public/內部 API 路由。這些是指定程式入口證據，非真實操作驗收。
+- 完整靜態及現行視覺契約仍 NOT VERIFIED，FUXA 初始化及運作 DEFERRED；未執行任何測試／建置。詳見 ACCEPTANCE_REPORT.md 第四輪。

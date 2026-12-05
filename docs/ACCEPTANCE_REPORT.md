@@ -112,3 +112,26 @@ Ben Shneiderman 八大黃金法則（https://www.cs.umd.edu/users/ben/goldenrule
 前端視覺、真實 UX、原核准圖比較仍無足夠證據；不得以 CSS 或連結修正宣稱畫面符合。FUXA 初始化/真實運作依本輪指令 DEFERRED。所有實際建置、測試、CI 修復、V14–V16 遷移、Gemini 真實整合、資源與正式部署本輪未執行。
 
 **第五階段整體未通過。** O07/O08 的具體修正已提交，不能再把原本缺少實作的問題當作沒有修正；但尚無足夠證據關閉所有需求與驗收門檻，不標記為全案 PASS，也不進入第六階段。
+
+## 第四輪：原始需求、工作來源及資料持久化（2026-12-05）
+
+起點 2a9ab66，程式基準 2a8bc6e。依指定順序先核對 PROJECT_HANDOFF、EXECUTION_CONTRACT 及現行 UI_UX_SPEC，再追蹤 API、服務、資料約束及例外路徑。發現下列確切實作缺陷並修正，不以既有綠燈或靜態原型充當驗收。
+
+| 缺陷 | 修正及可追溯證據 | 靜態複核範圍 |
+| --- | --- | --- |
+| R06 現場觀察來源不一致 | 0b8456c：MaintenanceService.reviewableReportSources 同時供草稿預填、MaintenanceController.workspace-report-sources、最終交易核對及未核對判斷；REPORT_REQUESTED 依既有 reportContent.ts 分流到補充而非維修正文。 | 同一非空來源集合及雙向核對已確認；真實提交未執行。 |
+| R08 選填欄位無法手動修改 | 0b8456c、2a8bc6e：ReportConfirmForm 可編輯起訖、停機分鐘與診斷回饋；獨立選填區、台灣時間轉 UTC、共用 token 尺寸／焦點；保留原契約的完整分鐘差值驗證。 | 前後端欄位、限制與傳入既有 payload 已核對；畫面未渲染。 |
+| R08/R13 不相關回饋被誤判為提交完成 | eeaaad0：MaintenanceService.feedbackIdForDraft 核對 MR、案件、原確認者、回饋內容及非獨立訊息關聯；新回饋採草稿衍生固定 UUID，兼容符合條件的舊資料；已確認草稿可只續作原回饋。 | 交易內寫入、歷史帳號關聯及確認狀態呼叫點已核對；舊資料實際續作未執行。 |
+| R08 停機數值截斷／溢位 | eeaaad0、2a8bc6e：parseDowntimeMinutes 以精確整數轉換，拒絕負值、小數或溢位；確認起訖及停機差值；前端相同限制。 | 數值驗證與紀錄轉換已核對。 |
+| R11 帳號重建或權限異動後舊授權仍可能使用 | 0b8456c：McpUserScopeRegistry scope/grant 綁帳號 UUID、角色、auth_version 及一次性參數；草稿 token 加 auth_version 驗證，舊短效 token 需重取。 | 指定帳號刪除重建、停用及權限版本 guard 已核對；全部越權競態未實測。 |
+| R10 上傳成功後排程拒絕會刪原文件 | eeaaad0、2a8bc6e：KnowledgeService 在 DB 登記後保留檔案；派送失敗保留舊 READY 或標記 FAILED；SeedDataLoader 共用派送；KnowledgeIndexJob 完成釋放去重，啟動後恢復未完成索引。 | 登記、排程失敗、重啟恢復及單 JVM 同文件排程去重的程式路徑已核對；實際 DB／executor 未執行。 |
+| R10 向量來源混用、模型缺引用 ID | eeaaad0：索引記錄實際設定 model/dimensions，檢索僅比對同 embedding model/dimensions；ChatService 傳入 chunk ID、document ID 及版本。 | 寫入參數、SQL 過濾及模型 context mapping 已核對；真實 embedding 未執行。 |
+| R10 空白表格列及欄位錯位 | eeaaad0：DocumentExtractor 忽略空白列；XLSX 保留空欄位位置。 | PDF/DOCX/XLSX/TXT 入口與 locator 程式已核對；原檔解析未執行。 |
+
+維持原有停機差值規則：第一筆提交曾改為各自驗證，重新對照 EXECUTION_CONTRACT §4 後在 2a8bc6e 恢復，不變更已確認需求。新增程式採既有服務、資料欄位、排程 executor，不新增 migration／服務；僅調整一處既有 seed test 的 constructor mock 以符合依賴，未執行測試。重啟索引恢復採單 JVM 去重，維持既有 MVP 執行架構。
+
+### 範圍結論與仍需證據
+
+- 需求追溯 R01–R18 已建立，第四輪針對 R06/R08/R10/R11/R13 缺陷逐項補正。查閱 workflow 的 request／pending report／accept／review／split／resume／delivery 授權及鎖定入口、DataValidator 的固定數量／FK／時間／歷史分布規則、正式 compose/nginx 的內網與 public 路由限制。此為指定原始碼證據，不代表所有路徑逐分支完成驗證。
+- 未通過的證據門檻仍包含核准 Fluid Workspace 原圖與實際 React 畫面比對、三角色完整互動、實際 DB migration／MCP／Gemini 整合，以及未完成逐條閉環的靜態項目。FUXA 初始化及實際運作依使用者明示 DEFERRED，不列為本輪失敗理由。其他建置、測試、CI workflow 修復、Docker、瀏覽器、部署仍 NOT_RUN。
+- 第五階段總判定：**NOT VERIFIED／未通過完整驗收**。本輪已定位缺陷有對應修正，但不能從局部程式證據推出全站 PASS。不進入第六階段。

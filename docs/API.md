@@ -212,3 +212,10 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - 後端回執終態取得後，只有 current run 的同 run 且更新 sequence 的有效快照可收束；APPLIED 且狀態符合才 OBSERVED。無法核對則仍 PENDING；不自動重送控制命令。舊工業端不支援此協定會保持 PENDING，需同步升級。
 - MR 已建立但案件或新工作來源變更時，保存 MR、回饋及 SUBMISSION_RECOVERED／REVIEW_REQUIRED，事件維持 IN_REPAIR；confirmation.phase COMPLETE 只表示該筆 MR 的提交步驟已收束，不代表案件已排除或結案。用 incidentStatus 和 message 判斷後續工作，另建新一輪成果。RESOLVED 後出現尚未核對的工作來源時，交付拒絕。
 - 本輪未驗真實工業端、未執行 migration 或建置，以上為原始碼契約。
+
+## 第四輪契約補充
+
+- GET workspace-report-sources 與草稿預填及提交使用同一非空本輪來源集合，含 REPORT_REQUESTED；其文字屬現場觀察／補充，不是實際維修正文。
+- 草稿選填 startedAt/finishedAt 為 ISO 時間、downtimeMinutes 為非負 int，兩起訖皆有且停機分鐘有值時需符合完整分鐘差值。feedback helpful/comment 使用既有欄位，確認及續作僅保存原確認內容；不相關回饋不代替本次草稿回饋。
+- 草稿 token 為服務端不透明一次性授權，綁帳號權限版本；舊格式需重新取得。MCP scope/grant 加強不可變帳號 ID 綁定，外部 API 不變。
+- 文件上傳登記成功後，索引排程拒絕保留檔案並記錄可重試狀態；檢索僅使用相同 embedding model/dimensions；未完成的索引可在後端重啟後恢復排程。

@@ -186,3 +186,6 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 
 ### 知識文件完整搜尋（Fluid Workspace）
 `GET /api/knowledge/documents?page=0&size=100&q=...&documentType=...`：選用 q（文件標題、檔名、型號，不區分大小寫的字串包含）及 documentType（類型精確比對），空值不篩選。資料與總數使用同一資料庫條件，原本無篩選的 GET 仍相容；權限及原始文件保留規則不變。
+
+### 草稿工作來源（實作稽核修正）
+草稿 payload 的 `sourceActivityIds` 是已帶入或人工核對的來源 ID，僅供同一草稿追蹤，不是正式根因或結果確認。既有未追蹤草稿顯示待核對來源；正式確認前再次取得本輪來源，不重新覆蓋已整理正文。正文上限統一為 10000 字，補充紀錄為 4000 字，原始工作紀錄不刪除。聊天草稿保存不再提前寫入正式案件根因。

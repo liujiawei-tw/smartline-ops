@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extractExplicitCause, appendReportText, applyReportCandidate } from "../src/lib/reportContent.ts";
+import { extractExplicitCause, appendReportText, applyReportCandidate, reconcileReportSources } from "../src/lib/reportContent.ts";
 
 test("擷取明確根因，不把推測或復機成功當成已確認原因", () => {
   assert.equal(extractExplicitCause("確認馬達過載原因為軸承卡死。已更換軸承。"), "軸承卡死");
@@ -21,4 +21,23 @@ test("採用候選只替換正文，原有結果與補充資料不遺失", () =>
 test("重送同一行不重複累積", () => {
   assert.equal(appendReportText("已檢查設備", "已檢查設備"), "已檢查設備");
   assert.equal(appendReportText("已檢查設備", "已更換軸承"), "已檢查設備\n已更換軸承");
+});
+
+test("新來源只帶入一次，已整理正文不被重建",()=>{
+ const first={id:"a",kind:"NOTE",occurredAt:"2026-12-05T00:00:00Z",payload:{text:"已完成檢查"}};
+ const second={id:"b",kind:"CHECK_RESULT",occurredAt:"2026-12-05T01:00:00Z",payload:{text:"檢查項目：軸承；結果：異常",note:"有異音"}};
+ const third={id:"c",kind:"REPORT_REQUESTED",occurredAt:"2026-12-05T01:00:00Z",payload:{description:"現場有異音"}};
+ const original={sourceActivityIds:["a"],actionTaken:"已完成軸承檢查並記錄",notes:""};
+ const next=reconcileReportSources(original,[first,second,third]);
+ assert.equal(next.actionTaken,"已完成軸承檢查並記錄\n檢查項目：軸承；結果：異常；有異音");
+ assert.equal(next.notes,"現場觀察：現場有異音");
+ assert.deepEqual(next.sourceActivityIds,["a","b","c"]);
+ assert.equal(reconcileReportSources(next,[first,second,third]),next);
+});
+test("舊草稿原文已完整帶入可升級，摘要未能核對時不覆蓋",()=>{
+ const source={id:"a",kind:"NOTE",occurredAt:"2026-12-05T00:00:00Z",payload:{text:"完成測試"}};
+ const exact=reconcileReportSources({actionTaken:"完成測試"},[source],"2026-12-05T01:00:00Z");
+ assert.deepEqual(exact.sourceActivityIds,["a"]);
+ const old={actionTaken:"未完成測試"};
+ assert.equal(reconcileReportSources(old,[source],"2026-12-05T01:00:00Z"),old);
 });

@@ -36,9 +36,13 @@ export function reportSourceText(source: ReportSource): string {
   const text = [main.trim(), note].filter(Boolean).join("；");
   return text && source.kind === "REPORT_REQUESTED" ? "現場觀察：" + text : text;
 }
+export function containsReportSourceText(body: string, text: string): boolean {
+  return ("\n"+body.trim()+"\n").includes("\n"+text.trim()+"\n");
+}
 export function reconcileReportSources(payload: DraftPayload, sources: ReportSource[], legacyCutoff?: string): DraftPayload {
   const ids = new Set(payload.sourceActivityIds || []);
   let action = payload.actionTaken || "", notes = payload.notes || "";
+  let legacyUntracked = false;
   for (const source of sources) {
     if (ids.has(source.id)) continue;
     const text = reportSourceText(source);
@@ -46,12 +50,13 @@ export function reconcileReportSources(payload: DraftPayload, sources: ReportSou
     const observation = source.kind === "REPORT_REQUESTED";
     const body = observation ? notes : action;
     // 舊草稿不含追蹤 ID 時，先前已可能被人工摘要的內容不自動覆蓋；介面另列待核對來源。
-    if (body.includes(text)) { ids.add(source.id); continue; }
-    if (payload.sourceActivityIds === undefined && legacyCutoff && Date.parse(source.occurredAt) <= Date.parse(legacyCutoff)) continue;
+    if (containsReportSourceText(body,text)) { ids.add(source.id); continue; }
+    if (payload.sourceActivityIds === undefined && legacyCutoff && Date.parse(source.occurredAt) <= Date.parse(legacyCutoff)) {legacyUntracked=true;continue;}
     if (observation) notes = appendReportText(notes, text); else action = appendReportText(action, text);
     ids.add(source.id);
   }
-  if (action === (payload.actionTaken || "") && notes === (payload.notes || "") && ids.size === (payload.sourceActivityIds || []).length) return payload;
-  // 舊草稿的未核對來源仍須保留為未追蹤狀態，直到使用者確認。
-  return { ...payload, actionTaken: action, notes, ...(payload.sourceActivityIds !== undefined ? { sourceActivityIds: [...ids] } : {}) };
+  const track = payload.sourceActivityIds !== undefined || !legacyUntracked;
+  if (action === (payload.actionTaken || "") && notes === (payload.notes || "") && (!track || (payload.sourceActivityIds !== undefined && ids.size === payload.sourceActivityIds.length))) return payload;
+  // 舊草稿如無不明來源即可升級追蹤；有疑義時保留舊正文，避免重複帶入。
+  return { ...payload, actionTaken: action, notes, ...(track ? { sourceActivityIds: [...ids] } : {}) };
 }

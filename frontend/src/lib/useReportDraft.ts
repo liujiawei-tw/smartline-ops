@@ -79,6 +79,10 @@ export function useReportDraft(options: Options) {
       generation.current++;
       window.clearTimeout(pendingTimer.current);
       window.clearTimeout(localTimer.current);
+      const current=latest.current;
+      if(current.draft?.id===draft?.id && current.draft && !current.locked && !current.recovering && !current.conflict && savedSnapshot.current!==JSON.stringify({payload:current.payload,acknowledgements:current.acknowledgements})) {
+        void savePendingDraft({id:`${userId}:${incidentId}:${current.draft.id}`,draftId:current.draft.id,userId,incidentId,payload:current.payload as Record<string,unknown>,baseVersion:current.draft.version,basePayload:baseSnapshot.current?.payload as Record<string,unknown>|undefined,baseAcknowledgements:baseSnapshot.current?.acknowledgements,acknowledgements:current.acknowledgements,updatedAt:new Date().toISOString()}).catch(()=>undefined);
+      }
     };
   // Each draft has its own synchronization lifecycle.
   // eslint-disable-next-line react-hooks/exhaustive-deps

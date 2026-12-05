@@ -95,7 +95,7 @@ export async function listPendingDrafts(userId: string) {
   return [...merged.values()].filter((item) => item.userId === userId).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
 }
 
-export async function removePendingDraft(id: string) {
+export async function removePendingDraft(id: string, requirePersistentRemoval = false) {
   draftMemory.delete(id);
   try {
     const db = await database();
@@ -106,7 +106,7 @@ export async function removePendingDraft(id: string) {
       transaction.onerror = () => reject(transaction.error);
       transaction.onabort = () => reject(transaction.error || new Error("草稿暫存更新失敗"));
     });
-  } catch { /* IndexedDB 不可用時，工作階段暫存已移除。 */ }
+  } catch (cause) { if(requirePersistentRemoval)throw cause; /* IndexedDB 不可用時，工作階段暫存已移除。 */ }
 }
 
 function readAll(db: IDBDatabase) {

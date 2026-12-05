@@ -4,6 +4,7 @@ import { api, ApiError } from "../api";
 import { ErrorNotice, LoadingState } from "../components/LoadingState";
 import { ReportConfirmForm } from "../components/maintenance/ReportConfirmForm";
 import { listPending } from "../lib/workspaceOutbox";
+import { LocalReportRecovery } from "../components/maintenance/LocalReportRecovery";
 import { useReportDraft, type DraftAcknowledgements } from "../lib/useReportDraft";
 import { applyReportCandidate, extractExplicitCause, reconcileReportSources, reportSourceText, containsReportSourceText } from "../lib/reportContent";
 import { timeLabel } from "../lib/presentation";
@@ -338,6 +339,9 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     {error && <div className="wrr-error" role="alert"><p>{error}</p>{sync.state === "failed" && <button className="button button-secondary" type="button" onClick={() => void sync.flush()}>重試同步</button>}</div>}
     {notice && <div className="wrr-notice" role="status">{notice}</div>}
     {draft && (submission || draft.recordId) && confirmation?.phase !== "COMPLETE" && <section className="wrr-warning" role="status"><strong>正式紀錄已建立，尚待確認提交完成</strong><p>{confirmation?.message || "目前無法確認剩餘步驟的狀態。原紀錄不會重複建立。"}</p><button type="button" className="button button-primary" disabled={busy || !online} onClick={()=>void recoverSubmission()}>續作原提交</button></section>}
+    {canWrite && <LocalReportRecovery key={`${user.id}:${incidentId}`} userId={user.id} incidentId={incidentId}
+      active={active} currentEditableId={canEditReport && draft?.state==="PENDING" && !draft.recordId ? draft.id : undefined}
+      refreshKey={`${draft?.id || ""}:${draft?.state || ""}:${submission?.id || ""}:${sync.state}`}/>}
     {sync.recovering && <p className="wrr-warning" role="status">正在恢復此裝置尚未同步的內容…</p>}
     {sync.state === "conflict" && sync.conflictDraft && <section className="wrr-conflict"><h3>草稿版本需要核對</h3><p>{sync.conflictDraft.recordId?"正式紀錄已建立，不能覆蓋。請先複製仍需要的本機文字，再選擇保留正式紀錄。":"只有真正衝突或缺少可靠共同基準的內容需要人工核對。比較差異後再選擇，不會自動改變確認結果。"}</p><details open><summary>比較本機與伺服器內容</summary>{Array.from(new Set([...Object.keys(payload), ...Object.keys(sync.conflictDraft.payload)])).filter(key => JSON.stringify(payload[key as keyof DraftPayload]) !== JSON.stringify(sync.conflictDraft!.payload[key as keyof DraftPayload])).map(key => <div key={key}><strong>{draftFieldLabel(key)}</strong><p>本機：{draftFieldValue(key,payload[key as keyof DraftPayload],workflow.linkedAlarms)}</p><p>伺服器：{draftFieldValue(key,sync.conflictDraft!.payload[key as keyof DraftPayload],workflow.linkedAlarms)}</p></div>)}</details><div className="wrr-preview-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void sync.chooseRemote()}>{sync.conflictDraft.recordId?"放棄本機未提交修改":"保留伺服器版本"}</button>{!sync.conflictDraft.recordId&&<button type="button" className="button button-primary" disabled={busy || !online} onClick={() => void sync.chooseLocal()}>保留本機版本並同步</button>}</div></section>}
 

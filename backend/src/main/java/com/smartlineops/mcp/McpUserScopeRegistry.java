@@ -16,7 +16,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -96,8 +95,9 @@ public class McpUserScopeRegistry {
         UserScope scope = scopes.get(scopeToken);
         if (scope == null || !scope.userId().equals(grant.userId()) || !scope.username().equals(grant.username()) || !scope.role().equals(grant.role())
                 || scope.authVersion() != grant.authVersion()) throw ApiException.forbidden("MCP 使用者權限已變更。");
-        return UsernamePasswordAuthenticationToken.authenticated(grant.username(), "mcp-write-grant",
-                List.of(new SimpleGrantedAuthority("ROLE_" + grant.role())));
+        // 交給共用業務服務的身分必須保留 UUID 與 authVersion；不可退化為僅有帳號名稱。
+        var principal = new DatabaseUserDetails(grant.userId(), grant.username(), "mcp-write-grant", grant.role(), true, grant.authVersion());
+        return UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities());
     }
 
     private String randomToken() {

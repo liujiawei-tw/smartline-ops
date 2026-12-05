@@ -1,5 +1,7 @@
 package com.smartlineops.maintenance;
 
+import com.smartlineops.auth.DatabaseUserDetails;
+
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -750,10 +752,7 @@ public class MaintenanceControlService {
     }
 
     private UUID actorId(Authentication authentication) {
-        UUID id = jdbc.query("SELECT id FROM app_users WHERE username=? AND enabled=true",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, authentication.getName());
-        if (id == null) throw ApiException.forbidden("登入帳號已失效，請重新登入。");
-        return id;
+        return DatabaseUserDetails.requireCurrentUserId(jdbc, authentication);
     }
 
     private String username(UUID id) {

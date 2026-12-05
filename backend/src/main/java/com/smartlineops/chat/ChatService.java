@@ -1,5 +1,7 @@
 package com.smartlineops.chat;
 
+import com.smartlineops.auth.DatabaseUserDetails;
+
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -105,7 +107,7 @@ public class ChatService {
 
     @org.springframework.transaction.annotation.Transactional
     public ApiDtos.ChatSessionResponse createSession(ChatSessionCreate request, Authentication authentication) {
-        UUID userId = userId(authentication.getName());
+        UUID userId = userId(authentication);
         String equipmentCode = request == null ? null : blankToNull(request.equipmentCode());
         UUID incidentId = request == null ? null : request.incidentId();
         UUID equipmentId = equipmentCode == null ? null : equipmentId(equipmentCode);
@@ -149,7 +151,7 @@ public class ChatService {
 
     public ApiDtos.PageResponse<ApiDtos.ChatSessionResponse> sessions(Authentication authentication, int page, int size) {
         validatePage(page, size);
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM chat_sessions WHERE user_id=?", Long.class, user);
         List<UUID> ids = jdbcTemplate.query("SELECT id FROM chat_sessions WHERE user_id=? ORDER BY updated_at DESC,id LIMIT ? OFFSET ?",
                 (rs, row) -> rs.getObject(1, UUID.class), user, size, page * size);
@@ -165,7 +167,7 @@ public class ChatService {
         if (!Set.of("asc", "desc").contains(order)) throw ApiException.invalid("對話排序格式不正確。");
         // 舊呼叫保持升冪；前端新入口可先取最近訊息。
         String ordering = "desc".equals(order) ? "created_at DESC,id DESC" : "created_at,id";
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         verifyOwner(sessionId, user);
         Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM chat_messages WHERE session_id=?", Long.class, sessionId);
         List<ApiDtos.ChatMessageListItem> items = jdbcTemplate.query("""
@@ -191,7 +193,7 @@ public class ChatService {
             throw ApiException.invalid("text 必填且不可超過 4,000 字元。");
         }
 
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         SessionState session = sessionState(sessionId, user);
         String equipmentCode = blankToNull(request.equipmentCode()) == null ? session.equipmentCode() : request.equipmentCode().trim();
         if (equipmentCode == null) equipmentCode = findEquipmentCode(request.text());
@@ -1068,7 +1070,7 @@ public class ChatService {
     }
     private void saveUserMessage(UUID sessionId,String text) { jdbcTemplate.update("INSERT INTO chat_messages(id,session_id,role,content,created_at) VALUES (?,?,'USER',?,now())",UUID.randomUUID(),sessionId,text); }
     private void verifyOwner(UUID sessionId,UUID user) { Integer count=jdbcTemplate.queryForObject("SELECT count(*) FROM chat_sessions WHERE id=? AND user_id=?",Integer.class,sessionId,user);if(count==null||count==0)throw ApiException.notFound("找不到此使用者的對話。"); }
-    private UUID userId(String username) { UUID id=jdbcTemplate.query("SELECT id FROM app_users WHERE username=? AND enabled=true",rs->rs.next()?rs.getObject(1,UUID.class):null,username);if(id==null)throw ApiException.notFound("找不到登入使用者。");return id; }
+    private UUID userId(Authentication authentication) { return DatabaseUserDetails.requireCurrentUserId(jdbcTemplate, authentication); }
     private UUID equipmentId(String code) { UUID id=jdbcTemplate.query("SELECT id FROM equipment WHERE code=?",rs->rs.next()?rs.getObject(1,UUID.class):null,code);if(id==null)throw ApiException.notFound("找不到指定設備。");return id; }
     private String equipmentCode(UUID id) { return jdbcTemplate.query("SELECT code FROM equipment WHERE id=?",rs->rs.next()?rs.getString(1):null,id); }
     private String statusLabel(String status) { return switch(status) { case "OPEN" -> "待接手"; case "DIAGNOSING", "IN_REPAIR" -> "處理中"; case "RESOLVED" -> "等待設備交付"; case "CLOSED" -> "已結案"; default -> status; }; }

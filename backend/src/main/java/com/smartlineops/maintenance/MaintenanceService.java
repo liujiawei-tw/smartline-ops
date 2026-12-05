@@ -1,5 +1,7 @@
 package com.smartlineops.maintenance;
 
+import com.smartlineops.auth.DatabaseUserDetails;
+
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -46,7 +48,7 @@ public class MaintenanceService {
 
     /** 草稿優先綁案件跨對話延續；無案件時才限定原對話，且只取本人有效草稿。 */
     public ApiDtos.MaintenanceDraftResponse sessionDraft(UUID sessionId, Authentication authentication) {
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         verifyChatSessionOwner(sessionId, owner);
         UUID id = jdbcTemplate.query("""
                 SELECT d.id
@@ -102,7 +104,7 @@ public class MaintenanceService {
         validateEquipment(request.equipmentCode());
         List<UUID> alarms = parseAlarmIds(request.alarmOccurrenceIds());
         validateAlarmIds(request.equipmentCode(), alarms, false);
-        UUID actor = userId(authentication.getName());
+        UUID actor = userId(authentication);
         UUID incidentId = UUID.randomUUID();
         Instant opened = Instant.now();
         String number = "INC-" + opened.toString().replaceAll("[-:T.Z]", "").substring(0, 8) + "-" + incidentId.toString().substring(0, 8);
@@ -211,7 +213,7 @@ public class MaintenanceService {
                 mineActorId, mineActorId);
     }
 
-    public UUID authenticatedUserId(Authentication authentication) { return userId(authentication.getName()); }
+    public UUID authenticatedUserId(Authentication authentication) { return userId(authentication); }
 
     public ApiDtos.MaintenanceResolveResponse resolveMaintenance(String incident, String record) {
         if ((incident == null) == (record == null)) throw ApiException.invalid("incident 與 record 必須且只能提供一個。");
@@ -326,7 +328,7 @@ public class MaintenanceService {
         if (request == null || request.clientEventId() == null) throw ApiException.invalid("clientEventId 必填。");
         if (request.kind() == null) throw ApiException.invalid("工作紀錄類型必填。");
         if (!Set.of("NOTE", "CHECK_RESULT").contains(request.kind())) throw ApiException.invalid("只允許新增文字紀錄或排查結果。");
-        UUID actor = userId(authentication.getName());
+        UUID actor = userId(authentication);
         Map<String, Object> payload = canonicalActivityPayload(request.kind(), request.payload(), incidentId);
         return transactionTemplate.execute(status -> {
             String incidentStatus = jdbcTemplate.query("SELECT status FROM maintenance_incidents WHERE id=? FOR UPDATE",
@@ -352,7 +354,7 @@ public class MaintenanceService {
     }
 
     public ApiDtos.MaintenanceDraftResponse workspaceDraft(UUID incidentId, Authentication authentication) {
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         ensureIncidentExists(incidentId);
         UUID id = jdbcTemplate.query("""
                 SELECT id FROM maintenance_drafts
@@ -376,7 +378,7 @@ public class MaintenanceService {
     }
 
     public ApiDtos.MaintenanceDraftResponse createWorkspaceDraft(UUID incidentId, Authentication authentication) {
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         return transactionTemplate.execute(status -> {
             List<WorkspaceIncident> incidents = jdbcTemplate.query("""
                     SELECT i.status,e.code AS equipment_code,i.cause_status,i.confirmed_cause
@@ -479,7 +481,7 @@ public class MaintenanceService {
                     "IN_REPAIR".equals(nextStatus) && !"IN_REPAIR".equals(current.status()), Timestamp.from(now),
                     id, current.version());
             if (!current.status().equals(nextStatus)) {
-                insertStateActivity(id, userId(authentication.getName()), current.status(), nextStatus, now);
+                insertStateActivity(id, userId(authentication), current.status(), nextStatus, now);
             }
             if (alarms != null) {
                 jdbcTemplate.update("DELETE FROM incident_fault_events WHERE incident_id=?", id);
@@ -525,7 +527,7 @@ public class MaintenanceService {
                 jdbcTemplate.update("""
                         INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
                         VALUES (?,?,?,'SUBMISSION_RECOVERED',?,?::jsonb)
-                        """, UUID.randomUUID(), incidentId, userId(authentication.getName()), Timestamp.from(Instant.now()),
+                        """, UUID.randomUUID(), incidentId, userId(authentication), Timestamp.from(Instant.now()),
                         json(Map.of("recordId",recordId.toString(),"statusOutcome","REVIEW_REQUIRED",
                                 "summary","正式紀錄已保留，但案件或工作來源已變更；維持維修中，請核對最新工作並建立新一輪成果。")));
                 return incident(incidentId);
@@ -536,7 +538,7 @@ public class MaintenanceService {
             jdbcTemplate.update("""
                     INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
                     VALUES (?,?,?,'STATE_CHANGE',?,?::jsonb)
-                    """, UUID.randomUUID(), incidentId, userId(authentication.getName()), Timestamp.from(now),
+                    """, UUID.randomUUID(), incidentId, userId(authentication), Timestamp.from(now),
                     json(Map.of("from","IN_REPAIR","to","RESOLVED","recordId",recordId.toString())));
             return incident(incidentId);
         });
@@ -587,7 +589,7 @@ public class MaintenanceService {
 
     public String prepareDraftConfirmation(UUID id, Integer version, Integer incidentVersion, Authentication authentication) {
         // 只有草稿所屬使用者能在版本、期限與必填欄位通過檢查後取得高熵確認 token；資料庫只保存雜湊。
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         DraftPrepareResult prepared = transactionTemplate.execute(status -> {
             DraftFull draft = draftFull(id, user, true);
             if ("CONFIRMED".equals(draft.state())) return new DraftPrepareResult(null, false);
@@ -761,7 +763,7 @@ public class MaintenanceService {
     public ApiDtos.MaintenanceRecordResponse recoverUnavailableOwnerSubmission(UUID incidentId, UUID recordId, Authentication authentication) {
         if (!hasRole(authentication,"ENGINEER") && !hasRole(authentication,"ADMIN")) throw ApiException.forbidden("需要工程師權限。");
         if (recordId==null) throw ApiException.invalid("請先核對要續作的正式紀錄。");
-        UUID actor=userId(authentication.getName());
+        UUID actor=userId(authentication);
         return transactionTemplate.execute(tx->{
             jdbcTemplate.queryForObject("SELECT id FROM maintenance_incidents WHERE id=? FOR UPDATE",UUID.class,incidentId);
             ApiDtos.MaintenanceRecordResponse saved=record(recordId);
@@ -791,7 +793,7 @@ public class MaintenanceService {
     }
 
     public ApiDtos.MaintenanceRecordResponse confirmedDraftRecord(UUID draftId, Authentication authentication) {
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         UUID recordId = jdbcTemplate.query("SELECT record_id FROM maintenance_drafts WHERE id=? AND user_id=? AND state='CONFIRMED'",
                 rs -> rs.next() ? rs.getObject(1, UUID.class) : null, draftId, user);
         if (recordId == null) throw ApiException.notFound("找不到已確認的維修草稿。");
@@ -803,7 +805,7 @@ public class MaintenanceService {
             throw ApiException.invalid("回饋至少需要一個有效關聯。");
         }
         if (request.comment() != null && request.comment().length() > 2000) throw ApiException.invalid("comment 不可超過 2,000 字元。");
-        UUID actor = userId(authentication.getName());
+        UUID actor = userId(authentication);
         validateFeedbackLinks(request, authentication);
         UUID id = UUID.randomUUID();
         Instant confirmedAt = Instant.now();
@@ -936,7 +938,7 @@ public class MaintenanceService {
     public void recoverConfirmedFeedback(UUID id, Authentication authentication) {
         if (!hasRole(authentication,"ENGINEER") && !hasRole(authentication,"ADMIN"))
             throw ApiException.forbidden("需要工程師權限。");
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         transactionTemplate.executeWithoutResult(status -> {
             DraftFull draft = draftFull(id, owner, true);
             if (!"CONFIRMED".equals(draft.state()) || draft.recordId()==null)
@@ -996,7 +998,7 @@ public class MaintenanceService {
 
     public ApiDtos.MaintenanceDraftResponse saveChatDraft(UUID sessionId, UUID incidentId, Map<String, Object> changes,
             UUID expectedDraftId, Integer expectedVersion, Authentication authentication) {
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         if (sessionId != null) verifyChatSessionOwner(sessionId, user);
         validateDraftPayload(changes, true);
         Map<String,Object> patch = new LinkedHashMap<>(changes);
@@ -1086,7 +1088,7 @@ public class MaintenanceService {
 
     public ApiDtos.MaintenanceDraftResponse patchDraft(UUID id, int version, Map<String, Object> changes,
             Map<String, Boolean> acknowledgements, Authentication authentication) {
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         return transactionTemplate.execute(status -> {
             // 先鎖案件再鎖草稿，與 MCP 寫入及工作台建立使用同一順序。
             if (changes == null) throw ApiException.invalid("payload 不可為空。");
@@ -1140,7 +1142,7 @@ public class MaintenanceService {
     }
 
     public void deleteDraft(UUID id, Authentication authentication) {
-        UUID user = userId(authentication.getName());
+        UUID user = userId(authentication);
         int updated = jdbcTemplate.update("UPDATE maintenance_drafts SET state='CANCELLED',confirmation_hash=NULL WHERE id=? AND user_id=? AND state='PENDING' AND record_id IS NULL",
                 id, user);
         if (updated == 0) {
@@ -1175,12 +1177,12 @@ public class MaintenanceService {
     }
 
     public ApiDtos.MaintenanceDraftResponse getDraft(UUID id, Authentication authentication) {
-        return draft(id, userId(authentication.getName()));
+        return draft(id, userId(authentication));
     }
 
     public ApiDtos.MaintenanceDraftResponse bindDraftIncident(UUID id, int version, UUID incidentId,
             Authentication authentication) {
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         if (incidentId == null) throw ApiException.invalid("請選擇要關聯的維修事件。");
         return transactionTemplate.execute(status -> {
             jdbcTemplate.queryForObject("SELECT id FROM maintenance_incidents WHERE id=? FOR UPDATE", UUID.class, incidentId);
@@ -1214,7 +1216,7 @@ public class MaintenanceService {
     }
 
     public List<ApiDtos.MaintenanceDraftAlternateResponse> draftAlternates(UUID id, Authentication authentication) {
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         DraftCurrent canonical = draftCurrent(id, owner, false);
         UUID incidentId = parseUuid(readMap(canonical.payload()).get("incidentId"));
         UUID sessionId = jdbcTemplate.query("SELECT session_id FROM maintenance_drafts WHERE id=? AND user_id=?",
@@ -1233,7 +1235,7 @@ public class MaintenanceService {
 
     public ApiDtos.MaintenanceDraftResponse reconcileDraft(UUID id, int version, UUID alternateId, int alternateVersion,
             Map<String, Object> selectedPayload, Map<String, Boolean> acknowledgements, Authentication authentication) {
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         return transactionTemplate.execute(status -> {
             DraftCurrent canonical = draftCurrent(id, owner, true);
             if (!"PENDING".equals(canonical.state()) || !canonical.isCurrent() || canonical.recordId() != null)
@@ -1281,7 +1283,7 @@ public class MaintenanceService {
     }
 
     public ApiDtos.MaintenanceConfirmationResponse confirmationStatus(UUID id, Authentication authentication) {
-        UUID owner = userId(authentication.getName());
+        UUID owner = userId(authentication);
         DraftFull draft = draftFull(id, owner, false);
         ApiDtos.MaintenanceRecordResponse record = draft.recordId() == null ? null : record(draft.recordId());
         UUID incidentId = record == null ? parseUuid(readMap(draft.payload()).get("incidentId")) : record.incidentId();
@@ -1543,11 +1545,8 @@ public class MaintenanceService {
         return id;
     }
 
-    private UUID userId(String username) {
-        UUID id = jdbcTemplate.query("SELECT id FROM app_users WHERE username=? AND enabled=true",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, username);
-        if (id == null) throw ApiException.notFound("找不到登入使用者。");
-        return id;
+    private UUID userId(Authentication authentication) {
+        return DatabaseUserDetails.requireCurrentUserId(jdbcTemplate, authentication);
     }
 
     private void verifyChatSessionOwner(UUID sessionId, UUID userId) {
@@ -1560,7 +1559,7 @@ public class MaintenanceService {
             Integer count = jdbcTemplate.queryForObject("""
                     SELECT count(*) FROM chat_messages m JOIN chat_sessions s ON s.id=m.session_id
                     WHERE m.id=? AND (s.user_id=? OR ?)
-                    """, Integer.class, request.messageId(), userId(authentication.getName()), hasRole(authentication, "ADMIN"));
+                    """, Integer.class, request.messageId(), userId(authentication), hasRole(authentication, "ADMIN"));
             if (count == null || count == 0) throw ApiException.notFound("找不到可回饋的對話訊息。");
         }
         if (request.recordId() != null && jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_records WHERE id=?", Integer.class, request.recordId()) == 0) {

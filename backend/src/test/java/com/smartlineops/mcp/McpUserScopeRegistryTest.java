@@ -43,8 +43,12 @@ class McpUserScopeRegistryTest {
         Map<String,Object> reordered = new LinkedHashMap<>();
         reordered.put("payload", Map.of("actionTaken", "清除異物", "result", "RESOLVED"));
         reordered.put("equipmentCode", "CV-001");
-        assertThat(registry.consumeWriteGrant(grant, scope, "save_maintenance_draft", reordered)
-                .getAuthorities()).extracting(Object::toString).containsExactly("ROLE_ENGINEER");
+        var consumed = registry.consumeWriteGrant(grant, scope, "save_maintenance_draft", reordered);
+        assertThat(consumed.getAuthorities()).extracting(Object::toString).containsExactly("ROLE_ENGINEER");
+        assertThat(consumed.getPrincipal()).isInstanceOf(DatabaseUserDetails.class);
+        var principal = (DatabaseUserDetails) consumed.getPrincipal();
+        assertThat(principal.getUserId()).isEqualTo(((DatabaseUserDetails) authentication.getPrincipal()).getUserId());
+        assertThat(principal.getAuthVersion()).isEqualTo(7L);
         assertThatThrownBy(() -> registry.consumeWriteGrant(grant, scope, "save_maintenance_draft", issued))
                 .isInstanceOf(ApiException.class);
     }

@@ -1,5 +1,7 @@
 package com.smartlineops.knowledge;
 
+import com.smartlineops.auth.DatabaseUserDetails;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -112,7 +114,7 @@ public class KnowledgeService {
             Files.createDirectories(stored.getParent());
             try (var input = file.getInputStream()) { Files.copy(input, stored); }
             String hash = sha256(stored);
-            UUID actor = userId(authentication.getName());
+            UUID actor = userId(authentication);
             Integer version = transactionTemplate.execute(status -> {
                 lockLogicalDocument(logicalId);
                 if (logicalDocumentId != null && !Boolean.TRUE.equals(jdbcTemplate.queryForObject(
@@ -377,11 +379,8 @@ public class KnowledgeService {
         return id;
     }
 
-    private UUID userId(String username) {
-        UUID id = jdbcTemplate.query("SELECT id FROM app_users WHERE username=? AND enabled=true",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, username);
-        if (id == null) throw ApiException.notFound("找不到登入使用者。");
-        return id;
+    private UUID userId(Authentication authentication) {
+        return DatabaseUserDetails.requireCurrentUserId(jdbcTemplate, authentication);
     }
 
     private Path storageRoot() { return Path.of(properties.getIngestion().getStoragePath()).toAbsolutePath().normalize(); }

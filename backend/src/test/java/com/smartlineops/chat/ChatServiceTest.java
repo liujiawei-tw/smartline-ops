@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import com.smartlineops.api.ApiDtos;
+import com.smartlineops.auth.DatabaseUserDetails;
 import com.smartlineops.knowledge.KnowledgeService;
 import com.smartlineops.maintenance.MaintenanceService;
 import com.smartlineops.maintenance.MaintenanceConfirmationService;
@@ -81,14 +82,13 @@ class ChatServiceTest {
     final ObjectProvider<ChatModel> provider = mock(ObjectProvider.class);
     final McpUserScopeRegistry scopes = mock(McpUserScopeRegistry.class);
     final KnowledgeService knowledge = mock(KnowledgeService.class);
-    final varAuth auth = new varAuth();
+    final UUID userId = UUID.randomUUID();
+    final DatabaseUserDetails principal = new DatabaseUserDetails(userId, "engineer", "hash", "ENGINEER", true, 0L);
+    final UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
     ChatService service;
     boolean selectedIncident;
     int presentedDraftVersion = 2;
 
-    static class varAuth extends UsernamePasswordAuthenticationToken {
-        varAuth() { super("engineer", "", List.of(new SimpleGrantedAuthority("ROLE_ENGINEER"))); }
-    }
 
     @BeforeEach
     @SuppressWarnings("unchecked")
@@ -100,6 +100,7 @@ class ChatServiceTest {
         when(maintenance.listIncidents(anyInt(),anyInt(),anyString())).thenReturn(new ApiDtos.PageResponse<>(List.of(),0,100,0,0));
         when(jdbc.query(anyString(), any(ResultSetExtractor.class), any(Object[].class))).thenAnswer(invocation -> {
             String sql = invocation.getArgument(0);
+            if (sql.contains("FROM app_users WHERE id=? AND username=?")) return userId;
             ResultSet rs = mock(ResultSet.class);
             when(rs.next()).thenReturn(true, false);
             when(rs.getObject(anyInt(), eq(UUID.class))).thenReturn(UUID.randomUUID());

@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import java.time.Instant;
 import java.util.*;
 import com.smartlineops.api.ApiDtos;
+import com.smartlineops.auth.DatabaseUserDetails;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.ResultSetExtractor;
@@ -41,7 +42,8 @@ class ChatDiagnosisSessionTest {
             return 1;
         });
         ChatService service = new ChatService(jdbc, null, null, null, null, null, null, null);
-        var auth = new UsernamePasswordAuthenticationToken("engineer", "");
+        var principal = new DatabaseUserDetails(user, "engineer", "hash", "ENGINEER", true, 0L);
+        var auth = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
         var request = new ChatService.ChatSessionCreate("CV-001", null, List.of(first));
         UUID original = service.createSession(request, auth).id();
         assertThat(service.createSession(request, auth).id()).isEqualTo(original);

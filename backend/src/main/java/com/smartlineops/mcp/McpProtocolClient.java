@@ -40,6 +40,17 @@ public class McpProtocolClient {
         return withClient(userScope, client -> client.listTools().tools().stream().map(McpSchema.Tool::name).toList());
     }
 
+    /** 取得真實 MCP schema，而非以問題文字猜測工具。 */
+    public List<Map<String, Object>> listToolDefinitions(String userScope) {
+        return withClient(userScope, client -> client.listTools().tools().stream().map(tool -> {
+            Map<String, Object> definition = new LinkedHashMap<>();
+            definition.put("name", tool.name());
+            definition.put("description", tool.description());
+            definition.put("inputSchema", objectMapper.convertValue(tool.inputSchema(), new TypeReference<Map<String, Object>>() { }));
+            return definition;
+        }).toList());
+    }
+
     public ToolCallResult call(String userScope, String toolName, Map<String, Object> arguments) {
         long started = System.nanoTime();
         ToolCallResult result = withClient(userScope, client -> {

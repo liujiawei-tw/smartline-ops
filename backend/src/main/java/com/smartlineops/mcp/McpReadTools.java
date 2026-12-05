@@ -22,12 +22,77 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 @Component
-@RequiredArgsConstructor
+@RequiredArgsConstructor(onConstructor_ = @org.springframework.beans.factory.annotation.Autowired)
 public class McpReadTools {
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final MonitoringService monitoringService;
+    private final com.smartlineops.maintenance.MaintenanceWorkflowService workflowService;
+    private final McpUserScopeRegistry scopeRegistry;
+
+    public McpReadTools(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper, MonitoringService monitoringService) {
+        this(jdbcTemplate, objectMapper, monitoringService, null, null);
+    }
+
+    @McpTool(name = "get_maintenance_workflow", description = "查詢指定維修事件的當前進度、設備交付條件及阻擋事項；不會操作設備或結案。", generateOutputSchema = true)
+    public Map<String, Object> getMaintenanceWorkflow(
+            @McpToolParam(description = "已知事件 UUID") String incidentId,
+            @McpToolParam(description = "後端注入的唯讀使用者 scope") String userScope) {
+        UUID id;
+        try { id = UUID.fromString(incidentId); } catch (Exception ex) { throw ApiException.invalid("incidentId 必須為事件 UUID。"); }
+        var auth = scopeRegistry.readAuthentication(userScope);
+        var result = workflowService.workflow(id, auth);
+        return output(result, List.of("incident:" + id), Instant.now(), List.of());
+    }
+
+    @McpTool(name = "list_maintenance_records", description = "精確查詢正式維修歷史，按確認時間由新到舊，回傳總數及分頁；不是相似案例。可指定設備、型號、案件、結果、時間或正文搜尋。", generateOutputSchema = true)
+    public Map<String, Object> listMaintenanceRecords(
+            @McpToolParam(required = false, description = "精確設備代碼") String equipmentCode,
+            @McpToolParam(required = false, description = "精確型號代碼") String modelCode,
+            @McpToolParam(required = false, description = "事件 UUID 或 INC 編號") String incidentId,
+            @McpToolParam(required = false, description = "RESOLVED、PARTIAL、FAILED 或 UNKNOWN") String result,
+            @McpToolParam(required = false, description = "確認時間起點 ISO 8601 含時區，含起點") String from,
+            @McpToolParam(required = false, description = "確認時間終點 ISO 8601 含時區，不含終點") String to,
+            @McpToolParam(required = false, description = "維修正文、補充紀錄或紀錄編號的文字搜尋") String query,
+            @McpToolParam(required = false, description = "頁碼從 0 開始，預設 0") Integer page,
+            @McpToolParam(required = false, description = "每頁 1 至 20 筆，預設 5") Integer limit) {
+        int size = limit == null ? 5 : limit, index = page == null ? 0 : page;
+        if (size < 1 || size > 20 || index < 0 || index > 10000) throw ApiException.invalid("分頁超出範圍。");
+        if (result != null && !Set.of("RESOLVED","PARTIAL","FAILED","UNKNOWN").contains(result)) throw ApiException.invalid("結果格式不正確。");
+        if (query != null && query.length() > 120) throw ApiException.invalid("搜尋文字不可超過 120 字。");
+        java.sql.Timestamp start = queryTime(from), end = queryTime(to);
+        if (start != null && end != null && !start.before(end)) throw ApiException.invalid("時間起點須早於終點。");
+        String keyword = query == null || query.isBlank() ? null : query.trim().toLowerCase(java.util.Locale.ROOT);
+        String where = """
+                 FROM maintenance_records r JOIN equipment e ON e.id=r.equipment_id
+                 JOIN equipment_models m ON m.id=e.model_id JOIN maintenance_incidents i ON i.id=r.incident_id
+                 WHERE (?::varchar IS NULL OR e.code=?) AND (?::varchar IS NULL OR m.code=?)
+                   AND (?::varchar IS NULL OR i.id::text=? OR lower(i.incident_no)=lower(?))
+                   AND (?::varchar IS NULL OR r.result=?) AND (?::timestamptz IS NULL OR r.confirmed_at>=?)
+                   AND (?::timestamptz IS NULL OR r.confirmed_at<?)
+                   AND (?::varchar IS NULL OR strpos(lower(r.record_no),?)>0 OR strpos(lower(r.action_taken),?)>0
+                     OR strpos(lower(COALESCE(r.report_notes,'')),?)>0 OR strpos(lower(COALESCE(r.confirmed_cause,'')),?)>0)
+                """;
+        Object[] args = {equipmentCode,equipmentCode,modelCode,modelCode,incidentId,incidentId,incidentId,
+                result,result,start,start,end,end,keyword,keyword,keyword,keyword,keyword};
+        Long count = jdbcTemplate.queryForObject("SELECT count(*)" + where, Long.class, args);
+        List<Object> paged = new ArrayList<>(java.util.Arrays.asList(args)); paged.add(size); paged.add((long) index * size);
+        List<Map<String,Object>> rows = jdbcTemplate.queryForList("""
+                SELECT r.id,r.record_no,r.incident_id,i.incident_no,e.code AS equipment_code,m.code AS model_code,
+                       r.action_taken,r.report_notes,r.result,r.confirmed_at,r.downtime_minutes,r.cause_status,r.confirmed_cause
+                """ + where + " ORDER BY r.confirmed_at DESC,r.id ASC LIMIT ? OFFSET ?", paged.toArray());
+        long total = count == null ? 0L : count;
+        return output(Map.of("records",rows,"page",index,"limit",size,"total",total,"hasMore",(long)(index+1)*size<total),
+                rows.stream().map(row -> "record:" + row.get("id")).toList(), Instant.now(),
+                rows.isEmpty() ? List.of("沒有符合條件的正式維修紀錄。") : List.of());
+    }
+
+    private java.sql.Timestamp queryTime(String value) {
+        if (value == null || value.isBlank()) return null;
+        try { return java.sql.Timestamp.from(java.time.OffsetDateTime.parse(value).toInstant()); }
+        catch (Exception ex) { throw ApiException.invalid("時間須為含時區的 ISO 8601。"); }
+    }
 
     @McpTool(name = "list_production_lines", description = "列出產線與設備即時狀態，可選擇特定產線。", generateOutputSchema = true)
     public Map<String, Object> listProductionLines(@McpToolParam(required = false, description = "產線代碼") String lineCode) {
@@ -56,12 +121,15 @@ public class McpReadTools {
         if ((equipmentCode == null || equipmentCode.isBlank()) && (lineCode == null || lineCode.isBlank())) {
             throw ApiException.invalid("必須指定 equipmentCode 或 lineCode。");
         }
-        List<ApiDtos.AlarmResponse> alarms = monitoringService.alarms("ACTIVE", lineCode, 0, 50).items();
+        List<ApiDtos.AlarmResponse> alarms;
         if (equipmentCode != null && !equipmentCode.isBlank()) {
-            monitoringService.equipment(equipmentCode);
-            alarms = alarms.stream().filter(alarm -> equipmentCode.equals(alarm.equipmentCode())).toList();
-        }
-        return output(alarms, alarms.stream().map(alarm -> "alarm:" + alarm.occurrenceId()).toList(), Instant.now(), List.of());
+            var equipment = monitoringService.equipment(equipmentCode);
+            alarms = equipment.activeAlarms();
+            if (lineCode != null && !lineCode.isBlank() && !monitoringService.lines().lines().stream().anyMatch(line -> line.code().equals(lineCode)
+                    && line.equipment().stream().anyMatch(item -> item.code().equals(equipmentCode)))) alarms = List.of();
+        } else alarms = monitoringService.alarms("ACTIVE", lineCode, 0, 50).items();
+        return output(alarms, alarms.stream().map(alarm -> "alarm:" + alarm.occurrenceId()).toList(), Instant.now(),
+                alarms.size() >= 50 ? List.of("結果可能截斷；不可據此推算全廠總數。") : List.of());
     }
 
     @McpTool(name = "get_equipment_telemetry", description = "取得設備最近 1 至 60 分鐘的取樣；不回傳無上限資料。", generateOutputSchema = true)
@@ -183,7 +251,7 @@ public class McpReadTools {
         catch (Exception exception) { throw new IllegalStateException(label + "格式不正確。", exception); }
     }
 
-    @McpTool(name = "find_similar_maintenance_records", description = "依型號與警報代碼查詢最多五筆歷史維修案例。", generateOutputSchema = true)
+    @McpTool(name = "find_similar_maintenance_records", description = "依型號與警報相似度查詢最多五筆歷史維修案例；query 為選填正文文字條件，不是精確設備的最近紀錄。", generateOutputSchema = true)
     public Map<String, Object> findSimilarMaintenanceRecords(
             @McpToolParam(required = false, description = "設備代碼") String equipmentCode,
             @McpToolParam(required = false, description = "設備型號代碼") String modelCode,
@@ -204,6 +272,8 @@ public class McpReadTools {
         if (codes != null && codes.size() > 10) throw ApiException.invalid("codes 不可超過 10 個。");
         int maxResults = limit == null ? 5 : limit;
         if (maxResults < 1 || maxResults > 5) throw ApiException.invalid("limit 必須介於 1 到 5。");
+        String keyword = query == null || query.isBlank() ? null : query.trim().toLowerCase(java.util.Locale.ROOT);
+        if (keyword != null && keyword.length() > 120) throw ApiException.invalid("搜尋文字不可超過 120 字。");
         List<Map<String, Object>> rows = jdbcTemplate.queryForList("""
                 SELECT r.id,r.record_no,r.cause_status,r.confirmed_cause,r.action_taken,r.report_notes,r.result,r.downtime_minutes,
                        r.confirmed_at,e.code AS equipment_code,m.code AS model_code,
@@ -212,13 +282,14 @@ public class McpReadTools {
                            WHERE rf.maintenance_record_id=r.id),'[]'::jsonb) AS codes
                   FROM maintenance_records r JOIN equipment e ON e.id=r.equipment_id
                   JOIN equipment_models m ON m.id=e.model_id
-                 WHERE m.code=? ORDER BY r.confirmed_at DESC,r.id ASC LIMIT 300
-                """, resolvedModel);
+                 WHERE m.code=? AND (?::varchar IS NULL OR strpos(lower(r.action_taken),?)>0
+                   OR strpos(lower(COALESCE(r.report_notes,'')),?)>0 OR strpos(lower(COALESCE(r.confirmed_cause,'')),?)>0)
+                 ORDER BY r.confirmed_at DESC,r.id ASC LIMIT 300
+                """, resolvedModel, keyword, keyword, keyword, keyword);
         Set<String> requestedCodes = codes == null ? Set.of() : new HashSet<>(codes);
         for (Map<String, Object> row : rows) {
             List<String> rowCodes = parseStringList(row.get("codes"));
             int score = 100 + (int) rowCodes.stream().filter(requestedCodes::contains).count() * 10;
-            if ("CONFIRMED".equals(row.get("cause_status"))) score += 5;
             if (equipmentCode != null && equipmentCode.equals(row.get("equipment_code"))) score += 3;
             row.put("similarityScore", score);
             row.put("codes", rowCodes);

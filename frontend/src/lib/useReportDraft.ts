@@ -247,6 +247,12 @@ export function useReportDraft(options: Options) {
       try {
         const remote=await api.draft(local.draft.id);
         if(generation.current!==currentGeneration||latest.current.draft?.id!==local.draft.id)return null;
+        if(remote.recordId){
+          // record_id 可先於狀態切換寫入，版本未必變更；正式紀錄已存在時立即轉為唯讀。
+          latest.current={...latest.current,draft:remote,locked:true};
+          onDraft(remote);onPayload(remote.payload);onAcknowledgements(ackOf(remote));
+          setState("saved");setSyncError("");return remote;
+        }
         if(remote.version===local.draft.version&&remote.state===local.draft.state)return remote;
         const newest=latest.current;
         const base=baseSnapshot.current;

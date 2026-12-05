@@ -216,6 +216,7 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
         toolTrace: reply.toolTrace,
         createdAt: new Date().toISOString(),
       }]);
+      if (activeSession.current === activeId && !reply.draft) { setDraft(null); setConfirmation(null); }
       if (activeSession.current === activeId && reply.draft && canConfirm) {
         const nextDraft = { ...reply.draft, payload: { ...reply.draft.payload, causeStatus: reply.draft.payload.causeStatus ?? "UNCONFIRMED", result: reply.draft.payload.result ?? "UNKNOWN" } };
         setDraft(nextDraft);
@@ -240,8 +241,9 @@ export function AssistantPage({ user, embeddedContext, onSaveWorkNote, onReviewD
   const saveDraft = async () => {
     if (!draft) return;
     setDraftBusy(true); setError("");
-    try { setDraft(await api.chat.updateDraft(draft.id, draft.version, draft.payload)); setNotice("草稿已更新，尚未建立正式維修紀錄。"); }
-    catch (cause) { setError(messageFor(cause)); }
+    const session = activeSession.current;
+    try { const saved = await api.chat.updateDraft(draft.id, draft.version, draft.payload); if(activeSession.current===session){setDraft(saved);setNotice("草稿已更新，尚未建立正式維修紀錄。");} }
+    catch (cause) { if(activeSession.current===session)setError(messageFor(cause)); }
     finally { setDraftBusy(false); }
   };
 

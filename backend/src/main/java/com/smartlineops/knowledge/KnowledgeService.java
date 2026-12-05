@@ -162,7 +162,8 @@ public class KnowledgeService {
         if (document == null) throw ApiException.notFound("找不到指定知識文件。");
         try {
             if (!embeddingService.available()) throw ApiException.unavailable("尚未設定 Gemini API Key，知識索引目前無法使用。");
-            updateStatus(id, "PARSING", null);
+            // 重建 READY 文件時，既有向量保留可讀直到新索引交易成功。
+            if (!"READY".equals(document.status())) updateStatus(id, "PARSING", null);
             List<DocumentExtractor.TextBlock> blocks = documentExtractor.extract(Path.of(document.storagePath()), document.filename());
             int extractedCharacters = blocks.stream().mapToInt(block -> block.text().length()).sum();
             int maxExtractedCharacters = properties.getIngestion().getMaxExtractedCharacters();
@@ -171,11 +172,16 @@ public class KnowledgeService {
             }
             List<ChunkDraft> chunks = chunk(blocks);
             if (chunks.isEmpty()) throw new IllegalArgumentException("文件沒有可建立索引的內容。");
-            updateStatus(id, "EMBEDDING", null);
+            if (!"READY".equals(document.status())) updateStatus(id, "EMBEDDING", null);
             List<float[]> vectors = embeddingService.embedDocuments(chunks.stream().map(ChunkDraft::content).toList());
             if (vectors.size() != chunks.size()) throw new IllegalStateException("embedding 數量與文件分塊不一致。");
             // 新版分塊與 current_version 切換放在同一交易；失敗時舊版仍是唯一可檢索版本。
             transactionTemplate.executeWithoutResult(status -> {
+                // 與版本新增共用 logical document 鎖；停用及新版完成不能被較慢的舊索引覆蓋。
+                lockLogicalDocument(document.logicalDocumentId());
+                String currentStatus = jdbcTemplate.query("SELECT status FROM knowledge_documents WHERE id=? FOR UPDATE",
+                        rs -> rs.next() ? rs.getString(1) : null, id);
+                if (currentStatus == null || "INACTIVE".equals(currentStatus)) return;
                 jdbcTemplate.update("DELETE FROM document_chunks WHERE document_id=?", id);
                 for (int index = 0; index < chunks.size(); index++) {
                     ChunkDraft chunk = chunks.get(index);
@@ -187,9 +193,16 @@ public class KnowledgeService {
                             json(Map.of("documentType", document.documentType(), "modelCode", document.modelCode() == null ? "" : document.modelCode(),
                                     "synthetic", document.synthetic())), vectorLiteral(vectors.get(index)));
                 }
-                jdbcTemplate.update("UPDATE knowledge_documents SET current_version=false WHERE logical_document_id=? AND id<>? AND current_version=true",
-                        document.logicalDocumentId(), id);
-                jdbcTemplate.update("UPDATE knowledge_documents SET status='READY',current_version=true,error_summary=NULL WHERE id=?", id);
+                boolean newerReady = Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                        SELECT EXISTS (SELECT 1 FROM knowledge_documents
+                         WHERE logical_document_id=? AND current_version=true AND status='READY'
+                           AND version>(SELECT version FROM knowledge_documents WHERE id=?))
+                        """, Boolean.class, document.logicalDocumentId(), id));
+                if (!newerReady) {
+                    jdbcTemplate.update("UPDATE knowledge_documents SET current_version=false WHERE logical_document_id=? AND id<>? AND current_version=true",
+                            document.logicalDocumentId(), id);
+                }
+                jdbcTemplate.update("UPDATE knowledge_documents SET status='READY',current_version=?,error_summary=NULL WHERE id=?", !newerReady, id);
             });
         } catch (Exception exception) {
             markFailed(id, safeError(exception), document.status());

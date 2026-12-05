@@ -622,6 +622,8 @@ public class MaintenanceService {
             if (separator >= 0 && !String.valueOf(lockedVersion).equals(confirmationToken.substring(separator + 1)))
                 throw ApiException.conflict("案件已更新，請重新核對維修成果。");
             // 所有提交入口均受同一案件鎖保護；前端按鈕停用不是安全邊界。
+            UUID controlledEquipment = jdbcTemplate.queryForObject("SELECT equipment_id FROM maintenance_incidents WHERE id=?", UUID.class, incidentId);
+            jdbcTemplate.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))", rs -> null, "equipment-control:"+controlledEquipment);
             Boolean controlPending = jdbcTemplate.queryForObject("""
                     SELECT EXISTS (SELECT 1 FROM maintenance_activity a
                       JOIN maintenance_incidents i ON i.id=a.incident_id
@@ -1187,6 +1189,9 @@ public class MaintenanceService {
         if (request.startedAt() != null && request.finishedAt() != null && request.finishedAt().isBefore(request.startedAt())) {
             throw ApiException.invalid("finishedAt 不可早於 startedAt。");
         }
+        if (request.startedAt() != null && request.finishedAt() != null && request.downtimeMinutes() != null
+                && java.time.Duration.between(request.startedAt(), request.finishedAt()).toMinutes() != request.downtimeMinutes())
+            throw ApiException.invalid("停機分鐘數須與起訖時間差一致（取完整分鐘）。");
         parseAlarmIds(request.alarmOccurrenceIds());
         if (request.notes() != null && request.notes().length() > 4000) throw ApiException.invalid("notes 不可超過 4,000 字元。");
     }
@@ -1288,11 +1293,13 @@ public class MaintenanceService {
     }
 
     private void linkIncidentAlarms(UUID incidentId, UUID equipmentId, List<UUID> occurrences, Instant linkedAt) {
-        for (UUID occurrence : occurrences) {
+        for (UUID occurrence : occurrences.stream().sorted().toList()) {
             UUID eventId = faultEventId(occurrence);
-            UUID existingIncident = jdbcTemplate.query("SELECT incident_id FROM fault_events WHERE id=?",
+            UUID existingIncident = jdbcTemplate.query("SELECT incident_id FROM fault_events WHERE id=? FOR UPDATE",
                     rs -> rs.next() ? rs.getObject(1, UUID.class) : null, eventId);
             if (existingIncident != null && !existingIncident.equals(incidentId)) throw ApiException.conflict("警報已關聯至其他事件。");
+            if (equipmentId != null && !equipmentId.equals(jdbcTemplate.queryForObject("SELECT equipment_id FROM fault_events WHERE id=?", UUID.class,eventId)))
+                throw ApiException.invalid("警報與案件設備不一致。");
             jdbcTemplate.update("INSERT INTO incident_fault_events(incident_id,fault_event_id,linked_at) VALUES (?,?,?) ON CONFLICT DO NOTHING",
                     incidentId, eventId, Timestamp.from(linkedAt));
             jdbcTemplate.update("UPDATE fault_events SET incident_id=? WHERE id=? AND incident_id IS NULL", incidentId, eventId);

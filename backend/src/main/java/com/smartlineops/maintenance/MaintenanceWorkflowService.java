@@ -580,9 +580,17 @@ public class MaintenanceWorkflowService {
             ApiDtos.MaintenanceRecordResponse record = maintenance.getRecord(request.recordId());
             if (!"RESOLVED".equals(record.result())) throw ApiException.conflict("最新維修成果尚未標記為已排除，不能結案。");
 
+            UUID equipmentId = jdbc.query("SELECT equipment_id FROM maintenance_incidents WHERE id=?",
+                    rs -> rs.next() ? rs.getObject(1, UUID.class) : null, incidentId);
+            // 交付與不同案件的同設備控制預留採用同一把交易鎖。
+            jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?,0))",rs -> null,"equipment-control:"+equipmentId);
             if (controlService.refreshPendingForWorkflow(incidentId, incident.equipmentCode())) {
                 throw ApiException.conflict("設備控制命令尚待新快照確認；請先查看最新設備狀態，再確認交付。");
             }
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                    SELECT EXISTS (SELECT 1 FROM maintenance_drafts WHERE record_id=? AND state<>'CONFIRMED')
+                    """, Boolean.class, latestRecord)))
+                throw ApiException.conflict("正式紀錄尚有提交步驟待完成，請先完成原提交。");
 
             // Industrial snapshots and final delivery are serialized on this existing global run row.
             jdbc.queryForObject("SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE",
@@ -716,12 +724,12 @@ public class MaintenanceWorkflowService {
         UUID equipmentId = jdbc.query("SELECT id FROM equipment WHERE code=?",
                 rs -> rs.next() ? rs.getObject(1, UUID.class) : null, equipmentCode);
         if (equipmentId == null) return null;
-        List<EquipmentStatusRow> rows = jdbc.query("SELECT operating_state,observed_at,received_at,run_id,sequence FROM equipment_status WHERE equipment_id=?"
+        List<EquipmentStatusRow> rows = jdbc.query("SELECT operating_state,observed_at,received_at,run_id,sequence,COALESCE(run_id=(SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1),false) AS current_run FROM equipment_status WHERE equipment_id=?"
                 + (lock ? " FOR UPDATE" : ""), (rs, row) -> {
             Timestamp received = rs.getTimestamp("received_at");
             Timestamp observed = rs.getTimestamp("observed_at");
             if (received == null) return null;
-            boolean fresh = !MonitoringService.staleSnapshot(observed == null ? null : observed.toInstant(), received.toInstant());
+            boolean fresh = rs.getBoolean("current_run") && !MonitoringService.staleSnapshot(observed == null ? null : observed.toInstant(), received.toInstant());
             UUID runId = rs.getObject("run_id", UUID.class);
             long sequence = rs.getLong("sequence");
             String identity = (runId == null ? "" : runId.toString()) + ":" + sequence;

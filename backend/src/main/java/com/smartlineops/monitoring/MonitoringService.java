@@ -38,7 +38,8 @@ public class MonitoringService {
                 "SELECT id, code, name FROM production_lines ORDER BY sort_order, code",
                 (lineRs, row) -> new ApiDtos.LineSummary(lineRs.getObject("id", UUID.class),
                         lineRs.getString("code"), lineRs.getString("name"), equipmentForLine(lineRs.getString("code"))));
-        Instant observedAt = jdbcTemplate.queryForObject("SELECT max(observed_at) FROM equipment_status", Instant.class);
+        Instant observedAt = jdbcTemplate.query("SELECT max(observed_at) FROM equipment_status",
+                rs -> rs.next() && rs.getTimestamp(1) != null ? rs.getTimestamp(1).toInstant() : null);
         return new ApiDtos.LineListResponse(lines, observedAt);
     }
 
@@ -46,6 +47,7 @@ public class MonitoringService {
         List<ApiDtos.EquipmentDetails> result = jdbcTemplate.query("""
                 SELECT e.id, e.code, e.name, l.code AS line_code, m.code AS model_code,
                        s.operating_state, s.metrics, s.observed_at, s.received_at,
+                       COALESCE(s.run_id=(SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1),false) AS current_run,
                        up.code AS upstream_code,
                        (SELECT count(*) FROM fault_events f WHERE f.equipment_id=e.id AND f.status='ACTIVE') AS active_count,
                        COALESCE((SELECT jsonb_agg(fc.code ORDER BY fc.code) FROM fault_events f
@@ -62,7 +64,7 @@ public class MonitoringService {
                 """, (rs, row) -> {
             Instant observed = rs.getTimestamp("observed_at") == null ? null : rs.getTimestamp("observed_at").toInstant();
             Instant received = rs.getTimestamp("received_at") == null ? null : rs.getTimestamp("received_at").toInstant();
-            boolean stale = staleSnapshot(observed, received);
+            boolean stale = !rs.getBoolean("current_run") || staleSnapshot(observed, received);
             String state = stale ? "OFFLINE" : rs.getString("operating_state");
             List<String> codes = stringList(rs.getObject("alarm_codes"));
             return new ApiDtos.EquipmentDetails(rs.getObject("id", UUID.class), rs.getString("code"),
@@ -118,6 +120,7 @@ public class MonitoringService {
         return jdbcTemplate.query("""
                 SELECT e.id,e.code,e.name,l.code AS line_code,m.code AS model_code,
                        COALESCE(s.operating_state,'OFFLINE') AS operating_state,s.observed_at,s.received_at,
+                       COALESCE(s.run_id=(SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1),false) AS current_run,
                        (SELECT count(*) FROM fault_events f WHERE f.equipment_id=e.id AND f.status='ACTIVE') AS active_count,
                        COALESCE((SELECT jsonb_agg(fc.code ORDER BY fc.code) FROM fault_events f
                          JOIN fault_codes fc ON fc.id=f.fault_code_id WHERE f.equipment_id=e.id AND f.status='ACTIVE'), '[]'::jsonb) AS alarm_codes,
@@ -130,7 +133,7 @@ public class MonitoringService {
                  WHERE l.code=? ORDER BY e.position,e.code
                 """, (rs, row) -> {
             Instant received = instant(rs, "received_at");
-            boolean stale = staleSnapshot(instant(rs, "observed_at"), received);
+            boolean stale = !rs.getBoolean("current_run") || staleSnapshot(instant(rs, "observed_at"), received);
             return new ApiDtos.EquipmentSummary(rs.getObject("id", UUID.class), rs.getString("code"), rs.getString("name"),
                     rs.getString("line_code"), rs.getString("model_code"), stale ? "OFFLINE" : rs.getString("operating_state"),
                     rs.getString("alarm_level"), rs.getInt("active_count"), stringList(rs.getObject("alarm_codes")),

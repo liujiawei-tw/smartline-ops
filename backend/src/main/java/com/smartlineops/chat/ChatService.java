@@ -479,7 +479,9 @@ public class ChatService {
                             }
                         }
                     } else if ("CONFIRM_ALARM_CLEAR".equals(operation)) {
-                        if (pendingAlarmPreview.isEmpty()) {
+                        if (pendingAlarmPreview.isEmpty() || !java.util.Objects.equals(code, text(pendingAlarmPreview.get("equipmentCode")))
+                                || (target != null && nonBlankPreviewIncident(pendingAlarmPreview)
+                                    && !target.equals(uuid(pendingAlarmPreview.get("incidentId"))))) {
                             result.put("type","NEEDS_INFO");
                             result.put("text","目前沒有待確認的警報解除預覽。請重新告訴我要解除哪台設備的哪些警報。");
                         } else {
@@ -1027,6 +1029,11 @@ public class ChatService {
                 .stream().toList().reversed();
     }
     /** 只承接最近一則仍有效的伺服器預覽；使用者下一句非確認回覆後不再帶入舊預覽。 */
+    private boolean nonBlankPreviewIncident(Map<String,Object> preview) {
+        String value = text(preview.get("incidentId"));
+        return value != null && !value.isBlank();
+    }
+
     private Map<String,Object> pendingAlarmClearPreview(UUID sessionId, UUID owner) {
         List<String> rows = jdbcTemplate.query("""
                 SELECT m.structured_result::text FROM chat_messages m

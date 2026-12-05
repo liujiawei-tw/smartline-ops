@@ -672,22 +672,93 @@ public class MaintenanceService {
             if ("CONFIRMED".equals(draft.state())) throw ApiException.forbidden("草稿確認 token 已使用。");
             verifyDraftConfirmation(draft, version, confirmationToken);
             if (draft.recordId() == null) throw ApiException.conflict("維修紀錄尚未建立。");
-            Map<String, Object> payload = readMap(draft.payload());
-            Object feedbackValue = payload.get("feedback");
-            UUID feedbackId = null;
-            if (feedbackValue instanceof Map<?, ?> feedback && (feedback.get("helpful") != null || nonBlank(text(feedback.get("comment"))))) {
+            return finalizePersistedDraftFeedback(draft);
+        });
+    }
+
+    // 只能完成已持久化 MR 所對應的原始回饋，不能變更正文、根因、來源或原確認者。
+    private UUID finalizePersistedDraftFeedback(DraftFull draft) {
+        if (draft.recordId() == null) throw ApiException.conflict("維修紀錄尚未建立。");
+        ApiDtos.MaintenanceRecordResponse persisted = record(draft.recordId());
+        Map<String,Object> payload = readMap(draft.payload());
+        if (!persisted.incidentId().equals(parseUuid(payload.get("incidentId"))))
+            throw ApiException.conflict("正式紀錄與原確認資料不一致，無法自動續作。");
+        Object feedbackValue = payload.get("feedback");
+        UUID feedbackId = null;
+        if (feedbackValue instanceof Map<?,?> feedback && (feedback.get("helpful") != null || nonBlank(text(feedback.get("comment"))))) {
+            feedbackId = feedbackIdForDraft(draft);
+            if (feedbackId == null) {
+                insertFeedback(null, draft.recordId(), persisted.incidentId(),
+                        feedback.get("helpful") instanceof Boolean value ? value : null, text(feedback.get("comment")), draft.userId());
                 feedbackId = feedbackIdForDraft(draft);
-                if (feedbackId == null) {
-                    UUID incident = UUID.fromString(text(payload.get("incidentId")));
-                    insertFeedback(null, draft.recordId(), incident,
-                            feedback.get("helpful") instanceof Boolean value ? value : null,
-                            text(feedback.get("comment")), draft.userId());
-                    feedbackId = feedbackIdForDraft(draft);
-                }
+                // 永久刪除帳號的原確認者身分由既有歷史關聯保留，而不是冒名記為接管者。
+                if (draft.userId()==null && feedbackId!=null) jdbcTemplate.update("""
+                        INSERT INTO deleted_user_references(deleted_user_id,table_name,column_name,row_id)
+                        SELECT deleted_user_id,'diagnosis_feedback','submitted_by',?
+                          FROM deleted_user_references WHERE table_name='maintenance_drafts' AND column_name='user_id' AND row_id=?
+                        ON CONFLICT DO NOTHING
+                        """,feedbackId,draft.id());
             }
-            jdbcTemplate.update("UPDATE maintenance_drafts SET state='CONFIRMED',confirmation_hash=NULL WHERE id=? AND state='PENDING' AND version=?",
-                    draftId, version);
-            return feedbackId;
+        }
+        jdbcTemplate.update("UPDATE maintenance_drafts SET state='CONFIRMED',confirmation_hash=NULL WHERE id=? AND record_id=?",
+                draft.id(),draft.recordId());
+        return feedbackId;
+    }
+
+    /** 只提供既有正式 MR 摘要，不讓其他帳號讀取或修改私有草稿。 */
+    public ApiDtos.MaintenanceRecordResponse unavailableOwnerSubmission(UUID incidentId, Authentication authentication) {
+        if (!hasRole(authentication,"ENGINEER") && !hasRole(authentication,"ADMIN")) throw ApiException.forbidden("需要工程師權限。");
+        ensureIncidentExists(incidentId);
+        UUID latest = latestRecordId(incidentId);
+        List<UUID> ids = jdbcTemplate.query("""
+                SELECT d.id FROM maintenance_drafts d LEFT JOIN app_users u ON u.id=d.user_id
+                 WHERE d.incident_id=? AND d.record_id IS NOT NULL
+                   AND (u.id IS NULL OR NOT u.enabled OR u.role NOT IN ('ENGINEER','ADMIN'))
+                   AND (d.state<>'CONFIRMED' OR d.record_id=?)
+                 ORDER BY d.updated_at,d.id
+                """,(rs,row)->rs.getObject(1,UUID.class),incidentId,latest);
+        for(UUID id:ids){
+            DraftFull draft=draftFull(id,null,false);
+            ApiDtos.MaintenanceRecordResponse saved=record(draft.recordId());
+            if (!"CONFIRMED".equals(draft.state()) ||
+                    (saved.id().equals(latest) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved)))
+                return saved;
+        }
+        return null;
+    }
+
+    /** 明確接管既有 MR 的未完成步驟；不重新確認內容，不發送控制命令，也不自動結案。 */
+    public ApiDtos.MaintenanceRecordResponse recoverUnavailableOwnerSubmission(UUID incidentId, UUID recordId, Authentication authentication) {
+        if (!hasRole(authentication,"ENGINEER") && !hasRole(authentication,"ADMIN")) throw ApiException.forbidden("需要工程師權限。");
+        if (recordId==null) throw ApiException.invalid("請先核對要續作的正式紀錄。");
+        UUID actor=userId(authentication.getName());
+        return transactionTemplate.execute(tx->{
+            jdbcTemplate.queryForObject("SELECT id FROM maintenance_incidents WHERE id=? FOR UPDATE",UUID.class,incidentId);
+            ApiDtos.MaintenanceRecordResponse saved=record(recordId);
+            if (!incidentId.equals(saved.incidentId())) throw ApiException.invalid("正式紀錄與案件不一致。");
+            UUID draftId=jdbcTemplate.query("""
+                    SELECT d.id FROM maintenance_drafts d LEFT JOIN app_users u ON u.id=d.user_id
+                    WHERE d.incident_id=? AND d.record_id=?
+                      AND (u.id IS NULL OR NOT u.enabled OR u.role NOT IN ('ENGINEER','ADMIN'))
+                    ORDER BY d.updated_at DESC,d.id LIMIT 1
+                    """,rs->rs.next()?rs.getObject(1,UUID.class):null,incidentId,recordId);
+            if(draftId==null) throw ApiException.conflict("原確認者仍可操作，請由本人完成原提交。");
+            DraftFull draft=draftFull(draftId,null,true);
+            boolean feedbackRequired=readMap(draft.payload()).get("feedback") instanceof Map<?,?> feedback
+                    && (feedback.get("helpful")!=null || nonBlank(text(feedback.get("comment"))));
+            boolean incomplete=!"CONFIRMED".equals(draft.state()) || (feedbackRequired && feedbackIdForDraft(draft)==null);
+            boolean resolve=recordId.equals(latestRecordId(incidentId)) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved);
+            if(!incomplete && !resolve)return saved;
+            if(resolve && !"IN_REPAIR".equals(incident(incidentId).status()))
+                throw ApiException.conflict("案件已離開維修中狀態，不能以舊成果重新轉換狀態。");
+            if(incomplete)finalizePersistedDraftFeedback(draft);
+            if(resolve)resolveAfterConfirmedRecord(incidentId,recordId,authentication);
+            jdbcTemplate.update("""
+                    INSERT INTO maintenance_activity(id,incident_id,actor_user_id,actor_username_snapshot,kind,occurred_at,payload)
+                    VALUES (?,?,?,?,'SUBMISSION_RECOVERED',?,?::jsonb)
+                    """,UUID.randomUUID(),incidentId,actor,authentication.getName(),Timestamp.from(Instant.now()),
+                    json(Map.of("recordId",recordId.toString(),"summary","原確認者不可用，已續作原正式紀錄；未修改原確認內容。")));
+            return saved;
         });
     }
 

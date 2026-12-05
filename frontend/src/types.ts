@@ -304,7 +304,7 @@ export interface IncidentSummaryCounts {
 
 export interface IncidentActivity {
   id: string;
-  kind: "NOTE" | "CHECK_RESULT" | "AI_DIAGNOSIS" | "STATE_CHANGE" | "ALARM_LINK" | "RECORD_CONFIRMED" | "REPORT_REQUESTED" | "DELIVERY_VERIFIED" | "CONTROL_ACTION";
+  kind: "NOTE" | "CHECK_RESULT" | "AI_DIAGNOSIS" | "STATE_CHANGE" | "ALARM_LINK" | "RECORD_CONFIRMED" | "REPORT_REQUESTED" | "DELIVERY_VERIFIED" | "CONTROL_ACTION" | "SUBMISSION_RECOVERED";
   actor?: string | null;
   occurredAt: string;
   payload: Record<string, unknown>;

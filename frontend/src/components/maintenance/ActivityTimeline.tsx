@@ -5,7 +5,7 @@ import type { IncidentActivity } from "../../types";
 const KIND: Record<IncidentActivity["kind"], string> = {
   NOTE: "工作紀錄", CHECK_RESULT: "排查結果", AI_DIAGNOSIS: "AI 建議",
   STATE_CHANGE: "狀態更新", ALARM_LINK: "關聯警報", RECORD_CONFIRMED: "正式報告",
-  REPORT_REQUESTED: "報修／現場觀察", DELIVERY_VERIFIED: "交付確認", CONTROL_ACTION: "設備控制",
+  REPORT_REQUESTED: "報修／現場觀察", DELIVERY_VERIFIED: "交付確認", CONTROL_ACTION: "設備控制", SUBMISSION_RECOVERED:"原提交續作",
 };
 
 export function ActivityTimeline({ activities, hasMore, loadingMore, onLoadMore, recordPath }: {
@@ -18,7 +18,7 @@ export function ActivityTimeline({ activities, hasMore, loadingMore, onLoadMore,
     <ol className="mr-timeline">
       {activities.map((activity) => {
         const payload = activity.payload || {};
-        const summary = typeof payload.text === "string" ? payload.text
+        const summary = activity.kind==="SUBMISSION_RECOVERED"?"原確認者不可用，已完成原紀錄剩餘步驟。":typeof payload.text === "string" ? payload.text
           : typeof payload.description === "string" ? payload.description
           : typeof payload.note === "string" ? payload.note
             : typeof payload.result === "string" ? `檢查結果：${checkLabel(payload.result)}`

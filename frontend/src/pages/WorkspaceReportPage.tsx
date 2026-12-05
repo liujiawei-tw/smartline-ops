@@ -56,6 +56,8 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
   const [submission, setSubmission] = useState<MaintenanceRecord | null>(null);
+  const [unavailableOwnerRecord,setUnavailableOwnerRecord]=useState<MaintenanceRecord|null>(null);
+  const [ownerRecoveryError,setOwnerRecoveryError]=useState("");
   const [confirmation, setConfirmation] = useState<ConfirmationStatus | null>(null);
   const [recoveredSubmission, setRecoveredSubmission] = useState(false);
   const mutationIds = useRef(new Map<string, string>());
@@ -76,7 +78,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
   const canEditReport = Boolean(canWrite && incident?.status === "IN_REPAIR" && workflow?.allowedActions.includes("COMPLETE_REPAIR") && !draft?.recordId && !submission && !terminal);
 
   const load = useCallback(async () => {
-    setLoading(true); setError("");
+    setLoading(true); setError("");setOwnerRecoveryError("");setUnavailableOwnerRecord(null);
     try {
       const provided = suppliedRef.current;
       const [loadedWorkflow, loadedIncident] = await Promise.all([
@@ -86,6 +88,17 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
       if (activeIncident.current !== incidentId) return;
       setWorkflow(loadedWorkflow); setIncident(loadedIncident);
       if (loadedWorkflow.latestRecord && loadedWorkflow.incident.status !== "IN_REPAIR") setSubmission(loadedWorkflow.latestRecord);
+      if(canWrite && loadedWorkflow.latestRecord){
+        try{
+          const recoverable=await api.unavailableOwnerSubmission(incidentId);
+          if(activeIncident.current!==incidentId)return;
+          setUnavailableOwnerRecord(recoverable);
+          if(recoverable)return;
+        }catch(cause){
+          if(activeIncident.current!==incidentId)return;
+          setOwnerRecoveryError(errorText(cause));return;
+        }
+      }
       if (canWrite && loadedWorkflow.incident.status === "IN_REPAIR" && loadedWorkflow.allowedActions.includes("COMPLETE_REPAIR")) {
         let loadedDraft = await api.workspaceDraft(incidentId);
         if (!loadedDraft || (!loadedDraft.recordId && loadedDraft.state === "PENDING" && Date.parse(loadedDraft.expiresAt) <= Date.now())) loadedDraft = await api.createWorkspaceDraft(incidentId);
@@ -302,8 +315,24 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     finally { operation.current = false; setBusy(false); }
   };
 
+  const recoverUnavailableOwner=async()=>{
+    if(!unavailableOwnerRecord || operation.current || !online)return;
+    operation.current=true;setBusy(true);setError("");
+    try{
+      await api.recoverUnavailableOwnerSubmission(incidentId,unavailableOwnerRecord.id);
+      const next=await api.workflow(incidentId);
+      if(activeIncident.current!==incidentId)return;
+      setWorkflow(next);setIncident(current=>current?{...current,...next.incident}:current);
+      setUnavailableOwnerRecord(null);setDraft(null);setConfirmation(null);setSubmission(next.incident.status==="IN_REPAIR"?null:next.latestRecord);
+      setNotice("已完成原紀錄剩餘提交步驟，未改寫原維修成果。");
+      onWorkflowRefresh?.();
+      if(next.incident.status==="IN_REPAIR")onAttemptSaved?.();
+    }catch(cause){if(activeIncident.current===incidentId)setError(errorText(cause));}
+    finally{operation.current=false;setBusy(false);}
+  };
+
   const confirmDelivery = async () => {
-    if ((draft && (draft.recordId || submission) && confirmation?.phase !== "COMPLETE") || workflowUnavailable || !workflow?.latestRecord || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || !online || operation.current) return;
+    if (unavailableOwnerRecord || ownerRecoveryError || (draft && (draft.recordId || submission) && confirmation?.phase !== "COMPLETE") || workflowUnavailable || !workflow?.latestRecord || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || !online || operation.current) return;
     operation.current = true;
     const requestKey = `delivery:${workflow.latestRecord.id}:${workflow.incident.version}`;
     setBusy(true); setError(""); setNotice("");
@@ -339,17 +368,23 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
     {error && <div className="wrr-error" role="alert"><p>{error}</p>{sync.state === "failed" && <button className="button button-secondary" type="button" onClick={() => void sync.flush()}>重試同步</button>}</div>}
     {notice && <div className="wrr-notice" role="status">{notice}</div>}
     {draft && (submission || draft.recordId) && confirmation?.phase !== "COMPLETE" && <section className="wrr-warning" role="status"><strong>正式紀錄已建立，尚待確認提交完成</strong><p>{confirmation?.message || "目前無法確認剩餘步驟的狀態。原紀錄不會重複建立。"}</p><button type="button" className="button button-primary" disabled={busy || !online} onClick={()=>void recoverSubmission()}>續作原提交</button></section>}
+    {ownerRecoveryError&&<ErrorNotice message={ownerRecoveryError} onRetry={()=>void load()}/>}
+    {unavailableOwnerRecord&&<section className="wrr-warning" role="status"><strong>原確認者目前無法操作，正式紀錄尚待續作</strong>
+      <p>{unavailableOwnerRecord.recordNo} · {unavailableOwnerRecord.confirmedBy||"原確認者未提供"}</p>
+      <p>{unavailableOwnerRecord.actionTaken}</p>
+      <p>此操作只完成已保存的正式紀錄與回饋，不會修改原內容或直接結案。</p>
+      <button type="button" className="button button-primary" disabled={busy||!online} onClick={()=>void recoverUnavailableOwner()}>續作原正式紀錄</button></section>}
     {canWrite && <LocalReportRecovery key={`${user.id}:${incidentId}`} userId={user.id} incidentId={incidentId}
       active={active} currentEditableId={canEditReport && draft?.state==="PENDING" && !draft.recordId ? draft.id : undefined}
       refreshKey={`${draft?.id || ""}:${draft?.state || ""}:${submission?.id || ""}:${sync.state}`}/>}
     {sync.recovering && <p className="wrr-warning" role="status">正在恢復此裝置尚未同步的內容…</p>}
     {sync.state === "conflict" && sync.conflictDraft && <section className="wrr-conflict"><h3>草稿版本需要核對</h3><p>{sync.conflictDraft.recordId?"正式紀錄已建立，不能覆蓋。請先複製仍需要的本機文字，再選擇保留正式紀錄。":"只有真正衝突或缺少可靠共同基準的內容需要人工核對。比較差異後再選擇，不會自動改變確認結果。"}</p><details open><summary>比較本機與伺服器內容</summary>{Array.from(new Set([...Object.keys(payload), ...Object.keys(sync.conflictDraft.payload)])).filter(key => JSON.stringify(payload[key as keyof DraftPayload]) !== JSON.stringify(sync.conflictDraft!.payload[key as keyof DraftPayload])).map(key => <div key={key}><strong>{draftFieldLabel(key)}</strong><p>本機：{draftFieldValue(key,payload[key as keyof DraftPayload],workflow.linkedAlarms)}</p><p>伺服器：{draftFieldValue(key,sync.conflictDraft!.payload[key as keyof DraftPayload],workflow.linkedAlarms)}</p></div>)}</details><div className="wrr-preview-actions"><button type="button" className="button button-secondary" disabled={busy} onClick={() => void sync.chooseRemote()}>{sync.conflictDraft.recordId?"放棄本機未提交修改":"保留伺服器版本"}</button>{!sync.conflictDraft.recordId&&<button type="button" className="button button-primary" disabled={busy || !online} onClick={() => void sync.chooseLocal()}>保留本機版本並同步</button>}</div></section>}
 
-    {latestRecord && (isResolved || isClosed) && <section className="wrr-delivery-result" role="status"><div><strong>{isClosed ? "維修已完成・已結案" : "維修完成・待交付"}</strong><span>{latestRecord.recordNo} · {resultLabel(latestRecord.result)} · {timeLabel(latestRecord.confirmedAt)}（台灣時間 UTC+8）</span></div><p>{latestRecord.actionTaken}</p>{latestRecord.confirmedCause && <p><strong>已確認原因：</strong>{latestRecord.confirmedCause}</p>}{!embedded && !isClosed && workflow.blockers.length > 0 && <ul>{workflow.blockers.map((blocker, index) => <li key={`${blocker.code}:${index}`}>{blocker.message}</li>)}</ul>}{!isClosed && <button type="button" className="button button-primary" disabled={(Boolean(draft && (draft.recordId || submission)) && confirmation?.phase !== "COMPLETE") || workflowUnavailable || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || busy || !online} onClick={() => void confirmDelivery()}>{busy ? "正在確認交付…" : "確認交付並結案"}</button>}{isClosed && <Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link>}{recoveredSubmission && <p>已核對伺服器提交結果，沒有重複建立紀錄。</p>}</section>}
+    {latestRecord && (isResolved || isClosed) && <section className="wrr-delivery-result" role="status"><div><strong>{isClosed ? "維修已完成・已結案" : "維修完成・待交付"}</strong><span>{latestRecord.recordNo} · {resultLabel(latestRecord.result)} · {timeLabel(latestRecord.confirmedAt)}（台灣時間 UTC+8）</span></div><p>{latestRecord.actionTaken}</p>{latestRecord.confirmedCause && <p><strong>已確認原因：</strong>{latestRecord.confirmedCause}</p>}{!embedded && !isClosed && workflow.blockers.length > 0 && <ul>{workflow.blockers.map((blocker, index) => <li key={`${blocker.code}:${index}`}>{blocker.message}</li>)}</ul>}{!isClosed && <button type="button" className="button button-primary" disabled={Boolean(unavailableOwnerRecord||ownerRecoveryError) || (Boolean(draft && (draft.recordId || submission)) && confirmation?.phase !== "COMPLETE") || workflowUnavailable || !workflow.allowedActions.includes("COMPLETE_DELIVERY") || !workflow.delivery.canConfirmDelivery || controlPending || busy || !online} onClick={() => void confirmDelivery()}>{busy ? "正在確認交付…" : "確認交付並結案"}</button>}{isClosed && <Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link>}{recoveredSubmission && <p>已核對伺服器提交結果，沒有重複建立紀錄。</p>}</section>}
 
     {latestRecord && !isResolved && !isClosed && <section className="wrr-saved-attempt" role="status"><strong>已保存 {latestRecord.recordNo}</strong><span>{resultLabel(latestRecord.result)} · {latestRecord.result === "RESOLVED" ? "等待設備交付" : "維修仍可繼續"}</span><Link className="button button-secondary" to={`/maintenance/${incidentId}?tab=reports&record=${encodeURIComponent(latestRecord.id)}`}>查看正式紀錄</Link></section>}
 
-    {canEditReport && !submission && <>
+    {canEditReport && !submission && !unavailableOwnerRecord && !ownerRecoveryError && <>
       <div className="wrr-report-context"><span>{sourcesLoading ? "正在讀取本次工作來源…" : `本次可參考 ${activitiesForReport.length} 筆工作紀錄`}</span><span>{incident.startedAt ? `維修開始 ${timeLabel(incident.startedAt)}（台灣時間 UTC+8）` : "事件開始時間未提供"}</span><button type="button" className="button button-secondary" disabled={sourcesLoading || !online} onClick={() => void loadSources()}>更新來源</button></div>
       {sourcesError && <p className="wrr-warning" role="status">{sourcesError}</p>}
       {workflowUnavailable && <p className="wrr-warning" role="status">維修狀態尚未同步；草稿仍可編輯，正式確認暫停。</p>}

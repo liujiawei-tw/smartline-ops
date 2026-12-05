@@ -89,6 +89,19 @@ public class MaintenanceController {
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK).body(result.activity());
     }
 
+    @GetMapping("/api/incidents/{id}/unavailable-owner-submission")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ResponseEntity<ApiDtos.MaintenanceRecordResponse> unavailableOwnerSubmission(@PathVariable UUID id, Authentication authentication) {
+        var record=maintenanceService.unavailableOwnerSubmission(id,authentication);
+        return record==null?ResponseEntity.noContent().build():ResponseEntity.ok(record);
+    }
+
+    @PostMapping("/api/incidents/{id}/unavailable-owner-submission/{recordId}")
+    @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
+    public ApiDtos.MaintenanceRecordResponse recoverUnavailableOwnerSubmission(@PathVariable UUID id,@PathVariable UUID recordId,Authentication authentication) {
+        return maintenanceService.recoverUnavailableOwnerSubmission(id,recordId,authentication);
+    }
+
     @GetMapping("/api/incidents/{id}/workspace-draft")
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public ResponseEntity<ApiDtos.MaintenanceDraftResponse> workspaceDraft(@PathVariable UUID id, Authentication authentication) {

@@ -217,6 +217,8 @@ export const api = {
     request<AlarmClearResult>(`/api/incidents/${encodeURIComponent(id)}/restore-operation`, { method: "POST", body: json(input) }),
   resumeRepair: (id: string, input: { version: number; clientRequestId: string }) =>
     request<WorkflowSnapshot>(`/api/incidents/${encodeURIComponent(id)}/resume-repair`, { method: "POST", body: json(input) }),
+  unavailableOwnerSubmission: (incidentId:string) => request<MaintenanceRecord|null>(`/api/incidents/${encodeURIComponent(incidentId)}/unavailable-owner-submission`),
+  recoverUnavailableOwnerSubmission: (incidentId:string,recordId:string) => request<MaintenanceRecord>(`/api/incidents/${encodeURIComponent(incidentId)}/unavailable-owner-submission/${encodeURIComponent(recordId)}`,{method:"POST",body:json({})}),
   workspaceDraft: (incidentId: string) =>
     request<MaintenanceDraft | null>(`/api/incidents/${encodeURIComponent(incidentId)}/workspace-draft`),
   createWorkspaceDraft: (incidentId: string) =>

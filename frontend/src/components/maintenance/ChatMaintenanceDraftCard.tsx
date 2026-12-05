@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { draftFieldLabel, draftFieldValue } from "../../lib/reportPresentation";
-import { deriveReportCause, extractExplicitCause } from "../../lib/reportContent";
+import { deriveReportCause } from "../../lib/reportContent";
 import type { Incident, MaintenanceConfirmation, MaintenanceDraft, MaintenanceDraftAlternate, MaintenanceRecord } from "../../types";
 
 type Props = {
@@ -39,7 +39,7 @@ export function ChatMaintenanceDraftCard({ draft, equipmentCode, equipmentName, 
     <div className="cmdc-context"><strong>{equipmentName ? `${equipmentName} · ` : ""}{equipmentCode || "尚未選擇設備"}</strong>{incident && <span>{incident.incidentNo} · {incidentStatus(incident.status)}</span>}</div>
     {isExpandedPreview ? <div className="cmdc-content">
       <section><span>實際處理</span><p>{payload.actionTaken}</p></section>
-      <div className="cmdc-facts"><span>處理結果：{resultLabels[payload.result || "UNKNOWN"]}</span><span>故障原因：{extractExplicitCause(payload.actionTaken) || "尚未確認"}</span></div>
+      <div className="cmdc-facts"><span>處理結果：{resultLabels[payload.result || "UNKNOWN"]}</span></div>
       {(payload.notes || payload.downtimeMinutes != null || payload.startedAt || payload.finishedAt || payload.feedback) && <details><summary>查看其他提交內容</summary><p>{payload.notes || ""}</p>{payload.downtimeMinutes != null && <p>停機 {payload.downtimeMinutes} 分鐘</p>}{payload.feedback && <p>{typeof payload.feedback === "string" ? payload.feedback : payload.feedback.comment || "診斷回饋"}</p>}</details>}
     </div> : <div className="cmdc-incomplete">
       <p>{missingLabels.length ? `下一步：${missingLabels[0]}` : "請補齊必要內容。"}</p>

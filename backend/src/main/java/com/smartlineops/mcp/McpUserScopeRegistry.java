@@ -100,6 +100,15 @@ public class McpUserScopeRegistry {
         return UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities());
     }
 
+    /** 唯讀工具使用後端 scope 重建身份；不接受模型指定的角色。 */
+    public Authentication readAuthentication(String token) {
+        if (!isValid(token)) throw ApiException.forbidden("MCP 使用者權限已失效。");
+        UserScope scope = scopes.get(token);
+        if (scope == null) throw ApiException.forbidden("MCP 使用者權限已失效。");
+        var principal = new DatabaseUserDetails(scope.userId(), scope.username(), "mcp-read-scope", scope.role(), true, scope.authVersion());
+        return UsernamePasswordAuthenticationToken.authenticated(principal, null, principal.getAuthorities());
+    }
+
     private String randomToken() {
         byte[] bytes = new byte[32];
         secureRandom.nextBytes(bytes);

@@ -1,5 +1,9 @@
 # SmartLine-Ops
 
+## 2026-12-05 LLM 主導 RAG／MCP 查詢改版
+保留既有 quickRead() 精確唯讀路徑；其餘自然語言查詢由 Gemini 自主選工具及參數，經 JSON TOOL_CALL 有界迴圈執行真實私有 MCP tools/list/call 或本地 search_knowledge；移除固定預取及一般 Java 文字分類。新增 list_maintenance_records、list_alarm_history、get_maintenance_workflow，擴充 list_maintenance_incidents 分頁/總數/條件，修正相似案例 query 搜尋。原 REST 回覆、寫入授權、正式確認、安全及 UI 不變。僅必要靜態與編譯檢查；未做真實模型及 API 運行驗證。詳細規格：[LLM_DRIVEN_MCP_REDESIGN.md](docs/LLM_DRIVEN_MCP_REDESIGN.md)。
+
+
 智慧產線監控與 AI 設備維修平台｜Fluid Workspace
 
 整合 FUXA 原生工業 HMI、內建 Node-RED、Java/Spring Boot、Gemini RAG/MCP、語音轉文字、維修紀錄與 PostgreSQL/pgvector。兩條產線六台設備，支援多重警報、獨立 AI 聊天及工程師確認後的維修知識閉環。

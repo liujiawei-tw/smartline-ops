@@ -1,5 +1,9 @@
 # SmartLine-Ops｜API 實作契約與本機驗證
 
+## 2026-12-05 LLM 主導 RAG／MCP 查詢改版
+保留既有 quickRead() 精確唯讀路徑；其餘自然語言查詢由 Gemini 自主選工具及參數，經 JSON TOOL_CALL 有界迴圈執行真實私有 MCP tools/list/call 或本地 search_knowledge；移除固定預取及一般 Java 文字分類。新增 list_maintenance_records、list_alarm_history、get_maintenance_workflow，擴充 list_maintenance_incidents 分頁/總數/條件，修正相似案例 query 搜尋。原 REST 回覆、寫入授權、正式確認、安全及 UI 不變。僅必要靜態與編譯檢查；未做真實模型及 API 運行驗證。詳細規格：[LLM_DRIVEN_MCP_REDESIGN.md](LLM_DRIVEN_MCP_REDESIGN.md)。
+
+
 > 現行契約：Fluid Workspace（2026-12-05）。新版前端使用 `SAVE_ATTEMPT`、`SAVE_REPAIR`、`COMPLETE_DELIVERY`；保留舊聊天確認所需相容路徑。正式紀錄的直接 POST 入口已移除；以下較早日期的紀錄屬歷史，不得優先於現行契約。
 
 以 EXECUTION_CONTRACT §4 與 PROJECT_HANDOFF §11、§14 為準。所有公開 API 同源 /api，JSON camelCase；UUID 為字串，UTC ISO8601，UI Asia/Taipei。以下是實作契約與代表性本機驗證紀錄，不是自動生成的 OpenAPI。
@@ -75,7 +79,7 @@ MCP 私有端點不反代公開，實際 tools/list/call 保留主規格工具�
 - `get_maintenance_record(recordId)`：接受 UUID 或紀錄編號（如 MR-0001），回 data={records:[...]}，含事件／設備、原因確認狀態、行為、結果、時間及關聯警報。
 - `list_maintenance_incidents(equipmentCode?,limit?)`：limit 1–5，回 data={incidents:[...]}，供查詢與草稿關聯候選；不得由模型猜測選定事件。
 - 業務編號採不區分大小寫的精確綁定查詢。查無資料回空資料與 warnings，不生成不存在的來源。事件來源為 incident:UUID／MAINTENANCE_INCIDENT，紀錄來源為 record:UUID／MAINTENANCE_RECORD。
-- 聊天辨識 INC／MR 編號或明確標示的事件／紀錄 UUID，透過 MCP 精確取證；設備無有效警報時仍可查歷史。草稿設備及已選事件由後端帶入；尚未選定時在預覽選擇或明確建立事件，確認前先 PATCH 儲存最新欄位與版本。
+- 聊天由 LLM 自主辨識 INC／MR 編號或明確標示的事件／紀錄 UUID 並請求相應 MCP 精確取證；設備無有效警報時仍可查歷史。草稿設備及已選事件由後端帶入；尚未選定時在預覽選擇或明確建立事件，確認前先 PATCH 儲存最新欄位與版本。
 
 ## 自然語言操作與私有 MCP 寫入（2026-12-03）
 

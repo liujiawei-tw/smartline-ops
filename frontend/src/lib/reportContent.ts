@@ -1,31 +1,10 @@
 import type { DraftPayload } from "../types";
 
-// 原因僅從目前實際維修正文擷取；不從處置結果、歷史原因或 AI 推測反推。
-const explicitCause = /(?:已核實(?:的)?(?:故障)?原因|已確認(?:的)?(?:故障)?原因|(?:故障|異常|停機|主要)?原因|根因)(?:為|是|[:：]|在於)\s*(.+)$|(?:故障|異常|停機)(?:是|為)?(?:由於|因為|因)\s*(.+)$/u;
-const observedCause = /^(?:(?:經|現場|實際|拆機|拆解|檢查|檢測|排查|拆檢|測試|後|已|確認|核實)\s*)*(?:發現|查出|查明|檢出|確認|核實)\s*(.+)$/u;
-const defect = /(?:卡死|卡住|磨損|斷裂|破裂|破損|鬆脫|鬆動|接觸不良|短路|斷路|漏油|漏氣|堵塞|阻塞|燒毀|燒壞|失效|損壞|故障|過載|散熱不良|供電不足|偏移|變形|缺油|積碳|異物|過熱|皮帶斷掉|線路脫落)(?:所致|造成)?$/u;
-const uncertain = /可能|疑似|推測|懷疑|尚未|未確認|未能確認|未查明|沒有確認|無法確認|不確定|待確認|假設|排除不了|並非|不是|未發現|沒有發現|未見|無異常|未損壞|沒有損壞|建議|應檢查|請檢查|若|如果/u;
-export function extractExplicitCause(text: string | undefined): string {
-  const candidates: string[] = [];
-  for (const line of (text || "").split(/[\n。！？；!?;，,]/u)) {
-    const value = line.trim();
-    if (!value) continue;
-    if (uncertain.test(value)) {
-      if (/原因|根因|不是|並非|未確認|無法確認|未查明/u.test(value)) candidates.length = 0;
-      continue;
-    }
-    const explicit = value.match(explicitCause);
-    const observed = value.match(observedCause);
-    const candidate = (explicit?.[1] || explicit?.[2] || (observed && defect.test(observed[1].trim()) ? observed[1] : "")).trim();
-    if (candidate && !candidates.includes(candidate)) candidates.push(candidate);
-  }
-  return candidates.join("；").slice(0, 4000);
-}
+// 退役獨立原因欄位；舊 DTO 保留相容，不再由正文推導。
+export function extractExplicitCause(_text: string | undefined): string { return ""; }
 export function deriveReportCause(payload: DraftPayload): DraftPayload {
-  const confirmedCause = extractExplicitCause(payload.actionTaken);
-  const causeStatus = confirmedCause ? "CONFIRMED" : "UNCONFIRMED";
-  return payload.causeStatus === causeStatus && payload.confirmedCause === confirmedCause
-    ? payload : { ...payload, causeStatus, confirmedCause };
+  return payload.causeStatus === "UNCONFIRMED" && payload.confirmedCause === ""
+    ? payload : { ...payload, causeStatus: "UNCONFIRMED", confirmedCause: "" };
 }
 
 export function appendReportText(current: string | undefined, incoming: string) {

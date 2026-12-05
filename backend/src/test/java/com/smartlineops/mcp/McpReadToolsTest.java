@@ -82,9 +82,9 @@ class McpReadToolsTest {
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Object[]> parameters = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).queryForList(sql.capture(), parameters.capture());
-        assertThat(parameters.getValue()).containsExactly(null, null, 5);
+        assertThat(parameters.getValue()).containsExactly(null,null,null,null,null,null,null,null,5,0L);
         assertThat(sql.getValue()).contains("?::varchar IS NULL", "ORDER BY i.opened_at DESC,i.id ASC LIMIT ?");
-        assertThat(result.get("data")).isEqualTo(Map.of("incidents", List.of()));
+        assertThat(result.get("data")).isEqualTo(Map.of("incidents",List.of(),"total",0L,"page",0,"limit",5,"hasMore",false));
     }
 
     @Test

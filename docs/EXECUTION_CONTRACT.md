@@ -1,5 +1,13 @@
 # SmartLine-Ops｜V5.0 強制實作契約（Codex Luna）
 
+## 2026-12-05 最新 MCP／RAG 查詢調度決策（優先適用）
+依使用者明確指示，查詢語意、RAG/MCP 分流、查詢工具與參數選擇、補查均由 LLM 自主決定；Java 只提供工具定義、會話及經認證上下文，執行 LLM 明確請求的工具，驗證參數、讀寫權限及安全條件，回傳工具證據。保留既有 quickRead() 精確唯讀快速路徑（使用者最後指示）；除此之外不允許設備/事件預取、固定 RAG 檢索、Java 意圖分類或依問題文字選工具。保留既有 UX、寫入安全、人工確認及真正私有 MCP Streamable HTTP。完整規格：[LLM_DRIVEN_MCP_REDESIGN.md](LLM_DRIVEN_MCP_REDESIGN.md)。狀態：已提交 LLM 主導查詢改版；真實模型執行未驗證。唯一分支 feature/frontend-ux-refinement；main 不動、不部署，僅必要靜態與編譯檢查。
+
+
+## 現場 UX 最新規格（2026-12-05）
+本分支依 docs/ui-ux/FIELD_UX_REDESIGN_PLAN.md 執行；新維修不再使用獨立故障原因／已核實原因或原因衍生與確認；舊相容欄位保留，歷史不回寫。AI 整理直接更新同一正文並可復原。完成維修及設備交付就地引導，文字、語音可獨立使用。使用者最新要求只做必要靜態檢查與編譯，不做截圖、錄影、操作計時、逐案例結果表、瀏覽器 E2E 或第五階段驗收；不部署、不改 main。此段優先於舊原因、AI 候選與本輪驗收規定。
+
+
 ## 2026-12-05 現行增量契約 — Fluid Workspace
 
 本段優先於下方較早的 UI/UX、分支及維修報告設計規則。使用者已明確確認情境式導覽、持續累積最後核對、允許重建前端及必要 API 調整；以核准示意圖為最低視覺目標，不以過時 V1 HTML 原型或舊規格比對。本輪既有功能分支 `feature/maintenance-workflow-refinement` 已獲使用者明確授權整合 main；後續開發以整合後 main 為基準，遵守功能分支與授權規範，不部署 VPS。保留既有技術棧、資料、角色權限、MCP、監控、警報關聯、復機及結案安全規則。角色首頁與視覺依 [UI_UX_SPEC.md](ui-ux/UI_UX_SPEC.md)，API 依 [API.md](API.md)。

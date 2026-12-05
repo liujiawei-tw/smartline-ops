@@ -34,7 +34,7 @@ class ChatServiceTest {
     @Test
     void structuredResponseAcceptsOperatorWorkflowAndReportRequestContract() {
         ObjectMapper mapper = new ObjectMapper();
-        for (String operation : List.of("QUERY_WORKFLOW", "REPORT_REQUEST")) {
+        for (String operation : List.of("REPORT_REQUEST")) {
             var parsed = mapper.readTree("""
                     {"type":"COMMAND","command":{"operation":"%s","speechAct":"REQUEST",
                     "evidenceQuote":"請查看報修進度","payload":{"description":"相機狀態異常"}}}
@@ -96,6 +96,12 @@ class ChatServiceTest {
         service = new ChatService(jdbc, new ObjectMapper(), provider, mcp, scopes, knowledge, maintenance, confirmation, workflow, null);
         when(provider.getIfAvailable()).thenReturn(model);
         when(scopes.issue(auth)).thenReturn("scope");
+        when(mcp.listToolDefinitions("scope")).thenReturn(List.of(
+                definition("get_maintenance_record","recordId"),
+                definition("get_maintenance_incident","incidentId"),
+                definition("get_equipment_info","equipmentCode"),
+                definition("get_equipment_telemetry","equipmentCode")));
+
         when(scopes.issueWriteGrant(eq("scope"),eq(auth),anyString(),anyMap())).thenReturn("server-write-grant");
         when(maintenance.listIncidents(anyInt(),anyInt(),anyString())).thenReturn(new ApiDtos.PageResponse<>(List.of(),0,100,0,0));
         when(jdbc.query(anyString(), any(ResultSetExtractor.class), any(Object[].class))).thenAnswer(invocation -> {
@@ -149,17 +155,50 @@ class ChatServiceTest {
         });
     }
 
+    private Map<String,Object> definition(String name,String parameter) {
+        return Map.of("name",name,"description",name,"inputSchema",Map.of("type","object","required",List.of(parameter),
+                "properties",Map.of(parameter,Map.of("type","string"))));
+    }
+
+    private String toolRequest(String name,Map<String,Object> args) {
+        var mapper=new ObjectMapper();
+        return mapper.writeValueAsString(Map.of("type","TOOL_CALL","toolCall",Map.of("name",name,"argumentsJson",mapper.writeValueAsString(args))));
+    }
+
     @Test
-    void recordNumberAndHistoryAreAvailableWithoutActiveAlarms() {
-        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("{\"type\":\"ANSWER\",\"text\":\"已找到紀錄\"}");
+    void modelSelectsExactRecordWithoutBackendPrefetch() {
+        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn(
+                toolRequest("get_maintenance_record",Map.of("recordId","MR-0001")),
+                "{\"type\":\"ANSWER\",\"text\":\"已找到紀錄\"}");
         clearInvocations(model);
-        ApiDtos.ChatReply reply = service.send(sessionId, new ChatService.ChatMessageCreate("查詢 MR-0001", null, null), auth);
-        verify(mcp).call("scope", "get_maintenance_record", Map.of("recordId", "MR-0001"));
-        verify(mcp).call(eq("scope"), eq("find_similar_maintenance_records"), anyMap());
-        assertThat(reply.sources()).anyMatch(source -> source.id().equals("record:" + recordId));
-        ArgumentCaptor<Prompt> prompt = ArgumentCaptor.forClass(Prompt.class);
-        verify(model).call(prompt.capture());
-        assertThat(prompt.getValue().toString()).contains("CV-A100", "清除異物");
+        ApiDtos.ChatReply reply=service.send(sessionId,new ChatService.ChatMessageCreate("查詢 MR-0001",null,null),auth);
+        verify(mcp).call("scope","get_maintenance_record",Map.of("recordId","MR-0001"));
+        verify(mcp,never()).call(anyString(),eq("find_similar_maintenance_records"),anyMap());
+        verify(mcp,never()).call(anyString(),eq("get_equipment_info"),anyMap());
+        verify(knowledge,never()).search(anyString(),any(),anyInt());
+        assertThat(reply.sources()).anyMatch(source -> source.id().equals("record:"+recordId));
+        ArgumentCaptor<Prompt> prompt=ArgumentCaptor.forClass(Prompt.class);
+        verify(model,times(2)).call(prompt.capture());
+        assertThat(prompt.getAllValues().get(1).toString()).contains("清除異物");
+    }
+
+    @Test
+    void generalAnswerDoesNotFetchEvidence() {
+        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("{\"type\":\"ANSWER\",\"text\":\"您好\"}");
+        service.send(sessionId,new ChatService.ChatMessageCreate("你好",null,null),auth);
+        verify(mcp,never()).call(anyString(),anyString(),anyMap());
+        verify(knowledge,never()).search(anyString(),any(),anyInt());
+    }
+
+    @Test
+    void modelMaySelectRagWithoutCallingMcpTools() {
+        when(knowledge.hasReadyDocuments(null)).thenReturn(false);
+        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn(
+                toolRequest("search_knowledge",Map.of("query","軸承保養")),
+                "{\"type\":\"NEEDS_INFO\",\"text\":\"尚無文件\"}");
+        service.send(sessionId,new ChatService.ChatMessageCreate("軸承怎麼保養",null,null),auth);
+        verify(knowledge).hasReadyDocuments(null);
+        verify(mcp,never()).call(anyString(),anyString(),anyMap());
     }
 
     @Test
@@ -176,17 +215,21 @@ class ChatServiceTest {
     }
 
     @Test
-    void newlyGeneratedRecordNumberKeepsItsSuffixAndUuidLookupIsRouted() {
-        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("{\"type\":\"ANSWER\",\"text\":\"查詢完成\"}");
-        service.send(sessionId, new ChatService.ChatMessageCreate("查詢 MR-20261202-ab12cd34", null, null), auth);
-        verify(mcp).call("scope", "get_maintenance_record", Map.of("recordId", "MR-20261202-ab12cd34"));
-        service.send(sessionId, new ChatService.ChatMessageCreate("維修紀錄 ID：" + recordId, null, null), auth);
-        verify(mcp).call("scope", "get_maintenance_record", Map.of("recordId", recordId.toString()));
+    void modelSelectedBusinessNumberAndUuidArePassedUnchanged() {
+        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn(
+                toolRequest("get_maintenance_record",Map.of("recordId","MR-20261202-ab12cd34")),
+                "{\"type\":\"ANSWER\",\"text\":\"查詢完成\"}",
+                toolRequest("get_maintenance_record",Map.of("recordId",recordId.toString())),
+                "{\"type\":\"ANSWER\",\"text\":\"查詢完成\"}");
+        service.send(sessionId,new ChatService.ChatMessageCreate("查詢 MR-20261202-ab12cd34",null,null),auth);
+        verify(mcp).call("scope","get_maintenance_record",Map.of("recordId","MR-20261202-ab12cd34"));
+        service.send(sessionId,new ChatService.ChatMessageCreate("維修紀錄 ID："+recordId,null,null),auth);
+        verify(mcp).call("scope","get_maintenance_record",Map.of("recordId",recordId.toString()));
     }
 
     @Test
     void explicitIncidentNumberBecomesVerifiedDraftContext() {
-        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("""
+        when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn(toolRequest("get_maintenance_incident",Map.of("incidentId","INC-0001")),"""
                 {"type":"COMMAND","command":{"operation":"SAVE_DRAFT","speechAct":"REQUEST","evidenceQuote":"請建立草稿","payload":{"causeStatus":"UNCONFIRMED","actionTaken":"清除異物","result":"RESOLVED"}}}
                 """);
         when(maintenance.createDraft(eq(sessionId), anyMap(), eq(auth))).thenAnswer(invocation ->

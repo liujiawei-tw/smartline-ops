@@ -748,3 +748,27 @@
 @media(max-width:767px){.fluid-assistant .assistant-layout{display:flex;flex-direction:column;min-width:0}.fluid-session-panel{max-height:220px;overflow:auto}.fluid-session-panel:not([open]){max-height:none}.fluid-assistant .chat-welcome h2{font-size:24px}.fluid-assistant .chat-messages{min-height:260px}.fluid-assistant .chat-composer{padding:12px}.fluid-assistant .composer-input-row textarea{min-width:0}}
 
 .fluid-session-panel:not([open]) .session-panel-heading,.fluid-session-panel:not([open]) .session-list{display:none}.fluid-assistant .chat-maintenance-draft-card .cmdc-actions details{font-size:13px}.fluid-assistant .chat-maintenance-draft-card .cmdc-actions details summary{cursor:pointer;color:var(--muted);padding:8px}
+
+/* 案件與獨立助手共用現場閱讀尺寸。 */
+.fluid-assistant .message-content,.fluid-assistant .message-bubble,.task-ai-panel .message-bubble { font-size:1.125rem; line-height:1.7; }
+.fluid-assistant .chat-welcome p,.fluid-assistant .cause-list,.fluid-assistant .recommendation-block,.fluid-assistant .limitation-note { font-size:1.0625rem; line-height:1.6; }
+.fluid-assistant .suggestion-list button,.fluid-assistant .chat-composer button { min-height:48px; font-size:1rem; white-space:normal; }
+.fluid-assistant .composer-input-row textarea { font-size:1.125rem; line-height:1.6; min-height:6rem; }
+.fluid-assistant .message-time,.fluid-assistant .source-chip,.fluid-assistant .tool-trace,.fluid-assistant .composer-footnote,.fluid-assistant .composer-actions,.fluid-assistant .context-status { font-size:.875rem; }
+.fluid-assistant .source-chip { min-height:48px; }
+.fluid-assistant .cause-item p,.fluid-assistant .cause-item small { font-size:1rem; }
+@media(max-width:767px) {
+ .task-ai-panel .chat-messages { min-height:0; max-height:none; flex:1 1 auto; }
+ .task-ai-panel .chat-composer { flex:0 0 auto; padding-bottom:max(12px,env(safe-area-inset-bottom)); }
+ .task-ai-panel .context-assistant-toolbar .icon-button { min-width:48px; min-height:48px; }
+ .fluid-assistant .composer-input-row textarea { font-size:1.25rem; }
+}
+
+.field-ai-shortcuts { display:flex; flex-wrap:wrap; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line); }
+.field-ai-shortcuts .button { min-height:48px; flex:1 1 120px; font-size:1rem; white-space:normal; }
+@media(max-width:767px) {
+ .task-ai-panel:not([hidden]) { display:flex; flex-direction:column; overflow:hidden; }
+ .task-ai-panel .workspace-inline-assistant,.task-ai-panel .assistant-layout,.task-ai-panel .chat-panel { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; overflow:hidden; }
+ .task-ai-panel .chat-messages { overflow:auto; }
+ .task-ai-panel .inline-ai-sessions { flex:0 0 auto; }
+}

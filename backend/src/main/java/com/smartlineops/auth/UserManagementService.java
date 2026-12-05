@@ -28,6 +28,7 @@ public class UserManagementService {
 
     public ApiDtos.PageResponse<ManagedUser> list(int page, int size, String query, Authentication authentication) {
         requireAdmin(authentication);
+        actorId(authentication, false);
         if (page < 0 || size < 1 || size > 100 || (query != null && query.length() > 80)) throw ApiException.invalid("查詢條件超出允許範圍。");
         String search = query == null ? "" : query.trim();
         Long total = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users WHERE position(lower(?) in lower(username))>0", Long.class, search);
@@ -151,9 +152,15 @@ public class UserManagementService {
         jdbcTemplate.query("SELECT pg_advisory_xact_lock(hashtext('smartlineops.user-management'))", (ResultSetExtractor<Void>) rs -> null);
     }
 
-    private UUID actorId(Authentication authentication) {
-        UUID id = jdbcTemplate.query("SELECT id FROM app_users WHERE username=? AND role='ADMIN' AND enabled=true",
-                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, authentication.getName());
+    private UUID actorId(Authentication authentication) { return actorId(authentication, true); }
+
+    private UUID actorId(Authentication authentication, boolean lock) {
+        if (!(authentication.getPrincipal() instanceof DatabaseUserDetails principal))
+            throw ApiException.forbidden("管理員登入身分已失效，請重新登入。");
+        // 等待管理交易鎖後再核對原帳號及版本，避免同名重建或權限變更後執行舊要求。
+        UUID id = jdbcTemplate.query("SELECT id FROM app_users WHERE id=? AND username=? AND role='ADMIN' AND enabled=true AND auth_version=?"
+                        + (lock ? " FOR UPDATE" : ""),
+                rs -> rs.next() ? rs.getObject(1, UUID.class) : null, principal.getUserId(), principal.getUsername(), principal.getAuthVersion());
         if (id == null) throw ApiException.forbidden("管理員權限已失效，請重新登入。");
         return id;
     }

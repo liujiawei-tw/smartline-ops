@@ -6,6 +6,8 @@ import java.util.UUID;
 import com.smartlineops.api.ApiDtos;
 import com.smartlineops.api.ApiException;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -211,8 +213,8 @@ public class MaintenanceController {
         return confirmationService.confirm(id, request, authentication);
     }
 
-    public record DraftPatch(Integer version, Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }
-    public record BindIncidentRequest(Integer version, UUID incidentId) { }
-    public record ReconcileRequest(Integer version, UUID alternateDraftId, Integer alternateVersion,
-                                   Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }
+    public record DraftPatch(@NotNull @PositiveOrZero Integer version, @NotNull Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }
+    public record BindIncidentRequest(@NotNull @PositiveOrZero Integer version, @NotNull UUID incidentId) { }
+    public record ReconcileRequest(@NotNull @PositiveOrZero Integer version, @NotNull UUID alternateDraftId, @NotNull @PositiveOrZero Integer alternateVersion,
+                                   @NotNull Map<String, Object> payload, Map<String, Boolean> acknowledgements) { }
 }

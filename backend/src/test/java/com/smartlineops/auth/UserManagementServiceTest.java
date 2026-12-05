@@ -31,8 +31,8 @@ class UserManagementServiceTest {
     final TransactionTemplate transactions = mock(TransactionTemplate.class);
     final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     final UserManagementService service = new UserManagementService(jdbc, encoder, transactions);
-    final UsernamePasswordAuthenticationToken admin = new UsernamePasswordAuthenticationToken("admin", null,
-            List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
+    final DatabaseUserDetails adminPrincipal = new DatabaseUserDetails(actorId, "admin", "hash", "ADMIN", true, 0L);
+    final UsernamePasswordAuthenticationToken admin = new UsernamePasswordAuthenticationToken(adminPrincipal, null, adminPrincipal.getAuthorities());
     final ManagedUser target = new ManagedUser(targetId, "operator", "ENGINEER", true, 3, Instant.EPOCH, Instant.EPOCH);
 
     @BeforeEach
@@ -40,7 +40,7 @@ class UserManagementServiceTest {
     void setup() {
         when(transactions.execute(any(TransactionCallback.class))).thenAnswer(invocation ->
                 ((TransactionCallback<?>) invocation.getArgument(0)).doInTransaction(mock(TransactionStatus.class)));
-        when(jdbc.query(contains("WHERE username=? AND role='ADMIN'"), any(ResultSetExtractor.class), any(Object[].class))).thenReturn(actorId);
+        when(jdbc.query(contains("WHERE id=? AND username=? AND role='ADMIN'"), any(ResultSetExtractor.class), any(Object[].class))).thenReturn(actorId);
         when(jdbc.query(contains("FROM app_users WHERE id=?"), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(target));
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
     }

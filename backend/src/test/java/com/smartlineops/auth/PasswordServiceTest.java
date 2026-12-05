@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import com.smartlineops.api.ApiException;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,7 +25,9 @@ class PasswordServiceTest {
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
     private final PasswordService service = new PasswordService(jdbc, encoder);
-    private final UsernamePasswordAuthenticationToken user = new UsernamePasswordAuthenticationToken("engineer", null, List.of());
+    private final UUID userId = UUID.randomUUID();
+    private final DatabaseUserDetails principal = new DatabaseUserDetails(userId, "engineer", "hash", "ENGINEER", true, 7L);
+    private final UsernamePasswordAuthenticationToken user = new UsernamePasswordAuthenticationToken(principal, null, principal.getAuthorities());
 
     @Test
     void acceptsOneToFourUnicodeCharactersWithoutCompositionRestrictions() {
@@ -40,7 +43,7 @@ class PasswordServiceTest {
     void verifiesExistingLongPasswordThenStoresOnlyBcryptForCurrentUser() {
         String oldPassword = "existing-long-password";
         String originalHash = encoder.encode(oldPassword);
-        when(jdbc.query(anyString(), any(ResultSetExtractor.class), eq("engineer"))).thenReturn(originalHash);
+        when(jdbc.query(anyString(), any(ResultSetExtractor.class), eq(userId), eq(7L))).thenReturn(originalHash);
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
 
         service.changePassword(user, oldPassword, "😀 中");
@@ -51,13 +54,14 @@ class PasswordServiceTest {
         assertThat(sql.getValue()).contains("auth_version=auth_version+1", "INSERT INTO user_account_events", "CHANGE_PASSWORD");
         Object[] update = values.getValue();
         assertThat(encoder.matches("😀 中", update[0].toString())).isTrue();
-        assertThat(update[1]).isEqualTo("engineer");
-        assertThat(update[2]).isEqualTo(originalHash);
+        assertThat(update[1]).isEqualTo(userId);
+        assertThat(update[2]).isEqualTo(7L);
+        assertThat(update[3]).isEqualTo(originalHash);
     }
 
     @Test
     void wrongCurrentPasswordAndOversizedNewPasswordNeverUpdateCredentials() {
-        when(jdbc.query(anyString(), any(ResultSetExtractor.class), eq("engineer"))).thenReturn(encoder.encode("current"));
+        when(jdbc.query(anyString(), any(ResultSetExtractor.class), eq(userId), eq(7L))).thenReturn(encoder.encode("current"));
         assertThatThrownBy(() -> service.changePassword(user, "wrong", "1234"))
                 .isInstanceOf(ApiException.class).hasMessageContaining("目前密碼不正確");
         assertThatThrownBy(() -> service.changePassword(user, "current", "12345"))
@@ -67,7 +71,7 @@ class PasswordServiceTest {
 
     @Test
     void concurrentCredentialChangeReturnsConflict() {
-        when(jdbc.query(anyString(), any(ResultSetExtractor.class), eq("engineer"))).thenReturn(encoder.encode("current"));
+        when(jdbc.query(anyString(), any(ResultSetExtractor.class), eq(userId), eq(7L))).thenReturn(encoder.encode("current"));
         when(jdbc.update(anyString(), any(Object[].class))).thenReturn(0);
         assertThatThrownBy(() -> service.changePassword(user, "current", "1234"))
                 .isInstanceOf(ApiException.class).hasMessageContaining("密碼已變更");

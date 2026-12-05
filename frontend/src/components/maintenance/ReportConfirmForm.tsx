@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { VoiceInput } from "../VoiceInput";
 import { timeLabel } from "../../lib/presentation";
-import { draftFieldValue } from "../../lib/reportPresentation";
 import type { DraftPayload } from "../../types";
 import { extractExplicitCause, appendReportText } from "../../lib/reportContent";
 import type { DraftAcknowledgements } from "../../lib/useReportDraft";
@@ -33,6 +32,17 @@ const results = [
   { value: "UNKNOWN", title: "待確認", detail: "尚未完成確認或測試。" },
 ] as const;
 
+// datetime-local 以台灣 UTC+8 輸入及顯示，不依裝置時區。
+function taipeiInput(iso?:string|null):string {
+  if(!iso || !Number.isFinite(Date.parse(iso)))return "";
+  return new Date(Date.parse(iso)+8*60*60*1000).toISOString().slice(0,19);
+}
+function taipeiInstant(value:string):string|null {
+  if(!value)return null;
+  const millis=Date.parse(value+"+08:00");
+  return Number.isFinite(millis)?new Date(millis).toISOString():null;
+}
+
 export function ReportConfirmForm({ payload, acknowledgements, actionSource, suggestedCause, actionTools, active = true, previousCause, startedAt, readOnly, busy, onChange, onAcknowledgements, onSubmit, syncLabel, submitLabel = "確認並儲存維修紀錄", submitDisabled = false, syncError }: Props) {
   const [editCause, setEditCause] = useState(false);
   const currentPayload = useRef(payload); currentPayload.current = payload;
@@ -45,6 +55,8 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
   const causeMissing = payload.causeStatus === "CONFIRMED" && !payload.confirmedCause?.trim();
   const actionMissing = actionLength < 2 || !payload.actionTaken?.trim();
   const missing = actionMissing || causeMissing;
+  const timeInvalid=Boolean(payload.startedAt && payload.finishedAt && Date.parse(payload.finishedAt)<Date.parse(payload.startedAt));
+  const downtimeInvalid=payload.downtimeMinutes!=null && (!Number.isSafeInteger(payload.downtimeMinutes)||payload.downtimeMinutes<0||payload.downtimeMinutes>2147483647);
   const readOnlyReason = readOnly ? "此事件目前唯讀，請返回工作台查看狀態。" : "";
   const addVoice = (key: "actionTaken" | "confirmedCause" | "notes", text: string) => {
     if (readOnly || busy || !active) return;
@@ -92,15 +104,27 @@ export function ReportConfirmForm({ payload, acknowledgements, actionSource, sug
       <textarea id="rcf-notes" rows={3} maxLength={4000} value={payload.notes || ""} disabled={readOnly || busy || !active} onChange={(event) => patch("notes", event.target.value)} placeholder="補充本次處理的其他資訊" />
       {(payload.notes?.length||0)>4000&&<p className="rcf-error" role="alert">補充紀錄超過 4000 字，請精簡後確認。原始工作來源仍保留。</p>}
       <VoiceInput remaining={Math.max(0, 4000 - (payload.notes?.length ?? 0) - (payload.notes ? 1 : 0))} disabled={readOnly || busy || !active || (payload.notes?.length ?? 0) >= 4000} onText={(text) => addVoice("notes", text)} />
-      {(payload.startedAt || payload.finishedAt || payload.downtimeMinutes != null || payload.feedback) && <details className="rcf-other"><summary>其他資訊（選填）</summary><dl>
-        {payload.startedAt && <div><dt>實際開始</dt><dd>{timeLabel(payload.startedAt)}</dd></div>}{payload.finishedAt && <div><dt>實際結束</dt><dd>{timeLabel(payload.finishedAt)}</dd></div>}{payload.downtimeMinutes != null && <div><dt>停機時間</dt><dd>{payload.downtimeMinutes} 分鐘</dd></div>}{payload.feedback && <div><dt>回饋</dt><dd>{draftFieldValue("feedback",payload.feedback)}</dd></div>}
-      </dl></details>}
+      <details className="rcf-other"><summary>時間及診斷回饋（選填）{(payload.startedAt||payload.finishedAt||payload.downtimeMinutes!=null||payload.feedback)?" · 已有內容":""}</summary>
+        <fieldset className="rcf-field" disabled={readOnly||busy||!active}>
+          <legend>時間（台灣時間 UTC+8）</legend>
+          <label htmlFor="rcf-start">實際開始</label><input id="rcf-start" type="datetime-local" step="1" value={taipeiInput(payload.startedAt)} onChange={event=>patch("startedAt",taipeiInstant(event.target.value))}/>
+          <label htmlFor="rcf-finish">實際結束</label><input id="rcf-finish" type="datetime-local" step="1" value={taipeiInput(payload.finishedAt)} onChange={event=>patch("finishedAt",taipeiInstant(event.target.value))}/>
+          {timeInvalid&&<p className="rcf-error" role="alert">實際結束不可早於開始。</p>}
+          <label htmlFor="rcf-downtime">實際停機分鐘數</label><input id="rcf-downtime" type="number" min={0} max={2147483647} step={1} value={payload.downtimeMinutes??""} onChange={event=>patch("downtimeMinutes",event.target.value===""?null:event.target.valueAsNumber)}/>
+          {downtimeInvalid&&<p className="rcf-error" role="alert">停機分鐘須為非負整數。</p>}
+        </fieldset>
+        <fieldset className="rcf-field" disabled={readOnly||busy||!active}>
+          <legend>診斷建議是否有幫助</legend>
+          <label htmlFor="rcf-helpful">回饋</label><select id="rcf-helpful" value={payload.feedback?.helpful===true?"yes":payload.feedback?.helpful===false?"no":""} onChange={event=>{const helpful=event.target.value===""?undefined:event.target.value==="yes";const comment=payload.feedback?.comment||"";patch("feedback",helpful===undefined&&!comment?null:{helpful,comment});}}><option value="">未評價</option><option value="yes">有幫助</option><option value="no">沒有幫助</option></select>
+          <label htmlFor="rcf-feedback">回饋說明</label><textarea id="rcf-feedback" rows={2} maxLength={2000} value={payload.feedback?.comment||""} onChange={event=>{const comment=event.target.value,helpful=payload.feedback?.helpful;patch("feedback",helpful===undefined&&!comment?null:{helpful,comment});}}/>
+        </fieldset>
+      </details>
     </details>
 
     {startedAt && <p className="rcf-started">維修開始 {timeLabel(startedAt)}</p>}
     {payload.result === "RESOLVED" && <p className="rcf-next-step">已排除只代表本次維修成果；設備狀態與交付會分開核對。</p>}
     {payload.result !== "RESOLVED" && <p className="rcf-next-step">此結果會保存本次處理嘗試，事件仍可繼續維修。</p>}
     {syncError && <p className="rcf-error" role="alert">{syncError}</p>}
-    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing && <span className="rcf-missing">請補上實際處理內容{causeMissing ? "與已確認原因" : ""}</span>}</div><div className="rcf-submit-actions"><span>確認即保存目前正文、原因及結果。</span><button className="button button-primary" type="submit" disabled={busy || missing || actionInvalid || (payload.notes?.length||0)>4000 || submitDisabled}>{busy ? "正在保存…" : submitLabel}</button></div></div>}
+    {!readOnly && <div className="rcf-submit-bar"><div><span className="rcf-sync" role="status">{syncLabel}</span>{missing && <span className="rcf-missing">請補上實際處理內容{causeMissing ? "與已確認原因" : ""}</span>}</div><div className="rcf-submit-actions"><span>確認即保存目前正文、原因及結果。</span><button className="button button-primary" type="submit" disabled={busy || missing || actionInvalid || timeInvalid || downtimeInvalid || (payload.notes?.length||0)>4000 || submitDisabled}>{busy ? "正在保存…" : submitLabel}</button></div></div>}
   </form>;
 }

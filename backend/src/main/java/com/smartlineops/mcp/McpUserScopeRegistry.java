@@ -2,6 +2,7 @@ package com.smartlineops.mcp;
 
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.UUID;
 import java.util.Base64;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,7 +44,10 @@ public class McpUserScopeRegistry {
         String role = authentication.getAuthorities().stream().map(authority -> authority.getAuthority())
                 .filter(authority -> authority.startsWith("ROLE_")).map(authority -> authority.substring(5))
                 .filter(CURRENT_ROLES::contains).findFirst().orElse("OPERATOR");
-        scopes.put(token, new UserScope(authentication.getName(), role, principal.getAuthVersion(), Instant.now().plusSeconds(VALID_SECONDS)));
+        Instant now = Instant.now();
+        scopes.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
+        writeGrants.entrySet().removeIf(entry -> !entry.getValue().expiresAt().isAfter(now));
+        scopes.put(token, new UserScope(principal.getUserId(), authentication.getName(), role, principal.getAuthVersion(), now.plusSeconds(VALID_SECONDS)));
         return token;
     }
 
@@ -56,8 +60,8 @@ public class McpUserScopeRegistry {
             return false;
         }
         // 短效 scope 也綁憑證版號，避免已撤銷的 session 透過先前工具授權繼續操作。
-        Integer active = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users WHERE username=? AND role=? AND enabled=true AND auth_version=?",
-                Integer.class, scope.username(), scope.role(), scope.authVersion());
+        Integer active = jdbcTemplate.queryForObject("SELECT count(*) FROM app_users WHERE id=? AND username=? AND role=? AND enabled=true AND auth_version=?",
+                Integer.class, scope.userId(), scope.username(), scope.role(), scope.authVersion());
         return active != null && active == 1;
     }
 
@@ -68,7 +72,7 @@ public class McpUserScopeRegistry {
             throw ApiException.forbidden("MCP 寫入授權已失效，請重新送出操作。");
         }
         UserScope scope = scopes.get(scopeToken);
-        if (scope == null || !scope.username().equals(authentication.getName()) || scope.authVersion() != principal.getAuthVersion()) {
+        if (scope == null || !scope.userId().equals(principal.getUserId()) || !scope.username().equals(authentication.getName()) || scope.authVersion() != principal.getAuthVersion()) {
             throw ApiException.forbidden("MCP 使用者 scope 與目前登入資料不一致。");
         }
         String role = authentication.getAuthorities().stream().map(authority -> authority.getAuthority())
@@ -76,7 +80,7 @@ public class McpUserScopeRegistry {
                 .map(authority -> authority.substring(5)).findFirst().orElse(null);
         if (role == null || !role.equals(scope.role())) throw ApiException.forbidden("此角色不可執行維修寫入。");
         String token = randomToken();
-        writeGrants.put(token, new WriteGrant(scopeToken, scope.username(), scope.role(), scope.authVersion(),
+        writeGrants.put(token, new WriteGrant(scopeToken, scope.userId(), scope.username(), scope.role(), scope.authVersion(),
                 toolName, canonicalJson(arguments), Instant.now().plusSeconds(VALID_SECONDS)));
         return token;
     }
@@ -90,7 +94,7 @@ public class McpUserScopeRegistry {
             throw ApiException.forbidden("MCP 寫入授權無效、已使用或內容已變更。");
         }
         UserScope scope = scopes.get(scopeToken);
-        if (scope == null || !scope.username().equals(grant.username()) || !scope.role().equals(grant.role())
+        if (scope == null || !scope.userId().equals(grant.userId()) || !scope.username().equals(grant.username()) || !scope.role().equals(grant.role())
                 || scope.authVersion() != grant.authVersion()) throw ApiException.forbidden("MCP 使用者權限已變更。");
         return UsernamePasswordAuthenticationToken.authenticated(grant.username(), "mcp-write-grant",
                 List.of(new SimpleGrantedAuthority("ROLE_" + grant.role())));
@@ -123,7 +127,7 @@ public class McpUserScopeRegistry {
         return source.deepCopy();
     }
 
-    private record UserScope(String username, String role, long authVersion, Instant expiresAt) { }
-    private record WriteGrant(String scopeToken, String username, String role, long authVersion, String toolName,
+    private record UserScope(UUID userId, String username, String role, long authVersion, Instant expiresAt) { }
+    private record WriteGrant(String scopeToken, UUID userId, String username, String role, long authVersion, String toolName,
                               String argumentsJson, Instant expiresAt) { }
 }

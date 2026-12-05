@@ -308,6 +308,12 @@ public class MaintenanceService {
                 """, activityMapper(), incidentId);
     }
 
+    /** 預填、核對 API 與正式提交使用完全相同的非空來源集合。 */
+    public List<ApiDtos.MaintenanceActivityResponse> reviewableReportSources(UUID incidentId) {
+        return reportSourceActivities(incidentId).stream()
+                .filter(value -> !reportSourceContent(value).isBlank()).toList();
+    }
+
     private String reportSourceContent(ApiDtos.MaintenanceActivityResponse activity) {
         Map<String, Object> payload = activity.payload();
         String main = payload.get("text") instanceof String value ? value.trim()
@@ -410,7 +416,7 @@ public class MaintenanceService {
             payload.put("causeStatus", incident.causeStatus());
             if (incident.confirmedCause() != null) payload.put("confirmedCause", incident.confirmedCause());
             // 草稿預填與最終確認共用同一個未核對來源集合。
-            List<WorkspacePrefillActivity> activities = reportSourceActivities(incidentId).stream()
+            List<WorkspacePrefillActivity> activities = reviewableReportSources(incidentId).stream()
                     .map(value -> new WorkspacePrefillActivity(value.id(), value.kind(), reportSourceContent(value)))
                     .filter(value -> !value.content().isBlank()).toList();
             List<String> actualWork = activities.stream().filter(value -> Set.of("NOTE", "CHECK_RESULT").contains(value.kind()))
@@ -597,9 +603,12 @@ public class MaintenanceService {
             if (draft.recordId() == null && !missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位：" + String.join("、", missing));
             byte[] tokenBytes = new byte[32];
             secureRandom.nextBytes(tokenBytes);
+            Long authVersion = jdbcTemplate.query("SELECT auth_version FROM app_users WHERE id=? AND enabled=true AND role IN ('ENGINEER','ADMIN')",
+                    rs -> rs.next() ? rs.getLong(1) : null, user);
+            if (authVersion == null) throw ApiException.forbidden("原確認者已無工程操作權限。");
             String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes)
                     + "." + (incidentVersion == null ? "-" : incidentVersion.toString())
-                    + "." + Instant.now().plusSeconds(300).getEpochSecond();
+                    + "." + Instant.now().plusSeconds(300).getEpochSecond() + "." + authVersion;
             jdbcTemplate.update("UPDATE maintenance_drafts SET confirmation_hash=? WHERE id=? AND user_id=? AND version=? AND state='PENDING'",
                     hashToken(token), id, user, version);
             return new DraftPrepareResult(token, false);
@@ -611,8 +620,7 @@ public class MaintenanceService {
     public List<String> assertReportSourcesReviewed(UUID incidentId, Map<String, Object> payload) {
         Set<String> reviewed = payload.get("sourceActivityIds") instanceof List<?> ids
                 ? ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet()) : Set.of();
-        List<String> required = reportSourceActivities(incidentId).stream()
-                .filter(value -> !reportSourceContent(value).isBlank())
+        List<String> required = reviewableReportSources(incidentId).stream()
                 .map(value -> value.id().toString()).toList();
         if (!reviewed.containsAll(required))
             throw ApiException.conflict("本次工作有尚未核對的來源，請回維修成果核對後再確認。");
@@ -880,10 +888,16 @@ public class MaintenanceService {
         if (!MessageDigest.isEqual(expected, provided)) throw ApiException.forbidden("草稿確認 token 無效或已使用。");
         // 草稿可以長期保存，但人工確認授權只保留五分鐘；續作原紀錄時重新簽發。
         String[] parts = token.split("\\.", -1);
-        if (parts.length != 3) throw ApiException.forbidden("草稿確認授權已失效，請重新確認。");
+        if (parts.length != 4) throw ApiException.forbidden("草稿確認授權已失效，請重新確認。");
         try {
             if (Long.parseLong(parts[2]) <= Instant.now().getEpochSecond())
                 throw ApiException.forbidden("草稿確認授權已逾時，請重新確認或續作原紀錄。");
+            long authVersion = Long.parseLong(parts[3]);
+            if (!Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                    SELECT EXISTS(SELECT 1 FROM app_users WHERE id=? AND enabled=true
+                        AND role IN ('ENGINEER','ADMIN') AND auth_version=?)
+                    """, Boolean.class, draft.userId(), authVersion)))
+                throw ApiException.forbidden("原確認者的登入權限已變更，請重新登入或依正式續作流程處理。");
         } catch (NumberFormatException cause) {
             throw ApiException.forbidden("草稿確認授權格式不正確。");
         }
@@ -1239,7 +1253,7 @@ public class MaintenanceService {
     }
 
     public boolean hasUnreviewedReportSources(UUID incidentId) {
-        return reportSourceActivities(incidentId).stream().anyMatch(value -> !reportSourceContent(value).isBlank());
+        return !reviewableReportSources(incidentId).isEmpty();
     }
 
     public boolean hasDeferredResolution(ApiDtos.MaintenanceRecordResponse record) {
@@ -1317,9 +1331,7 @@ public class MaintenanceService {
         if (request.startedAt() != null && request.finishedAt() != null && request.finishedAt().isBefore(request.startedAt())) {
             throw ApiException.invalid("finishedAt 不可早於 startedAt。");
         }
-        if (request.startedAt() != null && request.finishedAt() != null && request.downtimeMinutes() != null
-                && java.time.Duration.between(request.startedAt(), request.finishedAt()).toMinutes() != request.downtimeMinutes())
-            throw ApiException.invalid("停機分鐘數須與起訖時間差一致（取完整分鐘）。");
+        // 設備實際停機時間與工程師維修起訖可不同，兩者各自驗證。
         parseAlarmIds(request.alarmOccurrenceIds());
         if (request.notes() != null && request.notes().length() > 4000) throw ApiException.invalid("notes 不可超過 4,000 字元。");
     }
@@ -1502,6 +1514,9 @@ public class MaintenanceService {
         if (request.incidentId() != null && jdbcTemplate.queryForObject("SELECT count(*) FROM maintenance_incidents WHERE id=?", Integer.class, request.incidentId()) == 0) {
             throw ApiException.notFound("找不到可回饋的維修事件。");
         }
+        if (request.recordId() != null && request.incidentId() != null
+                && !request.incidentId().equals(record(request.recordId()).incidentId()))
+            throw ApiException.invalid("回饋的正式維修紀錄與案件不一致。");
     }
 
     private void insertFeedback(UUID messageId, UUID recordId, UUID incidentId, Boolean helpful, String comment, UUID actor) {

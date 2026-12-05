@@ -120,9 +120,7 @@ public class MaintenanceController {
     @PreAuthorize("hasAnyRole('ENGINEER','ADMIN')")
     public java.util.List<ApiDtos.MaintenanceActivityResponse> reportSources(@PathVariable UUID id) {
         // 只取本輪尚未形成正式紀錄的工作來源，而非整份歷史。
-        return maintenanceService.reportSourceActivities(id).stream()
-                .filter(activity -> "NOTE".equals(activity.kind()) || "CHECK_RESULT".equals(activity.kind()))
-                .toList();
+        return maintenanceService.reviewableReportSources(id);
     }
 
     @PostMapping("/api/incidents/{id}/workspace-report")

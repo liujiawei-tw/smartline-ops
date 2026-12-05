@@ -261,12 +261,13 @@ export const api = {
   knowledge: {
     document: (id: string) => request<KnowledgeDocument>(`/api/knowledge/documents/${encodeURIComponent(id)}`),
     documents: (page = 0, q = "", documentType = "") => request<Page<KnowledgeDocument>>(`/api/knowledge/documents?${new URLSearchParams({page:String(page),size:"100",q,documentType}).toString()}`),
-    upload: async (file: File, title: string, documentType: string, modelCode: string) => {
+    upload: async (file: File, title: string, documentType: string, modelCode: string, logicalDocumentId?: string) => {
       const form = new FormData();
       form.append("file", file);
       form.append("title", title);
       form.append("documentType", documentType);
       if (modelCode) form.append("modelCode", modelCode);
+      if (logicalDocumentId) form.append("logicalDocumentId", logicalDocumentId);
       return request<{ documentId: string; status: string }>("/api/knowledge/documents", {
         method: "POST",
         body: form,

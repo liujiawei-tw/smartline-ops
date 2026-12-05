@@ -366,6 +366,7 @@ export interface KnowledgeDocument {
   status: "PENDING" | "PARSING" | "EMBEDDING" | "READY" | "FAILED" | "INACTIVE";
   createdAt: string;
   chunkCount: number;
+  currentVersion?: boolean;
   errorSummary?: string | null;
 }
 

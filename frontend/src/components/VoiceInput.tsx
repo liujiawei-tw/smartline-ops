@@ -58,11 +58,21 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiv
       stream.current = mic;
       const protocol = location.protocol === "https:" ? "wss:" : "ws:";
       const ws = new WebSocket(`${protocol}//${location.host}/api/speech/live`); socket.current = ws;
+      // 麥克風已授權，但語音服務未回 ready 時也必須釋放資源。
+      const fail = (reason: string) => {
+        if(token !== generation.current)return;
+        generation.current++;recording.current=false;cleanup();
+        if(ws.readyState < WebSocket.CLOSING)ws.close();
+        socket.current=null;updateState("idle");setPartial("");setMessage(reason);
+      };
+      timer.current=window.setTimeout(()=>fail("即時聽寫連線逾時，請重試或改用文字輸入。"),15000);
       ws.onmessage = (event) => {
         if (token !== generation.current) return;
         let data: { type: string; text: string };
         try { data = JSON.parse(String(event.data)); } catch { return; }
         if (data.type === "ready" && token === generation.current && phase.current === "starting") {
+          window.clearTimeout(timer.current);
+          try {
           const audio = new AudioContext(); context.current = audio;
           const input = audio.createMediaStreamSource(mic); source.current = input;
           const node = audio.createScriptProcessor(4096, 1, 1); processor.current = node;
@@ -81,6 +91,8 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiv
           recording.current = true;
           updateState("recording"); setMessage("即時聽寫中，內容會逐句顯示；最長 60 秒。");
           timer.current = window.setTimeout(stop, 60_000);
+          void audio.resume().catch(()=>fail("無法啟用音訊，請重新聽寫或使用文字輸入。"));
+          } catch { fail("無法啟用音訊，請重新聽寫或使用文字輸入。"); }
         } else if (data.type === "interim") setPartial(`${transcript.current}${data.text}`);
         else if (data.type === "final" && data.text) {
           transcript.current += data.text;
@@ -92,7 +104,7 @@ export function VoiceInput({ disabled = false, remaining = 4000, onText, onActiv
         }
         else if (data.type === "error") { generation.current++; setMessage(data.text); recording.current = false; cleanup(); ws.close(); socket.current = null; updateState("idle"); }
       };
-      ws.onerror = () => { if (token === generation.current) { recording.current = false; cleanup(); updateState("idle"); setMessage("即時聽寫連線失敗，請改用文字輸入或重試。"); } };
+      ws.onerror = () => fail("即時聽寫連線失敗，請改用文字輸入或重試。");
       ws.onclose = (event) => { if (token === generation.current && phase.current !== "finishing") { recording.current = false; cleanup(); updateState("idle"); if (event.code !== 1000) setMessage("即時聽寫服務已中斷，請重試或使用文字。"); } };
     } catch { if (token !== generation.current) return; recording.current = false; cleanup(); updateState("idle"); setMessage("無法啟用麥克風，請檢查權限或使用文字輸入。"); }
   };

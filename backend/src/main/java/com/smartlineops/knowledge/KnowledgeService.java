@@ -69,7 +69,7 @@ public class KnowledgeService {
         Long total = jdbcTemplate.queryForObject("SELECT count(*) " + where, Long.class, term, term, term, term, kind, kind);
         List<ApiDtos.KnowledgeDocumentSummary> items = jdbcTemplate.query("""
                 SELECT d.id,d.logical_document_id,d.title,d.filename,d.document_type,m.code AS model_code,d.version,d.status,
-                       d.created_at,d.error_summary,(SELECT count(*) FROM document_chunks c WHERE c.document_id=d.id) AS chunk_count
+                       d.created_at,d.error_summary,d.current_version,(SELECT count(*) FROM document_chunks c WHERE c.document_id=d.id) AS chunk_count
                 """ + where + " ORDER BY d.created_at DESC,d.id LIMIT ? OFFSET ?",
                 summaryMapper(), term, term, term, term, kind, kind, size, page * size);
         return page(items, page, size, total == null ? 0 : total);
@@ -78,7 +78,7 @@ public class KnowledgeService {
     public ApiDtos.KnowledgeDocumentSummary get(UUID id) {
         List<ApiDtos.KnowledgeDocumentSummary> values = jdbcTemplate.query("""
                 SELECT d.id,d.logical_document_id,d.title,d.filename,d.document_type,m.code AS model_code,d.version,d.status,
-                       d.created_at,d.error_summary,(SELECT count(*) FROM document_chunks c WHERE c.document_id=d.id) AS chunk_count
+                       d.created_at,d.error_summary,d.current_version,(SELECT count(*) FROM document_chunks c WHERE c.document_id=d.id) AS chunk_count
                   FROM knowledge_documents d LEFT JOIN equipment_models m ON m.id=d.model_id WHERE d.id=?
                 """, summaryMapper(), id);
         if (values.isEmpty()) throw ApiException.notFound("找不到指定知識文件。");
@@ -113,6 +113,9 @@ public class KnowledgeService {
             UUID actor = userId(authentication.getName());
             Integer version = transactionTemplate.execute(status -> {
                 lockLogicalDocument(logicalId);
+                if (logicalDocumentId != null && !Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM knowledge_documents WHERE logical_document_id=?)", Boolean.class, logicalId)))
+                    throw ApiException.notFound("找不到要更新的文件系列。");
                 Integer next = jdbcTemplate.queryForObject("SELECT COALESCE(max(version),0)+1 FROM knowledge_documents WHERE logical_document_id=?",
                         Integer.class, logicalId);
                 jdbcTemplate.update("""
@@ -136,7 +139,7 @@ public class KnowledgeService {
 
     public void reindex(UUID id) {
         if (!embeddingService.available()) throw ApiException.unavailable("尚未設定 Gemini API Key，知識索引目前無法使用。");
-        get(id);
+        if ("INACTIVE".equals(get(id).status())) throw ApiException.conflict("已停用的文件不可建立索引。");
         enqueueAfterCommit(id);
     }
 
@@ -357,7 +360,7 @@ public class KnowledgeService {
         return (rs, row) -> new ApiDtos.KnowledgeDocumentSummary(rs.getObject("id", UUID.class),
                 rs.getObject("logical_document_id", UUID.class), rs.getString("title"), rs.getString("filename"),
                 rs.getString("document_type"), rs.getString("model_code"), rs.getInt("version"), rs.getString("status"),
-                rs.getTimestamp("created_at").toInstant(), rs.getLong("chunk_count"), rs.getString("error_summary"));
+                rs.getTimestamp("created_at").toInstant(), rs.getLong("chunk_count"), rs.getString("error_summary"), rs.getBoolean("current_version"));
     }
 
     private void validatePage(int page, int size) { if (page < 0 || size < 1 || size > 100) throw ApiException.invalid("分頁參數超出允許範圍。"); }

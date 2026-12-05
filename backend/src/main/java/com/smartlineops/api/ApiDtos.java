@@ -95,7 +95,12 @@ public final class ApiDtos {
 
     public record KnowledgeDocumentSummary(UUID id, UUID logicalDocumentId, String title, String filename,
                                            String documentType, String modelCode, int version, String status,
-                                           Instant createdAt, long chunkCount, String errorSummary) {
+                                           Instant createdAt, long chunkCount, String errorSummary, boolean currentVersion) {
+        public KnowledgeDocumentSummary(UUID id, UUID logicalDocumentId, String title, String filename,
+                String documentType, String modelCode, int version, String status,
+                Instant createdAt, long chunkCount, String errorSummary) {
+            this(id, logicalDocumentId, title, filename, documentType, modelCode, version, status, createdAt, chunkCount, errorSummary, false);
+        }
     }
 
     public record KnowledgeUploadResponse(UUID documentId, String status) {

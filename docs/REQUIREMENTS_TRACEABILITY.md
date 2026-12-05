@@ -1,5 +1,9 @@
 # SmartLine-Ops 第五階段需求追溯矩陣
 
+## 2026-12-05 最新 MCP／RAG 查詢調度決策（優先適用）
+依使用者明確指示，查詢語意、RAG/MCP 分流、查詢工具與參數選擇、補查均由 LLM 自主決定；Java 只提供工具定義、會話及經認證上下文，執行 LLM 明確請求的工具，驗證參數、讀寫權限及安全條件，回傳工具證據。不允許 quickRead 關鍵字捷徑、設備/事件預取、固定 RAG 檢索、Java 意圖分類或依問題文字選工具。保留既有 UX、寫入安全、人工確認及真正私有 MCP Streamable HTTP。完整規格：[LLM_DRIVEN_MCP_REDESIGN.md](LLM_DRIVEN_MCP_REDESIGN.md)。狀態：新規格已決定，程式尚未實作。唯一分支 feature/frontend-ux-refinement；main 不動、不部署，僅必要靜態與編譯檢查。
+
+
 日期：2026-12-05。起點 7aa3fea，修正基準 2d4b376157467d53e439101f25985abbde54111d。依 [現行 UI/UX](ui-ux/UI_UX_SPEC.md)、[執行契約](EXECUTION_CONTRACT.md)、[交接規格](PROJECT_HANDOFF.md)。F = frontend/src，B = backend/src/main/java/com/smartlineops。
 
 PASS 僅限已找到充分原始碼證據的特定條件，不是整個功能已驗收。NOT VERIFIED 表示尚欠證據，不能外推通過。

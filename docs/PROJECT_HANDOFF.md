@@ -1,5 +1,9 @@
 # SmartLine-Ops — MVP V5.0 專案計畫暨開發交接規格
 
+## 2026-12-05 最新 MCP／RAG 查詢調度決策（優先適用）
+依使用者明確指示，查詢語意、RAG/MCP 分流、查詢工具與參數選擇、補查均由 LLM 自主決定；Java 只提供工具定義、會話及經認證上下文，執行 LLM 明確請求的工具，驗證參數、讀寫權限及安全條件，回傳工具證據。不允許 quickRead 關鍵字捷徑、設備/事件預取、固定 RAG 檢索、Java 意圖分類或依問題文字選工具。保留既有 UX、寫入安全、人工確認及真正私有 MCP Streamable HTTP。完整規格：[LLM_DRIVEN_MCP_REDESIGN.md](LLM_DRIVEN_MCP_REDESIGN.md)。狀態：新規格已決定，程式尚未實作。唯一分支 feature/frontend-ux-refinement；main 不動、不部署，僅必要靜態與編譯檢查。
+
+
 ## 現行交接摘要（2026-12-05）
 
 2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。
@@ -297,7 +301,7 @@ ID 格式在 schema 固定為 UUID 或受限字串，不接受任意值；示意
 
 入口 A：產線監控選設備 → assistant session 帶 equipmentId，可選定 alarm IDs 或全部；重新讀 active alarms（保留當次證據時間，若狀態已變顯示通知）。入口 B：側欄/手機底部 AI 助手，無設備上下文也可查詢；自然語言提到設備時以 MCP 驗證。兩個入口共用 `ChatService`、session、message storage、RAG/工具與寫入流程。使用者可追問、切換設備、新對話、查看自己歷史；切換設備應明確更新上下文，避免將舊型號證據套到新設備。
 
-後端取得用戶權限與會話 → 判斷查詢/診斷/知識問答/草稿意圖（可用 Gemini 結構化分類，避免每輪強制多次模型請求） → 必要 MCP 讀取 → 必要 RAG → 整合 Gemini → 驗證來源結構與輸出 → 保存訊息。優先預取當前設備狀態/active alarms，避免模型忘記取證；純問答不需呼叫所有工具。LLM 若要求未知工具，拒絕且回報。最多 10 次工具呼叫、歷史案例最多 5、最近會話訊息 12 則、每輪整體 timeout 90 秒（初值）；外部 API 429/5xx 有有限 retry，回傳可理解錯誤。可用 SSE streaming 文字，但不是必要 P0；設備 SSE 是 P0。AI 服務失敗不可影響產線監控。
+後端取得認證身份與會話、提供合法工具定義 → Gemini 自主理解需求、選擇 RAG/MCP 工具與參數（可選擇不查詢） → 後端驗證並執行明確請求 → 工具結果回傳 Gemini → Gemini 自主決定補查或回答 → 驗證來源結構與輸出 → 保存訊息。禁止 Java 依文字、關鍵字、設備或案件上下文預先選擇或批次預取查詢工具。LLM 若要求未知工具，拒絕且回報。最多 10 次工具呼叫、歷史案例最多 5、最近會話訊息 12 則、每輪整體 timeout 90 秒（初值）；外部 API 429/5xx 有有限 retry，回傳可理解錯誤。可用 SSE streaming 文字，但不是必要 P0；設備 SSE 是 P0。AI 服務失敗不可影響產線監控。
 
 2026-12-03 使用者明確調整：Chat 模型升為 `gemini-3.8-flash`；即時聽寫使用 `gemini-3.5-transcribe-live`，並要求繁體中文輸出。Chat structured output 直接以 JSON schema 表達 ANSWER／DIAGNOSIS／NEEDS_INFO／COMMAND，以及操作、語意行為、本輪原句依據與欄位。模型不直接取得寫入 MCP tools；後端完成證據與業務驗證後才以短效、單次、參數綁定授權呼叫私有 MCP。報修、草稿、案件狀態與警報解除均走已驗證 MCP 寫入入口；維修正式紀錄沿用確認 token。
 

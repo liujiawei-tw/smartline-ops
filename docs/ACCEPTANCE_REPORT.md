@@ -86,3 +86,29 @@ Ben Shneiderman 八大黃金法則（https://www.cs.umd.edu/users/ben/goldenrule
 - O09：全站各頁面與使用者路徑的核准視覺原圖未取得；靜態 CSS 不能證明像素、RWD、鍵盤及觸控結果。各角色完整流程與全部原始需求仍須逐項複核。
 
 本輪新增 V15、V16，未改寫既有 migration，未執行 migration。未主動執行測試、建置、Docker、瀏覽器或正式部署，未修改 main、CI workflow。**第五階段總判定仍為 NOT VERIFIED / 未通過；不進入第六階段。** 原因不只是未執行動態驗證，也包含上述已定位的靜態缺口。
+
+## 第三輪：依需求完整性優先順序複核（2026-12-05）
+起點 b904fd8；本輪程式基準 6c83b68d23e6f6d53732fb9dfd70652e17118876。先以 PROJECT_HANDOFF §2、§5–17、§19、EXECUTION_CONTRACT 現行增量、UI_UX_SPEC 現行契約、REQUIREMENTS_TRACEABILITY R01–R18 為需求基準，再沿功能入口及後端業務規則複核。使用者明確暫不檢查 FUXA 初始化及實際運作；這些項目標記 DEFERRED（排除本輪），不是 PASS。仍不主動執行測試、建置、Docker、瀏覽器或 CI 修復，不部署、不修改 main。為修正 O07，必要地修改工業端控制契約的原始碼、生成器與既有 flow 的定向升級程式；未啟動或驗證 FUXA 初始化。
+
+### 已知剩餘缺陷的修正及靜態複核
+| 項目 | 原始碼證據與結果 |
+|---|---|
+| O07 控制回執中斷／未知終態 | 9119ce5：IndustrialService.reconcileCommand、MaintenanceControlService.refreshReceipt/updatePendingReceipt、AlarmClearService，industrial/fuxa/upgrade-control-receipts.cjs、flows.json、generate.mjs。工業端先將同命令 UUID、參數指紋及 APPLIED 回執與模擬狀態一起原子替換保存；重送同 ID 不再執行，異參數或已封存拒絕。RECONCILE_CONTROL 查到 APPLIED 或原子建立 SEALED；後者只表示拒絕遲到命令，不證明舊版命令從未執行。後端取得回執終態後，須等同一 current run、sequence 大於回執所載序號的有效快照；APPLIED 且預期效果符合才標記 OBSERVED；未知封存不冒充成功。若工業端不可用或舊版不支援，保持 PENDING。原缺陷的處理路徑已實作；靜態契約已複核，真實工業端與持久性驗證 DEFERRED。 |
+| O08 正式 MR 保存與狀態轉換競態 | 40a750e：MaintenanceService.resolveAfterConfirmedRecord、hasCompletedRecordDisposition/hasDeferredResolution、MaintenanceConfirmationService、MaintenanceWorkflowService、WorkspaceReportPage/AssistantPage/ActivityTimeline。以案件列鎖核對 MR 同交易保存的版本收據與尚未核對工作來源。若版本或來源變更，保留原 MR 及回饋，保存 SUBMISSION_RECOVERED（statusOutcome REVIEW_REQUIRED），維持 IN_REPAIR；不以最新版本替代核對、不自動交付。完成舊 MR 的處置後可建立新一輪成果。已進 RESOLVED 後若有新工作來源，交付仍須拒絕並引導繼續維修。原缺陷針對性修正已實作，指定靜態守門條件已複核。 |
+| 回執交易邊界與並行更新 | 6c83b68：案件交易中只在設備 advisory lock 下讀持久回執，不在案件寫入交易內呼叫工業 HTTP；非交易查詢可核對回執；回執 JSON compare-and-set 防止晚到的回覆覆蓋已更新終態。 |
+| 確認完整 payload 與情境保留 | 6c83b68：WorkspaceReportPage.reviewedPayload 核對正文、原因、結果、補充、設備、事件、警報與工作來源 ID、起訖、停機時間及回饋；正式送出前再次比較伺服器內容和本頁內容。App.ReportRedirect 保留原查詢參數；WorkspacePage 提供返回原 AI 對話入口，AssistantPage 尋找本人原 session，必要時讀後續分頁，不誤開新對話。 |
+
+工程決策：回執未知保留 15 秒正常送出窗口，之後只查詢／封存原命令 ID，不自動重新執行；新協定使用原工業 API、原持久狀態檔，不增加服務或 migration。回執不自動淘汰，避免封存 ID 被重送；模擬環境長期回執容量管理需後續評估。歷史已送命令若無工業端回執，只能標示未知；舊版部署須同步升級工業端才能核對新協定。既有 V1–V16 migration 未更改。
+
+### 本輪驗收判定（依指定順序）
+| 維度 | 判定 | 證據與限制 |
+|---|---|---|
+| 需求完整性 | PARTIAL / NOT VERIFIED | 原始與增量需求已納入 R01–R18；原先 O07/O08 及完整確認、AI 返回情境的實作缺口有修正；未完成每一條原始需求／全部角色與頁面的逐方法、逐分支閉環證明。 |
+| 功能完整性 | PARTIAL / NOT VERIFIED | 共同控制回執、正式 MR 續作與重新核對、AI 入口返回已完成對應程式鏈；完整所有入口及舊資料遷移相容性未實證。 |
+| 程式邏輯正確性 | PARTIAL / NOT VERIFIED | O07 的持久終態＋封存＋序號門檻；O08 的保存版本收據與新來源守門；回執 CAS、完整 payload 比對具靜態證據。不外推到所有其他程式路徑。 |
+| 異常處理 | PARTIAL / NOT VERIFIED | 失聯未知保持 PENDING、封存拒絕晚到命令、過時成果保留不越權轉換；其他跨服務失敗與實際恢復未全部核對。 |
+| 架構合理性 | PARTIAL / NOT VERIFIED | 保留既定架構、共用業務服務與設備級交易鎖；不增加容器、UI framework、資料庫或 migration；仍欠全站重複邏輯及安全邊界窮盡審查。 |
+
+前端視覺、真實 UX、原核准圖比較仍無足夠證據；不得以 CSS 或連結修正宣稱畫面符合。FUXA 初始化/真實運作依本輪指令 DEFERRED。所有實際建置、測試、CI 修復、V14–V16 遷移、Gemini 真實整合、資源與正式部署本輪未執行。
+
+**第五階段整體未通過。** O07/O08 的具體修正已提交，不能再把原本缺少實作的問題當作沒有修正；但尚無足夠證據關閉所有需求與驗收門檻，不標記為全案 PASS，也不進入第六階段。

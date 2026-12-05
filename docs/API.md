@@ -206,3 +206,9 @@ POST /api/incidents/{id}/review-new-alarms：ENGINEER/ADMIN；{version,clientReq
 - POST /api/incidents/{id}/unavailable-owner-submission/{recordId}：明確續作指定既有 MR，後端再次核對帳號狀態、案件/紀錄、剩餘步驟與權限。保留原內容、原作者；新增 SUBMISSION_RECOVERED 稽核。不直接交付結案。
 - MCP confirm_alarm_clear：以伺服器保存的完整警報 preview 作為確認參數，包含 previewId、previewedAt、snapshotRunId、equipmentBaselineOccurrenceIds 及 alarms；由 grant 綁定，逾時/變更須重預覽。回傳共同控制回執，不把送出等同設備實際生效。V15 保留無案件回執並與案件控制共同阻擋同設備未終結操作。
 - 新增 V15、V16，尚未執行；以上為程式契約，並非已實測通過。控制 reservation 途中中斷與未知終態、MR 續作時的版本競態仍需閉合（驗收報告 O07/O08）。
+
+## 第三輪控制終態與正式成果續作
+- 私有工業 POST /dashboard/industrial/commands 新增 RECONCILE_CONTROL（只接受 command、commandId，沿用內部密鑰）。回傳 commandId、outcome（APPLIED／SEALED）、runId、sequence，觸發後續快照。APPLIED 代表命令及模擬狀態已持久化；SEALED 阻止遲到的同 ID 命令，歷史未記錄者仍不可推定未執行。原命令重送同 ID 同參數只重用受理結果；異參數或封存 ID 拒絕。
+- 後端回執終態取得後，只有 current run 的同 run 且更新 sequence 的有效快照可收束；APPLIED 且狀態符合才 OBSERVED。無法核對則仍 PENDING；不自動重送控制命令。舊工業端不支援此協定會保持 PENDING，需同步升級。
+- MR 已建立但案件或新工作來源變更時，保存 MR、回饋及 SUBMISSION_RECOVERED／REVIEW_REQUIRED，事件維持 IN_REPAIR；confirmation.phase COMPLETE 只表示該筆 MR 的提交步驟已收束，不代表案件已排除或結案。用 incidentStatus 和 message 判斷後續工作，另建新一輪成果。RESOLVED 後出現尚未核對的工作來源時，交付拒絕。
+- 本輪未驗真實工業端、未執行 migration 或建置，以上為原始碼契約。

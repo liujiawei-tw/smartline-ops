@@ -56,7 +56,7 @@
 }
 
 .chat-context-bar select {
-  width: min(250px, 40%); min-height: 36px; padding: 5px 9px; border: 1px solid #dce4e6; border-radius: 7px; background: #fff; color: #344952; font-size: 10px;
+  width: min(250px, 40%); min-height: 36px;
 }
 
 .chat-messages {
@@ -188,7 +188,7 @@
 }
 
 .composer-input-row textarea {
-  flex: 1; min-width: 0; min-height: 47px; max-height: 140px; resize: vertical; padding: 11px 12px; border: 1px solid #dfe7e9; border-radius: 8px; background: #fbfcfc; color: #334a53; font-size: 11px; line-height: 1.5;
+  flex: 1; min-width: 0; min-height: 47px; max-height: 140px; resize: vertical;
 }
 
 .composer-input-row textarea::placeholder {
@@ -232,7 +232,7 @@
 }
 
 .draft-form-grid input, .draft-form-grid select, .draft-form-grid textarea {
-  width: 100%; min-height: 36px; padding: 7px 9px; border: 1px solid #dce6e3; border-radius: 6px; background: white; color: #354950; font-size: 10px;
+  width: 100%; min-height: 36px;
 }
 
 .draft-wide {
@@ -333,7 +333,7 @@
 
 @media (max-width: 640px) {
 .composer-input-row textarea {
-  min-height: 46px; padding: 9px; font-size: 11px;
+  min-height: 46px;
 }
 }
 
@@ -374,11 +374,6 @@
 }
 
 @media (max-width: 640px) {
-.field-label input, .field-label select, .field-label textarea, .form-stack input, .form-stack select, .form-stack textarea,
-  .draft-form-grid input, .draft-form-grid select, .draft-form-grid textarea, .chat-context-bar select, .composer-input-row textarea,
-  .login-form input, table select {
-  font-size: 16px !important;
-}
 }
 
 .source-disclosure > .source-list {
@@ -452,7 +447,7 @@
 }
 
 .workspace-inline-assistant .inline-ai-sessions select {
-  height:40px;border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:white;
+  height:40px;
 }
 
 .workspace-inline-assistant .chat-panel {
@@ -499,10 +494,6 @@
   font-size:12px;
 }
 
-.route-content .assistant-page .chat-context-bar select {
-  font-size:13px;
-}
-
 .route-content .assistant-page .message-time {
   font-size:11px;
 }
@@ -525,10 +516,6 @@
 
 .route-content .assistant-page .more-source-list > .source-list {
   display:flex;flex-direction:column;align-items:stretch;max-height:240px;overflow:auto;
-}
-
-.route-content .assistant-page .composer-input-row textarea {
-  font-size:14px;line-height:1.6;
 }
 
 .route-content .assistant-page .composer-footnote {
@@ -672,7 +659,7 @@
 }
 
 .cmdc-conflict select {
-  min-height: 44px; padding: 8px; border: 1px solid #8295a1; border-radius: 8px; background: #fff; color: #173d4b; font: inherit;
+  min-height: 44px;
 }
 
 .cmdc-diff-list {
@@ -745,14 +732,13 @@
 .task-ai-panel .chat-messages { min-height:200px; max-height:calc(100dvh - 340px); overflow:auto; padding:12px; }
 .task-ai-panel .message-bubble { max-width:100%; font-size:var(--text-body); line-height:1.65; }
 .task-ai-panel .chat-composer { background:var(--card); padding:12px; }
-.task-ai-panel .composer-input-row textarea { min-width:0; font-size:16px; }
+.task-ai-panel .composer-input-row textarea { min-width:0; }
 .task-ai-panel .inline-ai-sessions label { min-width:0; }
 .task-ai-panel .inline-ai-sessions select { max-width:100%; }
 @media(max-width:1279px) { .task-ai-panel .chat-messages { max-height:calc(100dvh - 300px); } }
 
 /* 情境助理：內容優先，低頻會話控制不壓縮主要對話。 */
 .assistant-page .assistant-layout { border:0; border-radius:var(--radius); box-shadow:none; }
-.assistant-page .chat-composer textarea { font-size:16px; line-height:1.65; }
 .assistant-page .chat-composer { border-top:1px solid var(--line); }
 .task-ai-panel .chat-messages { padding:16px; }
 .task-ai-panel .inline-ai-sessions { padding:10px 12px; }

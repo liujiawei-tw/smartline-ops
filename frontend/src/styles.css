@@ -1,11 +1,14 @@
 /* 唯一 CSS 入口；不依路由 lazy import 決定優先順序。 */
-@import "./ui/tokens.css";
-@import "./ui/primitives.css";
-@import "./ui/shell.css";
-@import "./ui/operations.css";
-@import "./ui/workspace.css";
-@import "./ui/assistant.css";
-@import "./ui/reports.css";
-@import "./ui/records.css";
-@import "./ui/administration.css";
-@import "./ui/login.css";
+@import "./ui/tokens.css" layer(app);
+@import "./ui/primitives.css" layer(app);
+@import "./ui/shell.css" layer(app);
+@import "./ui/operations.css" layer(app);
+@import "./ui/workspace.css" layer(app);
+@import "./ui/assistant.css" layer(app);
+@import "./ui/reports.css" layer(app);
+@import "./ui/records.css" layer(app);
+@import "./ui/administration.css" layer(app);
+@import "./ui/login.css" layer(app);
+
+/* 共用表單視覺獨立於頁面版型；不再由各頁面覆蓋。 */
+@import "./ui/controls.css";

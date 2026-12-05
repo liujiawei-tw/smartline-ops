@@ -8,7 +8,7 @@
 }
 
 .upload-form input[type="file"] {
-  min-height: 44px; padding: 7px;
+  min-height: 44px;
 }
 
 .upload-form .button {
@@ -146,7 +146,7 @@
 }
 
 .users-search-row input {
-  min-width: 0; flex: 1; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink);
+  min-width: 0; flex: 1; min-height: 44px;
 }
 
 .users-toolbar-actions {
@@ -254,11 +254,7 @@
 }
 
 .user-editor input, .user-editor select {
-  width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font-size: 14px;
-}
-
-.user-editor select:disabled {
-  background: var(--canvas);
+  width: 100%; min-width: 0; min-height: 44px;
 }
 
 .user-editor .field-label small {
@@ -322,9 +318,6 @@
 }
 
 @media (max-width: 640px) {
-.users-search-row input, .user-editor input, .user-editor select {
-  font-size: 16px;
-}
 }
 
 @media (max-width: 640px) {
@@ -384,7 +377,7 @@
 
 /* Fluid Workspace：閱讀優先文件庫、選定設備模擬、情境帳號管理。 */
 .fluid-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.fluid-directory-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,230px);gap:16px;align-items:end}.fluid-directory-tools label{display:grid;gap:8px;font-weight:650}.fluid-directory-tools input,.fluid-directory-tools select{min-height:48px;width:100%;font-size:16px}
+.fluid-directory-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(140px,230px);gap:16px;align-items:end}.fluid-directory-tools label{display:grid;gap:8px;font-weight:650}.fluid-directory-tools input,.fluid-directory-tools select{min-height:48px;width:100%}
 .fluid-directory{display:grid;gap:14px;background:var(--card);border-radius:var(--radius);padding:24px;min-width:0}.fluid-directory h2,.fluid-directory h3{margin:0}.fluid-directory p{color:var(--muted);margin:0}.fluid-directory>summary{cursor:pointer;font-weight:650}.fluid-directory>.section-heading span{color:var(--muted)}
 .fluid-document-row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:16px;align-items:start;padding:16px 0;border-top:1px solid var(--line)}.fluid-document-info{display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}.fluid-document-info small{color:var(--muted)}.fluid-document-info .status-tag{justify-self:start}.fluid-document-actions{display:grid;gap:6px}.fluid-document-manage{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px}.fluid-library .upload-card{background:var(--card);border-radius:var(--radius);border:0;padding:24px}
 .fluid-sim-status{display:flex;justify-content:space-between;align-items:center;gap:16px;background:var(--card);border-radius:var(--radius);padding:20px}.fluid-sim-status p{margin:4px 0;color:var(--muted)}.fluid-scenario-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.fluid-scenario,.fluid-sim-machine{background:var(--canvas);border:1px solid var(--line);border-radius:12px;padding:14px;color:var(--ink);text-align:left;cursor:pointer;min-height:58px}.fluid-scenario{display:grid;gap:4px}.fluid-scenario small,.fluid-sim-machine small{color:var(--muted)}.fluid-scenario[aria-pressed=true],.fluid-sim-machine[aria-pressed=true]{background:var(--teal-light);border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}.fluid-sim-layout{display:grid;grid-template-columns:minmax(250px,1fr) minmax(0,1.4fr);gap:18px;align-items:start}.fluid-sim-machine{display:flex;align-items:center;gap:12px}.fluid-sim-machine .fluid-device-glyph{width:80px;flex-shrink:0}.fluid-sim-machine>span{display:grid;gap:4px;min-width:0}

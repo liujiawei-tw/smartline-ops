@@ -260,7 +260,7 @@
 }
 
 .workspace-note-form textarea, .workspace-report-form textarea, .workspace-report-form select {
-  width: 100%; min-height: 48px; padding: 11px 12px; border: 1px solid #aabac3; border-radius: 8px; background: white; color: var(--ink); font-size: 16px; line-height: 1.55;
+  width: 100%; min-height: 48px;
 }
 
 .workspace-note-form textarea {
@@ -380,7 +380,7 @@
 }
 
 .start-alarm-list input {
-  width: 22px; height: 22px; accent-color: var(--teal);
+  width: 22px; height: 22px;
 }
 
 .start-alarm-list label span {
@@ -1311,10 +1311,6 @@
   margin: 0;
 }
 
-.workflow-note-form textarea {
-  font: inherit;
-}
-
 .workflow-control-panel {
   display: grid; gap: 14px; padding-top: 14px; border-top: 1px solid var(--line);
 }
@@ -1364,7 +1360,7 @@
 }
 
 .workflow-alarm-selection input {
-  width: 22px; height: 22px; accent-color: var(--teal);
+  width: 22px; height: 22px;
 }
 
 .workflow-alarm-selection label span {
@@ -1661,7 +1657,7 @@
 .workflow-workspace .task-work-column { min-width:0; display:flex; flex-direction:column; gap:16px; }
 .workflow-workspace .workflow-overview { border-radius:var(--radius); }
 .workflow-workspace .workflow-tools { padding:16px; }
-.workflow-workspace .workflow-note-form textarea { min-height:100px; font-size:var(--text-body); resize:vertical; }
+.workflow-workspace .workflow-note-form textarea { min-height:100px; resize:vertical; }
 .workspace-readout { display:grid; gap:9px; }
 .workspace-readout h3 { margin:0; font-size:16px; }
 .workspace-readout .metric-tile { padding:10px; min-width:0; background:var(--canvas); border-radius:8px; }
@@ -1749,5 +1745,5 @@
  .fluid-desk .task-ai-panel { width:100%; padding-bottom:env(safe-area-inset-bottom,0px); }
 }
 
-.workspace-home .fluid-management-search{display:grid;gap:6px;margin-bottom:12px;max-width:520px}.workspace-home .fluid-management-search input{min-height:48px;width:100%;font-size:16px}.workspace-home .management-case-directory{border:0;border-radius:var(--radius);background:var(--card);padding:24px}.workspace-home .queue-mine .engineer-task-row,.workspace-home .queue-delivery .engineer-task-row{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}.workspace-home .queue-mine,.workspace-home .queue-delivery{background:var(--card);border:0;border-radius:var(--radius);padding:20px}
+.workspace-home .fluid-management-search{display:grid;gap:6px;margin-bottom:12px;max-width:520px}.workspace-home .fluid-management-search input{min-height:48px;width:100%}.workspace-home .management-case-directory{border:0;border-radius:var(--radius);background:var(--card);padding:24px}.workspace-home .queue-mine .engineer-task-row,.workspace-home .queue-delivery .engineer-task-row{border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;box-shadow:none}.workspace-home .queue-mine,.workspace-home .queue-delivery{background:var(--card);border:0;border-radius:var(--radius);padding:20px}
 @media(max-width:767px){.workspace-home .management-case-directory,.workspace-home .queue-mine,.workspace-home .queue-delivery{padding:16px}}

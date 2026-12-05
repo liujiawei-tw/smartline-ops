@@ -322,7 +322,7 @@ button:disabled {
 }
 
 .field-label input, .field-label select, .field-label textarea, .form-stack input, .form-stack select, .form-stack textarea, table select {
-  width: 100%; min-height: var(--control-height); padding: var(--space-sm) 10px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--card); color: var(--ink); font-size: var(--control-font);
+  width: 100%; min-height: var(--control-height);
 }
 
 .field-label input::placeholder, .field-label textarea::placeholder {
@@ -390,7 +390,7 @@ tbody tr:last-child td {
 }
 
 td select {
-  max-width: 150px; min-height: var(--control-height); padding: var(--space-xs) var(--space-sm); font-size: var(--control-font);
+  max-width: 150px; min-height: var(--control-height);
 }
 
 .status-tag {
@@ -595,10 +595,6 @@ button, input, select, textarea {
   background: #c8e7e8; color: var(--navy);
 }
 
-input, textarea, select {
-  caret-color: var(--teal);
-}
-
 ::-webkit-scrollbar {
   width: 10px; height: 10px;
 }
@@ -660,15 +656,10 @@ input, textarea, select {
 }
 
 .route-content input:not([type=checkbox]):not([type=radio]),.route-content textarea,.route-content select {
-  max-width:100%;min-width:0;color:var(--ink);font-size:var(--control-font);border-color:var(--line);
+  max-width:100%;min-width:0;
 }
 
-.route-content textarea {
-  line-height:1.65;
-}
-
-.route-content input[type=checkbox],.route-content input[type=radio] {
-  accent-color:var(--teal);flex-shrink:0;
+.route-content input[type=checkbox],.route-content input[type=radio] {flex-shrink:0;
 }
 
 .route-content .empty-state {
@@ -700,9 +691,6 @@ input, textarea, select {
 }
 
 @media(max-width:767px) {
-.route-content input:not([type=checkbox]):not([type=radio]),.route-content select,.route-content textarea {
-  font-size:16px;
-}
 }
 
 /* 共用可操作元件，頁面只管理配置。 */
@@ -720,7 +708,6 @@ body { margin:0; min-width:320px; min-height:100vh; background:var(--canvas); co
 .workspace-section-title h2 { font-size:var(--text-section); font-weight:700; color:var(--ink); }
 .role-operator .section-heading h2 { font-size:20px; }
 @media(max-width:767px) {
-  input:not([type=checkbox]):not([type=radio]),textarea,select { font-size:16px; }
   .button { min-width:0; }
 }
 

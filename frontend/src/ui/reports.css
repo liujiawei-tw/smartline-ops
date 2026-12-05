@@ -130,7 +130,7 @@
 }
 
 .wrr-inline .wrr-compose-preview textarea {
-  width: 100%; min-height: 96px; padding: 12px; border: 1px solid #9aaab4; border-radius: 8px; color: var(--ink); font: inherit; line-height: 1.5; resize: vertical;
+  width: 100%; min-height: 96px; resize: vertical;
 }
 
 .wrr-delivery-result, .wrr-saved-attempt {
@@ -338,7 +338,7 @@
 }
 
 .wrr-compose-preview textarea {
-  width: 100%; min-height: 120px; padding: 12px; border: 1px solid #9aaab4; border-radius: 8px; color: var(--ink); font: inherit; font-weight: 400; line-height: 1.5; resize: vertical;
+  width: 100%; min-height: 120px; resize: vertical;
 }
 
 .wrr-confirm-step {
@@ -531,14 +531,6 @@
   display: block;
   width: 100%;
   min-height: 104px;
-  padding: 12px 14px;
-  border: 1px solid #9aaab4;
-  border-radius: 10px;
-  background: #fff;
-  color: var(--ink);
-  font: inherit;
-  font-size: 16px;
-  line-height: 1.55;
   resize: vertical;
 }
 
@@ -551,12 +543,6 @@
 .rcf-submit-bar button:focus-visible {
   outline: 3px solid var(--teal);
   outline-offset: 2px;
-}
-
-.rcf-field textarea:disabled,
-.rcf-confirmed-cause textarea:disabled,
-.rcf-optional textarea:disabled {
-  background: var(--canvas); color: #475569;
 }
 
 .rcf-field-foot {
@@ -613,7 +599,7 @@
 }
 
 .rcf-choice input {
-  width: 20px; height: 20px; margin: 1px 0 0; accent-color: #066b75; flex: 0 0 auto;
+  width: 20px; height: 20px; margin: 1px 0 0; flex: 0 0 auto;
 }
 
 .rcf-choice-copy {
@@ -702,19 +688,7 @@
   min-width: 0;
   min-height: var(--control-height);
   margin-bottom: var(--space-md);
-  padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--line);
-  border-radius: var(--control-radius);
-  background: var(--card);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--control-font);
 }
-.rcf-other input:focus-visible, .rcf-other select:focus-visible {
-  outline: var(--focus-width) solid var(--focus-color);
-  outline-offset: var(--focus-offset);
-}
-.rcf-other input:disabled, .rcf-other select:disabled { background: var(--canvas); color: var(--muted); }
 
 .rcf-other dl {
   display: grid; gap: 8px; margin: 0;
@@ -803,7 +777,7 @@
 /* 成果核對：正文在最前面，AI 候選緊鄰原文；不增加另一份表單。 */
 .report-confirm-form { gap:18px; }
 .report-confirm-form .rcf-field { border:0; border-bottom:1px solid var(--line); padding:0 0 18px; border-radius:0; background:transparent; min-width:0; }
-.report-confirm-form .rcf-field textarea,.report-confirm-form .rcf-optional textarea { border:1px solid var(--line); border-radius:12px; background:var(--canvas); padding:12px; font-size:16px; line-height:1.7; width:100%; }
+.report-confirm-form .rcf-field textarea,.report-confirm-form .rcf-optional textarea { width:100%; }
 .report-action-tools { display:grid; gap:10px; margin:10px 0; }
 .report-action-tools .wrr-ai-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:0; }
 .report-action-tools .wrr-compose-preview { background:var(--canvas); border:0; border-radius:14px; padding:16px; }

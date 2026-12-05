@@ -186,6 +186,28 @@ public class IndustrialService {
         }
     }
 
+    /** 查得工業端已持久化的終態，或原子封存尚未到達的命令 ID。通訊不明時不能推定終態。 */
+    public CommandEvidence reconcileCommand(UUID commandId) {
+        if (commandId == null) return null;
+        try {
+            var response = industrialRestClient.post().uri("/dashboard/industrial/commands")
+                    .header("X-Industrial-Secret", properties.getSecurity().getIndustrialSecret())
+                    .body(Map.of("command","RECONCILE_CONTROL","commandId",commandId.toString()))
+                    .retrieve().toEntity(Map.class);
+            Map<?,?> body=response.getBody();
+            if(body==null || !commandId.toString().equals(body.get("commandId"))
+                    || !(body.get("outcome") instanceof String outcome) || !Set.of("APPLIED","SEALED").contains(outcome)
+                    || !(body.get("runId") instanceof String run) || !(body.get("sequence") instanceof Number sequence)
+                    || sequence.longValue()<0) return null;
+            return new CommandEvidence(outcome, UUID.fromString(run), sequence.longValue());
+        } catch (Exception cause) {
+            // 舊版工業端、斷線及不完整回覆一律保留 PENDING；不可盲目重送控制。
+            return null;
+        }
+    }
+
+    public record CommandEvidence(String outcome, UUID runId, long sequence) { }
+
     private String safeExceptionMessage(Exception exception) {
         String message = exception.getMessage();
         if (message == null || message.isBlank()) return "（無訊息）";

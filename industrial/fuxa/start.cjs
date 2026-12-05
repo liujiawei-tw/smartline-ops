@@ -205,6 +205,7 @@ function ensureInitialNodeRedFlow() {
     }
     require('./upgrade-alarm-clear.cjs')(destination);
     require('./upgrade-restore-guard.cjs')(destination);
+    require('./upgrade-control-receipts.cjs')(destination);
 }
 
 function projectHasUserContent(project) {

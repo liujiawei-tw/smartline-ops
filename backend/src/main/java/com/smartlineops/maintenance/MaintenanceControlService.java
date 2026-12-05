@@ -323,8 +323,7 @@ public class MaintenanceControlService {
         payload.put("status", "PENDING");
         payload.put("pending", true);
         payload.put("finishedAt", Instant.now().toString());
-        savePayload(reserved.id(), payload);
-        return refreshReceipt(new ControlEvent(reserved.id(), reserved.incidentId(), reserved.actorId(), payload), equipmentCode);
+        return refreshReceipt(updatePendingReceipt(reserved,payload), equipmentCode);
     }
 
     private ControlReceipt finishFailure(ControlEvent reserved, String status, String message, String equipmentCode) {
@@ -338,34 +337,79 @@ public class MaintenanceControlService {
                 ? "命令結果尚不確定；請先查看設備最新狀態，系統不會盲目重送。"
                 : "設備狀態已改變，命令未送出；請重新預覽並確認。 ");
         payload.put("errorMessage", message);
-        savePayload(reserved.id(), payload);
-        return refreshReceipt(new ControlEvent(reserved.id(), reserved.incidentId(), reserved.actorId(), payload), equipmentCode);
+        return refreshReceipt(updatePendingReceipt(reserved,payload), equipmentCode);
+    }
+
+    // 同一回執可能由 HTTP 回覆、工作台輪詢及交付同時更新；只以原 JSON 版本做 CAS。
+    private ControlEvent updatePendingReceipt(ControlEvent event, Map<String,Object> next) {
+        String before=json(event.payload()), after=json(next);
+        int changed=jdbc.update("""
+                UPDATE maintenance_activity SET payload=?::jsonb
+                 WHERE id=? AND kind='CONTROL_ACTION' AND payload=?::jsonb AND payload->>'status'='PENDING'
+                """,after,event.id(),before);
+        if(changed==0)jdbc.update("""
+                UPDATE equipment_control_receipts SET payload=?::jsonb
+                 WHERE id=? AND payload=?::jsonb AND payload->>'status'='PENDING'
+                """,after,event.id(),before);
+        ControlEvent current=eventById(event.id());
+        if(current==null)throw ApiException.conflict("控制回執不存在，請重新載入。");
+        return current;
     }
 
     private ControlReceipt refreshReceipt(ControlEvent event, String equipmentCode) {
-        Map<String, Object> payload = new LinkedHashMap<>(event.payload());
-        String status = text(payload.get("status"));
-        if ("PENDING".equals(status) && ("true".equals(text(payload.get("accepted")))
-                || Boolean.TRUE.equals(payload.get("acceptanceUnknown")))) {
-            ApiDtos.EquipmentDetails latest = monitoring.equipment(equipmentCode);
-            String evidenceTime = text(payload.get("acceptedAt"));
-            Instant requestedAt = Instant.parse(evidenceTime == null ? text(payload.get("requestedAt")) : evidenceTime);
-            if (!latest.stale() && latest.observedAt() != null && latest.observedAt().isAfter(requestedAt)) {
-                boolean observed = expectedStateObserved(payload, latest);
-                status = observed ? "OBSERVED" : "NOT_OBSERVED";
-                payload.put("status", status);
-                payload.put("observed", observed);
-                payload.put("pending", false);
-                if (observed) payload.put("accepted", true);
-                payload.put("observedAt", latest.observedAt().toString());
-                payload.put("message", observed
-                        ? "新的設備快照已確認控制結果。"
-                        : "新設備快照尚未顯示命令效果；請重新確認目前警報與設備狀態後再操作。");
-                savePayload(event.id(), payload);
+        ControlEvent current=eventById(event.id());
+        if(current==null)throw ApiException.conflict("控制回執不存在，請重新載入。");
+        Map<String,Object> payload=new LinkedHashMap<>(current.payload());
+        if("PENDING".equals(text(payload.get("status")))){
+            boolean accepted=Boolean.TRUE.equals(payload.get("accepted"));
+            String requested=text(payload.get("requestedAt"));
+            String outcome=text(payload.get("industrialOutcome"));
+            SnapshotIdentity snapshot=snapshotIdentity(equipmentCode);
+            boolean changedRun=outcome!=null && snapshot.runId()!=null
+                    && !snapshot.runId().toString().equals(text(payload.get("receiptRunId")));
+            // 尚在正常送出期間不封存；回覆遺失或後端中斷則以同 ID 查詢／封存。
+            if(changedRun || outcome==null && (accepted || requested==null || !Instant.parse(requested).plusSeconds(15).isAfter(Instant.now()))) {
+                String id=text(payload.get("commandId"));
+                var evidence=id==null?null:alarmClear.reconcileCommand(UUID.fromString(id));
+                if(evidence!=null){
+                    payload.put("industrialOutcome",evidence.outcome());
+                    payload.put("receiptRunId",evidence.runId().toString());
+                    payload.put("receiptSequence",evidence.sequence());
+                    payload.put("accepted","APPLIED".equals(evidence.outcome()));
+                    payload.put("acceptanceUnknown","SEALED".equals(evidence.outcome()));
+                    payload.put("message","已核對工業端回執，等待其後的新設備快照。");
+                    current=updatePendingReceipt(current,payload);
+                }
             }
+            final UUID receiptId=current.id();
+            // 與 snapshot 更新共用 run row 鎖，確保序號、作用中警報及運轉狀態是同一份證據。
+            return transactionTemplate.execute(tx->{
+                jdbc.query("SELECT current_run_id FROM industrial_run_state WHERE singleton_id=1 FOR UPDATE",rs->null);
+                ControlEvent latestReceipt=eventById(receiptId);
+                if(latestReceipt==null)throw ApiException.conflict("控制回執不存在，請重新載入。");
+                Map<String,Object> next=new LinkedHashMap<>(latestReceipt.payload());
+                ApiDtos.EquipmentDetails equipment=monitoring.equipment(equipmentCode);
+                SnapshotIdentity now=snapshotIdentity(equipmentCode);
+                String terminal=text(next.get("industrialOutcome"));
+                if("PENDING".equals(text(next.get("status"))) && Set.of("APPLIED","SEALED").contains(terminal==null?"":terminal)
+                        && !equipment.stale() && now.runId()!=null && now.sequence()!=null
+                        && now.runId().toString().equals(text(next.get("receiptRunId")))
+                        && next.get("receiptSequence") instanceof Number barrier && now.sequence()>barrier.longValue()){
+                    boolean applied="APPLIED".equals(terminal);
+                    boolean observed=applied && expectedStateObserved(next,equipment);
+                    next.put("status",observed?"OBSERVED":"NOT_OBSERVED");
+                    next.put("accepted",applied);next.put("observed",observed);next.put("pending",false);
+                    next.put("observedAt",equipment.observedAt().toString());
+                    next.put("observedSnapshotIdentity",now.toString());
+                    next.put("message",observed?"工業端已保存命令，後續設備快照符合確認結果。":
+                            applied?"命令已受理，但後續設備狀態未符合預期，請重新核對。":
+                            "原命令已封存，無法證實是否曾執行；已取得封存後的新快照，請核對目前狀態後再操作。");
+                    latestReceipt=updatePendingReceipt(latestReceipt,next);
+                }
+                return receiptFrom(latestReceipt.payload(),equipment);
+            });
         }
-        ApiDtos.EquipmentDetails latest = monitoring.equipment(equipmentCode);
-        return receiptFrom(payload, latest);
+        return receiptFrom(payload,monitoring.equipment(equipmentCode));
     }
 
     private boolean expectedStateObserved(Map<String, Object> payload, ApiDtos.EquipmentDetails latest) {

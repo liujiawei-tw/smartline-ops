@@ -118,6 +118,10 @@ public class AlarmClearService {
                 : industrial.sendCommand(commandId, request, Map.of());
     }
 
+    public IndustrialService.CommandEvidence reconcileCommand(UUID commandId) {
+        return industrial.reconcileCommand(commandId);
+    }
+
     private List<Map<String,Object>> active(String equipmentCode) {
         return jdbc.query("""
                 SELECT f.occurrence_id,fc.code FROM fault_events f

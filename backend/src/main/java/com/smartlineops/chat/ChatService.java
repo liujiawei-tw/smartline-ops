@@ -521,7 +521,7 @@ public class ChatService {
                             // 確認輪只提交上一次展示的同一份草稿；模型本輪產生的欄位一律不得合併。
                             if (pendingDraft == null || !wasLastPresentedDraft(sessionId, pendingDraft)) {
                                 result.put("type", "NEEDS_INFO");
-                                result.put("text", "請先核對目前完整維修草稿，再確認建立正式紀錄。");
+                                result.put("text", "草稿在上次核對後已有更新，或尚未完整展示；請先核對目前完整維修草稿，再確認建立正式紀錄。");
                                 draft = pendingDraft;
                             } else if (uuid(pendingDraft.payload().get("incidentId")) == null
                                     || !missingContent(pendingDraft).isEmpty()
@@ -669,11 +669,11 @@ public class ChatService {
                 正式紀錄需要本輪 REQUEST 或 CONFIRM，僅回報恢復或原因不得直接正式提交，也不得自行結案。若前輪已完整展示草稿並詢問是否建立，短答「好」「沒問題」即可 CONFIRM_RECORD；沒有明確待確認操作時要問具體問題。
                 原文有字間空白、簡繁混用或語音錯字時參考 normalizedUserText 理解，但不能把不確定原因改為確認根因。「風熱不良」等無法確定用詞時保留原意於備註並只問「你說的是散熱不良嗎？」；使用者後續更正要套用新資訊。使用者明確說找到原因是散熱不良可記使用者確認；AI 先前診斷假設不能當確認原因。
                 回覆用台灣繁體中文口語，簡潔指出已做什麼或只問真正缺少的一項，不列內部代碼、JSON、欄位名，也不宣稱使用者說過未出現的話。
-                CONFIRM_RECORD 可同時提供 status 以更新事件；明確說已排除並要求紀錄及結案時，operation CONFIRM_RECORD, status CLOSED。SAVE_DRAFT/CREATE_INCIDENT/SHOW_DRAFT 不提供 status；status 不是處理結果，不能填 UNKNOWN。CONFIRM_RECORD 的已修復紀錄可搭配 status RESOLVED。
-                UPDATE_STATUS status 僅 OPEN/DIAGNOSING/IN_REPAIR/RESOLVED/CLOSED；開始檢查=DIAGNOSING，開始維修=IN_REPAIR，已排除=RESOLVED。CLOSED 必須 closeRequested=true，closeQuote 逐字引用本輪要求結案的原話（可包含結束案件等同義說法，不必出現「結案」二字）。
+                CONFIRM_RECORD 只保存人工核對過的維修成果，後端依紀錄與工作來源決定是否進入已排除；聊天不得結案。若使用者同時要求結案，先保存已核對的成果，再引導到工作台核對最新交付狀態。SAVE_DRAFT/CREATE_INCIDENT/SHOW_DRAFT 不提供 status；status 不是處理結果，不能填 UNKNOWN。
+                UPDATE_STATUS status 只用於合法工作階段；開始檢查=DIAGNOSING，開始維修=IN_REPAIR。已排除由正式維修成果與後端規則判定；要求 CLOSED 時引導到工作台核對交付，不能在聊天執行。
                 報修單結案和設備警報解除是不同操作。詢問解除條件、警報狀態或處理方式時只回答，不執行。使用者請求解除時回 PREVIEW_ALARM_CLEAR：明確指定設備/故障代碼就填 alarmCodes；只說全部時才設 allAlarms=true；明確指「這張報修單／這次事件的相關警報」時設 incidentAlarmsOnly=true，依 currentIncidentId 查其關聯警報。資料不夠時回 NEEDS_INFO，不猜設備或警報。若 pendingAlarmClearPreview 存在且使用者同意或要求解除剛才列出的範圍，回 CONFIRM_ALARM_CLEAR；不得自行擴大範圍，也不可只因使用者問「可以嗎」就確認。
                 本系統解除模擬警報條件：需 ENGINEER/ADMIN 權限、指定目前仍作用中的警報、先預覽再由使用者明確確認；命令送出不代表設備已回報解除，須等監控快照確認。報修單結案不會自動清除警報；目前不要求案件先結案才可送出解除命令。
-                結案恢復證據優先用 hasConfirmedRecovery；否則 recoveryQuote 引用本輪或同案件前文 USER 已明確回報恢復的原話，不能引用 ASSISTANT 的建議／假設，不必要求使用者再講一次。前文有較新未恢復、復發或更正時不得引用舊恢復證據。不要把報修當作完成維修。
+                結案必須在工作台核對最新設備快照、有效警報、控制回執及正式維修成果；聊天原話或 AI 推測都不能代替這些證據。不要把報修當作完成維修。
                 payload 僅使用 equipmentCode,alarmOccurrenceIds,causeStatus,confirmedCause,actionTaken,result,startedAt,finishedAt,downtimeMinutes,notes,feedback。只輸出本輪新增或更正的欄位，其他欄位省略，不要產生空字串佔位；沒有提到時間或回饋就省略。feedback 若有只能是 {"helpful":true/false,"comment":"使用者回饋"} 物件，不能是文字；alarmOccurrenceIds 是 UUID 字串陣列，downtimeMinutes 是非負整數，日期用 ISO UTC 字串。修改草稿只輸出變更欄位，不要覆寫未提到的內容；確認既有草稿時可為空物件。不要生成 incidentId 或其他 UUID。
                 causeStatus 僅 CONFIRMED/UNCONFIRMED；result 僅 RESOLVED/PARTIAL/FAILED/UNKNOWN。沒有確認根因時保持 UNCONFIRMED。若使用者只要草稿，必須 SAVE_DRAFT，不得 CONFIRM_RECORD。
                 維修事件與維修紀錄查詢以本輪 MCP 為準，優先使用 selectedIncident；只有未選定案件且有多個候選時才詢問，並列出案件的簡短資訊。設備名稱可參考 productionLines 對應真實 equipmentCode，不能猜不存在的代碼。

@@ -53,7 +53,10 @@ class MaintenanceConfirmationServiceTest {
         when(maintenanceService.getIncident(incidentId)).thenReturn(incident("IN_REPAIR"));
         when(maintenanceService.patchDraft(draftId, 1, Map.of(),
                 Map.of("resultAcknowledged", true, "causeAcknowledged", true), engineer)).thenReturn(acknowledged);
-        when(maintenanceService.prepareDraftConfirmation(draftId, 2, engineer)).thenReturn("confirmation-token");
+        when(maintenanceService.prepareDraftConfirmation(draftId, 2, 3, engineer)).thenReturn("confirmation-token");
+        ApiDtos.IncidentWorkflow workflow = org.mockito.Mockito.mock(ApiDtos.IncidentWorkflow.class);
+        when(workflow.blockers()).thenReturn(List.of());
+        when(workflowService.workflow(incidentId, engineer)).thenReturn(workflow);
         when(mcpUserScopeRegistry.issue(engineer)).thenReturn("scope");
         when(mcpProtocolClient.call(anyString(), anyString(), anyMap()))
                 .thenReturn(new McpProtocolClient.ToolCallResult(null, false, 0));
@@ -96,7 +99,10 @@ class MaintenanceConfirmationServiceTest {
         when(maintenanceService.getIncident(incidentId)).thenReturn(incident("IN_REPAIR"));
         when(maintenanceService.patchDraft(eq(draftId), eq(1), anyMap(), anyMap(), eq(engineer)))
                 .thenReturn(draft("RESOLVED", 2, true, true));
-        when(maintenanceService.prepareDraftConfirmation(draftId, 2, engineer)).thenReturn("confirmation-token");
+        when(maintenanceService.prepareDraftConfirmation(draftId, 2, 3, engineer)).thenReturn("confirmation-token");
+        ApiDtos.IncidentWorkflow workflow = org.mockito.Mockito.mock(ApiDtos.IncidentWorkflow.class);
+        when(workflow.blockers()).thenReturn(List.of());
+        when(workflowService.workflow(incidentId, engineer)).thenReturn(workflow);
         when(mcpUserScopeRegistry.issue(engineer)).thenReturn("scope");
         when(mcpProtocolClient.call(anyString(), anyString(), anyMap())).thenReturn(
                 new McpProtocolClient.ToolCallResult(null, false, 0),
@@ -117,7 +123,7 @@ class MaintenanceConfirmationServiceTest {
     }
 
     @Test
-    void lostDeliveryResponseRetryUsesOriginalRecordAndRequestId() {
+    void lostDeliveryResponseRetryReturnsOriginalRecordWithoutReplayingDelivery() {
         ApiDtos.MaintenanceRecordResponse record = record("RESOLVED");
         when(maintenanceService.getDraft(draftId, engineer)).thenReturn(confirmedDraft(record.id()));
         when(maintenanceService.confirmationStatus(draftId, engineer)).thenReturn(
@@ -133,13 +139,8 @@ class MaintenanceConfirmationServiceTest {
         assertThat(service.confirm(draftId, request, engineer).id()).isEqualTo(record.id());
         assertThat(service.confirm(draftId, request, engineer).id()).isEqualTo(record.id());
 
-        ArgumentCaptor<MaintenanceWorkflowService.DeliveryRequest> requests = ArgumentCaptor.forClass(
-                MaintenanceWorkflowService.DeliveryRequest.class);
-        verify(workflowService, times(2)).completeDelivery(eq(incidentId), requests.capture(), eq(engineer));
-        assertThat(requests.getAllValues()).allSatisfy(value -> {
-            assertThat(value.recordId()).isEqualTo(record.id());
-            assertThat(value.clientRequestId()).isEqualTo(requestId);
-        });
+        // 原 MR 已確認，舊交付核對不可重播；使用者須依最新工作台狀態操作。
+        verify(workflowService, never()).completeDelivery(any(), any(), any());
         verify(mcpProtocolClient, never()).call(anyString(), anyString(), anyMap());
         verify(maintenanceService, never()).patchDraft(any(), anyInt(), anyMap(), anyMap(), any());
     }

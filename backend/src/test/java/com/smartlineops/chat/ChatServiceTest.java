@@ -105,7 +105,10 @@ class ChatServiceTest {
             when(rs.getObject(anyInt(), eq(UUID.class))).thenReturn(UUID.randomUUID());
             when(rs.getString("title")).thenReturn("新對話");
             when(rs.getString("equipment_code")).thenReturn("CV-001");
-            if (sql.contains("structured_result->>'draftVersion'")) when(rs.getString(1)).thenReturn(Integer.toString(presentedDraftVersion));
+            if (sql.contains("structured_result->>'draftVersion'")) {
+                when(rs.getString("draft_id")).thenReturn(draftId.toString());
+                when(rs.getString("draft_version")).thenReturn(Integer.toString(presentedDraftVersion));
+            }
             when(rs.getObject("incident_id", UUID.class)).thenReturn(selectedIncident ? incidentId : null);
             return ((ResultSetExtractor<?>) invocation.getArgument(1)).extractData(rs);
         });
@@ -124,9 +127,13 @@ class ChatServiceTest {
                         arguments.get("status").toString(),4,List.of(),"UNCONFIRMED",null,java.time.Instant.now(),java.time.Instant.now(),
                         "CLOSED".equals(arguments.get("status")) ? java.time.Instant.now() : null, null);
                 case "save_maintenance_draft" -> {
-                    Map<String,Object> payload = new ObjectMapper().convertValue(arguments.get("payload"), new tools.jackson.core.type.TypeReference<>() {});
+                    Map<String,Object> patch = new ObjectMapper().convertValue(arguments.get("payload"), new tools.jackson.core.type.TypeReference<>() {});
                     UUID currentSession = UUID.fromString(arguments.get("sessionId").toString());
                     ApiDtos.MaintenanceDraftResponse existing = maintenance.sessionDraft(currentSession,auth);
+                    // 模擬 MCP 共用服務對既有草稿進行欄位合併，而非把變更欄位當完整回傳。
+                    Map<String,Object> payload = new java.util.LinkedHashMap<>();
+                    if (existing != null) payload.putAll(existing.payload());
+                    payload.putAll(patch);
                     List<String> missing = new java.util.ArrayList<>();
                     if (payload.get("incidentId") == null) missing.add("incidentId");
                     if (payload.get("actionTaken") == null || payload.get("actionTaken").toString().isBlank()) missing.add("actionTaken");
@@ -261,9 +268,11 @@ class ChatServiceTest {
         when(maintenance.getDraft(draftId,auth)).thenReturn(new ApiDtos.MaintenanceDraftResponse(draftId,3,"CONFIRMED",payload,List.of(),java.time.Instant.now(),"CHAT",java.time.Instant.now(),true,true,true,recordId,0));
         when(model.call(any(Prompt.class)).getResult().getOutput().getText()).thenReturn("{\"type\":\"COMMAND\",\"command\":{\"operation\":\"CONFIRM_RECORD\",\"speechAct\":\"CONFIRM\",\"evidenceQuote\":\"確認建立正式紀錄\",\"payload\":{}}}");
         var reply = service.send(sessionId,new ChatService.ChatMessageCreate("確認建立正式紀錄",null,null),auth);
-        assertThat(reply.draft()).isNull();
+        assertThat(reply.draft()).isNotNull();
+        assertThat(reply.draft().state()).isEqualTo("CONFIRMED");
+        assertThat(reply.draft().recordId()).isEqualTo(recordId);
         assertThat(reply.result().get("text").toString()).contains("MR-NEW");
-        verify(confirmation).confirm(eq(draftId),eq(3),eq(true),eq(auth));
+        verify(confirmation).confirm(eq(draftId),eq(2),eq(true),eq(auth));
         verify(mcp,never()).call(eq("scope"),eq("create_maintenance_record"),anyMap());
         verify(mcp,never()).call(eq("scope"),eq("create_diagnosis_feedback"),anyMap());
         verify(maintenance,never()).createDraft(any(),anyMap(),any());
@@ -299,6 +308,9 @@ class ChatServiceTest {
         var reply = service.send(sessionId,new ChatService.ChatMessageCreate("把草稿結果改成已排除並儲存",null,null),auth);
         assertThat(reply.draft().id()).isEqualTo(draftId);
         assertThat(reply.draft().payload()).containsEntry("actionTaken","清除異物").containsEntry("causeStatus","CONFIRMED").containsEntry("confirmedCause","異物阻塞").containsEntry("result","RESOLVED");
+        verify(mcp).call(eq("scope"), eq("save_maintenance_draft"), argThat(args ->
+                draftId.toString().equals(args.get("expectedDraftId")) && Integer.valueOf(2).equals(args.get("expectedVersion"))
+                        && !((Map<?,?>)args.get("payload")).containsKey("actionTaken")));
         verify(maintenance,never()).createDraft(any(),anyMap(),any());
     }
     @Test

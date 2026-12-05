@@ -83,6 +83,17 @@ def inspect_routes(page,role,routes):
 
 def main():
     accounts={role:fixture(role) for role in ("ADMIN","ENGINEER","OPERATOR")}
+    # 首位管理員建立前，SeedDataLoader 會依法略過匯入；隔離 CI 建好帳號後必須重啟，
+    # 並等待真實資料交易提交。不能用空設備清單或假資料掩蓋初始化問題。
+    subprocess.run(["docker","compose","restart","backend"], check=True)
+    deadline=time.monotonic()+180
+    while time.monotonic()<deadline:
+        if sql("SELECT count(*) FROM equipment")=="6":
+            break
+        time.sleep(2)
+    else:
+        check(False,"真實種子資料初始化完成")
+    check(sql("SELECT count(*) FROM production_lines")=="2","真實種子產線初始化完成")
     with sync_playwright() as p:
         browser=p.chromium.launch()
         contexts={}

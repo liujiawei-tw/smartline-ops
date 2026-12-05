@@ -35,7 +35,11 @@ public class AlarmClearService {
                     Integer.class, incidentId, equipmentId);
             if (matches == null || matches != 1) throw ApiException.invalid("報修單與指定設備不一致。");
         }
-        List<Map<String,Object>> active = incidentId == null ? active(equipmentCode) : activeForIncident(incidentId);
+        List<Map<String,Object>> equipmentBaseline = active(equipmentCode);
+        Set<String> linkedIds = incidentId == null ? Set.of() : activeForIncident(incidentId).stream()
+                .map(alarm -> text(alarm.get("occurrenceId"))).collect(java.util.stream.Collectors.toSet());
+        List<Map<String,Object>> active = incidentId == null ? equipmentBaseline : equipmentBaseline.stream()
+                .filter(alarm -> linkedIds.contains(text(alarm.get("occurrenceId")))).toList();
         List<String> codes = requestedCodes == null ? List.of() : requestedCodes.stream().filter(value -> value != null && !value.isBlank())
                 .map(value -> value.toUpperCase(java.util.Locale.ROOT)).distinct().toList();
         boolean selectAll = allAlarms || incidentId != null && codes.isEmpty();
@@ -51,7 +55,7 @@ public class AlarmClearService {
         result.put("alarms", selected);
         result.put("previewedAt", Instant.now());
         result.put("previewId", UUID.randomUUID().toString());
-        result.put("equipmentBaselineOccurrenceIds", active(equipmentCode).stream().map(alarm -> text(alarm.get("occurrenceId"))).sorted().toList());
+        result.put("equipmentBaselineOccurrenceIds", equipmentBaseline.stream().map(alarm -> text(alarm.get("occurrenceId"))).sorted().toList());
         result.put("snapshotRunId", jdbc.query("SELECT run_id FROM equipment_status WHERE equipment_id=?",
                 rs -> rs.next() && rs.getObject(1) != null ? rs.getObject(1).toString() : "", equipmentId));
         return result;

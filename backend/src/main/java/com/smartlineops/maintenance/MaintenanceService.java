@@ -720,8 +720,10 @@ public class MaintenanceService {
         for(UUID id:ids){
             DraftFull draft=draftFull(id,null,false);
             ApiDtos.MaintenanceRecordResponse saved=record(draft.recordId());
-            if (!"CONFIRMED".equals(draft.state()) ||
-                    (saved.id().equals(latest) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved)))
+            boolean feedbackRequired=readMap(draft.payload()).get("feedback") instanceof Map<?,?> feedback
+                    && (feedback.get("helpful")!=null || nonBlank(text(feedback.get("comment"))));
+            if (!"CONFIRMED".equals(draft.state()) || (feedbackRequired && feedbackIdForDraft(draft)==null) ||
+                    (saved.id().equals(latest) && "IN_REPAIR".equals(incident(incidentId).status()) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved)))
                 return saved;
         }
         return null;
@@ -747,10 +749,8 @@ public class MaintenanceService {
             boolean feedbackRequired=readMap(draft.payload()).get("feedback") instanceof Map<?,?> feedback
                     && (feedback.get("helpful")!=null || nonBlank(text(feedback.get("comment"))));
             boolean incomplete=!"CONFIRMED".equals(draft.state()) || (feedbackRequired && feedbackIdForDraft(draft)==null);
-            boolean resolve=recordId.equals(latestRecordId(incidentId)) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved);
+            boolean resolve=recordId.equals(latestRecordId(incidentId)) && "IN_REPAIR".equals(incident(incidentId).status()) && "RESOLVED".equals(saved.result()) && !hasResolvedRecord(saved);
             if(!incomplete && !resolve)return saved;
-            if(resolve && !"IN_REPAIR".equals(incident(incidentId).status()))
-                throw ApiException.conflict("案件已離開維修中狀態，不能以舊成果重新轉換狀態。");
             if(incomplete)finalizePersistedDraftFeedback(draft);
             if(resolve)resolveAfterConfirmedRecord(incidentId,recordId,authentication);
             jdbcTemplate.update("""

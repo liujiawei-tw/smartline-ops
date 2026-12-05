@@ -75,7 +75,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
   const controlPending = Boolean(workflow && (workflow.allowedActions.includes("WAIT_FOR_CONTROL_RESULT") || workflow.blockers.some((blocker) => blocker.code === "CONTROL_PENDING")));
   const canCompleteNow = Boolean(workflow && !workflowUnavailable && !controlPending && workflow.delivery.monitoringValid
     && workflow.delivery.noActiveAlarms && workflow.delivery.running && workflow.newActiveAlarms.length === 0);
-  const canEditReport = Boolean(canWrite && incident?.status === "IN_REPAIR" && workflow?.allowedActions.includes("COMPLETE_REPAIR") && !draft?.recordId && !submission && !terminal);
+  const canEditReport = Boolean(canWrite && incident?.status === "IN_REPAIR" && workflow?.allowedActions.includes("COMPLETE_REPAIR") && !draft?.recordId && !submission && !terminal && !unavailableOwnerRecord && !ownerRecoveryError);
 
   const load = useCallback(async () => {
     setLoading(true); setError("");setOwnerRecoveryError("");setUnavailableOwnerRecord(null);
@@ -326,7 +326,10 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
       setUnavailableOwnerRecord(null);setDraft(null);setConfirmation(null);setSubmission(next.incident.status==="IN_REPAIR"?null:next.latestRecord);
       setNotice("已完成原紀錄剩餘提交步驟，未改寫原維修成果。");
       onWorkflowRefresh?.();
-      if(next.incident.status==="IN_REPAIR")onAttemptSaved?.();
+      if(next.incident.status==="IN_REPAIR") {
+        if(onAttemptSaved)onAttemptSaved();
+        else { suppliedRef.current=next; await load(); }
+      }
     }catch(cause){if(activeIncident.current===incidentId)setError(errorText(cause));}
     finally{operation.current=false;setBusy(false);}
   };
@@ -349,7 +352,7 @@ export function WorkspaceReportPage({ user, embedded = false, active = true, new
   };
 
   if (loading) return <section className={embedded ? "wrr-inline" : "page workspace-report-refined"}><LoadingState label="正在載入完成維修資料…" /></section>;
-  if (!incident || !workflow) return <section className={embedded ? "wrr-inline" : "page workspace-report-refined"}><ErrorNotice message={error || "無法載入維修事件。"} onRetry={() => void load()} />{!embedded && <Link className="button button-secondary" to={`/workspace/${incidentId}`}>返回工作台</Link>}</section>;
+  if (!incident || !workflow) return <section className={embedded ? "wrr-inline" : "page workspace-report-refined"}><ErrorNotice message={error || "無法載入維修事件。"} onRetry={() => void load()} />{!embedded && <Link className="button button-secondary" to={`/workspace/${incidentId}`}>返回工作台</Link>}{canWrite && <LocalReportRecovery key={`${user.id}:${incidentId}`} userId={user.id} incidentId={incidentId} active={active} refreshKey="offline"/>}</section>;
 
   const isResolved = workflow.incident.status === "RESOLVED";
   const isClosed = workflow.incident.status === "CLOSED";

@@ -86,33 +86,43 @@ public class MaintenanceConfirmationService {
         if ("CLOSED".equals(incident.status())) throw ApiException.conflict("已結案事件為唯讀；若故障復發，請建立新事件。");
         if ("RESOLVED".equals(incident.status())) throw ApiException.conflict("此事件已有已排除的維修成果；若需再次處理，請明確選擇「繼續維修」。");
 
+        if (completeDelivery && request.incidentVersion() == null) throw ApiException.invalid("交付前須核對案件版本。");
+        maintenanceService.assertReportSourcesReviewed(incidentId, current.payload());
+        int reviewedIncidentVersion = incident.version();
+
         // One visible final acknowledgement marks both conservative defaults; users do not re-click each field.
         ApiDtos.MaintenanceDraftResponse acknowledged = maintenanceService.patchDraft(draftId, request.version(), Map.of(),
                 Map.of("resultAcknowledged", true, "causeAcknowledged", true), authentication);
         if ("OPEN".equals(incident.status()) || "DIAGNOSING".equals(incident.status())) {
-            workflowService.accept(incidentId,
-                    new MaintenanceWorkflowService.AcceptRequest(incident.version(), clientRequestId), authentication);
+            reviewedIncidentVersion = workflowService.accept(incidentId,
+                    new MaintenanceWorkflowService.AcceptRequest(incident.version(), clientRequestId), authentication).incident().version();
         }
 
-        String token = maintenanceService.prepareDraftConfirmation(draftId, acknowledged.version(), authentication);
+        String token = maintenanceService.prepareDraftConfirmation(draftId, acknowledged.version(), reviewedIncidentVersion, authentication);
         if (token == null) return maintenanceService.confirmedDraftRecord(draftId, authentication);
         String scope = mcpUserScopeRegistry.issue(authentication);
         var arguments = Map.<String, Object>of("draftId", draftId.toString(), "version", acknowledged.version(), "confirmationToken", token);
         McpProtocolClient.ToolCallResult recordResult = mcpProtocolClient.call(scope, "create_maintenance_record", arguments);
-        if (recordResult.isError()) throw ApiException.unavailable("維修紀錄尚未完成；請用相同確認編號重讀或續作原紀錄。");
+        if (recordResult.isError()) {
+            var status = maintenanceService.confirmationStatus(draftId, authentication);
+            if (status.record() == null) {
+                maintenanceService.assertReportSourcesReviewed(incidentId, acknowledged.payload());
+                if (maintenanceService.getIncident(incidentId).version() != reviewedIncidentVersion)
+                    throw ApiException.conflict("案件已更新，請重新核對維修成果。");
+            }
+            throw ApiException.unavailable("維修紀錄尚未完成；請用相同確認編號重讀或續作原紀錄。");
+        }
         McpProtocolClient.ToolCallResult feedbackResult = mcpProtocolClient.call(scope, "create_diagnosis_feedback", arguments);
         if (feedbackResult.isError()) throw ApiException.unavailable("維修紀錄已建立，附帶回饋仍待同步；請重試同一筆確認。");
         ApiDtos.MaintenanceRecordResponse record = maintenanceService.confirmedDraftRecord(draftId, authentication);
-        completeIncidentStatus(record, authentication);
-        if (completeDelivery) completeDelivery(incidentId, record, clientRequestId, authentication);
+        if (completeDelivery) {
+            Integer afterRecordVersion = maintenanceService.incidentVersionAfterRecord(incidentId, record.id());
+            if (afterRecordVersion == null) throw ApiException.conflict("維修成果已保存；請重新核對交付狀態。");
+            ApiDtos.IncidentResponse resolved = maintenanceService.resolveAfterConfirmedRecord(incidentId, record.id(), afterRecordVersion, authentication);
+            workflowService.completeDelivery(incidentId, new MaintenanceWorkflowService.DeliveryRequest(record.id(), resolved.version(),
+                    clientRequestId, new MaintenanceWorkflowService.DeliveryConfirmation(true)), authentication);
+        } else completeIncidentStatus(record, authentication);
         return record;
-    }
-
-    private void completeDelivery(UUID incidentId, ApiDtos.MaintenanceRecordResponse record, UUID clientRequestId,
-            Authentication authentication) {
-        ApiDtos.IncidentResponse current = maintenanceService.getIncident(incidentId);
-        workflowService.completeDelivery(incidentId, new MaintenanceWorkflowService.DeliveryRequest(record.id(), current.version(),
-                clientRequestId, new MaintenanceWorkflowService.DeliveryConfirmation(true)), authentication);
     }
 
     private void completeIncidentStatus(ApiDtos.MaintenanceRecordResponse record, Authentication authentication) {

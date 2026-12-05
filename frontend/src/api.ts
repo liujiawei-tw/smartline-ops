@@ -204,7 +204,7 @@ export const api = {
     request<AlarmClearPreview>(`/api/incidents/${encodeURIComponent(id)}/alarm-clear/preview`, { method: "POST", body: json(input) }),
   confirmAlarmClear: (id: string, input: { previewId: string; clientRequestId: string }) =>
     request<AlarmClearResult>(`/api/incidents/${encodeURIComponent(id)}/alarm-clear/confirm`, { method: "POST", body: json(input) }),
-  reportOrigin: (id: string) => request<IncidentActivity | undefined>(`/api/incidents/${encodeURIComponent(id)}/report-origin`),
+  reportOrigin: (id: string) => request<IncidentActivity | undefined>(`/api/incidents/${encodeURIComponent(id)}/report-origin`).then(result=>result??null),
   incident: (id: string) => request<Incident>(`/api/incidents/${encodeURIComponent(id)}`),
   incidentActivities: (id: string, page = 0, size = 50, order: "asc" | "desc" = "asc") =>
     request<Page<IncidentActivity>>(`/api/incidents/${encodeURIComponent(id)}/activities?page=${page}&size=${size}&order=${order}`),

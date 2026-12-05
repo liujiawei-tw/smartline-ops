@@ -478,6 +478,10 @@ public class MaintenanceService {
 
     /** 只有最新已確認且結果為 RESOLVED 的正式紀錄可將處理中事件移入待交付。 */
     public ApiDtos.IncidentResponse resolveAfterConfirmedRecord(UUID incidentId, UUID recordId, Authentication authentication) {
+        return resolveAfterConfirmedRecord(incidentId, recordId, null, authentication);
+    }
+
+    public ApiDtos.IncidentResponse resolveAfterConfirmedRecord(UUID incidentId, UUID recordId, Integer expectedVersion, Authentication authentication) {
         if (!hasRole(authentication, "ENGINEER") && !hasRole(authentication, "ADMIN")) throw ApiException.forbidden("需要工程師權限。");
         return transactionTemplate.execute(status -> {
             IncidentCurrent current = jdbcTemplate.query("""
@@ -488,12 +492,13 @@ public class MaintenanceService {
                     rs.getString("status"), rs.getString("cause_status"), rs.getString("confirmed_cause"),
                     rs.getObject("assigned_user_id", UUID.class), rs.getInt("version")) : null, incidentId);
             if (current == null) throw ApiException.notFound("找不到指定維修事件。");
+            if (expectedVersion != null && expectedVersion != current.version()) throw ApiException.conflict("維修成果已保存，但案件已更新；請重新核對交付。");
             UUID latest = latestRecordId(incidentId);
             if (!recordId.equals(latest)) throw ApiException.conflict("此紀錄已不是最新維修成果，請重新載入事件。");
             ApiDtos.MaintenanceRecordResponse record = record(recordId);
             if (!incidentId.equals(record.incidentId()) || !"RESOLVED".equals(record.result()))
                 throw ApiException.conflict("只有本事件最新且已排除的正式維修成果可進入待交付。");
-            if ("RESOLVED".equals(current.status())) return incident(incidentId);
+            if (hasResolvedRecord(record) || "RESOLVED".equals(current.status())) return incident(incidentId);
             if (!"IN_REPAIR".equals(current.status())) throw ApiException.conflict("請先由工程師接手此事件，再確認維修成果。");
             Instant now = Instant.now();
             jdbcTemplate.update("UPDATE maintenance_incidents SET status='RESOLVED',resolved_at=?,version=version+1 WHERE id=? AND version=?",
@@ -547,6 +552,10 @@ public class MaintenanceService {
     }
 
     public String prepareDraftConfirmation(UUID id, Integer version, Authentication authentication) {
+        return prepareDraftConfirmation(id, version, null, authentication);
+    }
+
+    public String prepareDraftConfirmation(UUID id, Integer version, Integer incidentVersion, Authentication authentication) {
         // 只有草稿所屬使用者能在版本、期限與必填欄位通過檢查後取得高熵確認 token；資料庫只保存雜湊。
         UUID user = userId(authentication.getName());
         DraftPrepareResult prepared = transactionTemplate.execute(status -> {
@@ -564,13 +573,25 @@ public class MaintenanceService {
             if (draft.recordId() == null && !missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位：" + String.join("、", missing));
             byte[] tokenBytes = new byte[32];
             secureRandom.nextBytes(tokenBytes);
-            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+            String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes)
+                    + (incidentVersion == null ? "" : "." + incidentVersion);
             jdbcTemplate.update("UPDATE maintenance_drafts SET confirmation_hash=? WHERE id=? AND user_id=? AND version=? AND state='PENDING'",
                     hashToken(token), id, user, version);
             return new DraftPrepareResult(token, false);
         });
         if (prepared.expired()) throw ApiException.conflict("草稿已過期，請重新整理對話。");
         return prepared.token();
+    }
+
+    public List<String> assertReportSourcesReviewed(UUID incidentId, Map<String, Object> payload) {
+        Set<String> reviewed = payload.get("sourceActivityIds") instanceof List<?> ids
+                ? ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet()) : Set.of();
+        List<String> required = reportSourceActivities(incidentId).stream()
+                .filter(value -> !reportSourceContent(value).isBlank())
+                .map(value -> value.id().toString()).toList();
+        if (!reviewed.containsAll(required))
+            throw ApiException.conflict("本次工作有尚未核對的來源，請回維修成果核對後再確認。");
+        return required;
     }
 
     public ApiDtos.MaintenanceRecordResponse createDraftRecordFromMcp(UUID draftId, int version, String confirmationToken) {
@@ -580,26 +601,23 @@ public class MaintenanceService {
             DraftFull initial = draftFull(draftId, null, false);
             UUID incidentId = parseUuid(readMap(initial.payload()).get("incidentId"));
             if (incidentId == null) throw ApiException.invalid("請先關聯維修事件。");
-            jdbcTemplate.queryForObject("SELECT id FROM maintenance_incidents WHERE id=? FOR UPDATE", UUID.class, incidentId);
+            Integer lockedVersion = jdbcTemplate.queryForObject("SELECT version FROM maintenance_incidents WHERE id=? FOR UPDATE", Integer.class, incidentId);
             DraftFull draft = draftFull(draftId, null, true);
             if ("CONFIRMED".equals(draft.state())) throw ApiException.forbidden("草稿確認 token 已使用。");
             verifyDraftConfirmation(draft, version, confirmationToken);
             if (!incidentId.equals(parseUuid(readMap(draft.payload()).get("incidentId"))))
                 throw ApiException.conflict("草稿所屬案件已變更，請重新核對。");
             if (draft.recordId() != null) return draft.recordId();
+            int separator = confirmationToken.indexOf('.');
+            if (separator >= 0 && !String.valueOf(lockedVersion).equals(confirmationToken.substring(separator + 1)))
+                throw ApiException.conflict("案件已更新，請重新核對維修成果。");
             Map<String, Object> payload = readMap(draft.payload());
             List<String> missing = draft(draftId, null).missingFields();
             if (!missing.isEmpty()) throw ApiException.invalid("草稿尚缺少必填欄位。");
             RecordCreate request = recordFromPayload(payload);
             validateRecord(request);
             // 不以提交時間切斷新工作；只消耗使用者確實核對過的來源 ID。
-            Set<String> reviewed = payload.get("sourceActivityIds") instanceof List<?> ids
-                    ? ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.toSet()) : Set.of();
-            List<String> required = reportSourceActivities(incidentId).stream()
-                    .filter(value -> !reportSourceContent(value).isBlank())
-                    .map(value -> value.id().toString()).toList();
-            if (!reviewed.containsAll(required))
-                throw ApiException.conflict("本次工作有尚未核對的來源，請回維修成果核對後再確認。");
+            List<String> required = assertReportSourcesReviewed(incidentId, payload);
             String origin = jdbcTemplate.queryForObject("SELECT origin FROM maintenance_drafts WHERE id=?", String.class, draftId);
             UUID id = saveRecord(request, draft.userId(), "draft:" + draftId,
                     "WORKSPACE".equals(origin) ? "INPUT_FORM" : "CHAT", required);
@@ -698,11 +716,20 @@ public class MaintenanceService {
         payload.put("result", request.result());
         payload.put("actionTaken", request.actionTaken().trim());
         payload.put("sourceActivityIds", sourceIds);
+        payload.put("incidentVersionAfterRecord", jdbcTemplate.queryForObject("SELECT version FROM maintenance_incidents WHERE id=?", Integer.class, request.incidentId()));
         jdbcTemplate.update("""
                 INSERT INTO maintenance_activity(id,incident_id,actor_user_id,kind,occurred_at,payload)
                 VALUES (?,?,?,'RECORD_CONFIRMED',?,?::jsonb)
                 """, UUID.randomUUID(), request.incidentId(), actor, Timestamp.from(confirmed), json(payload));
         return id;
+    }
+
+    public Integer incidentVersionAfterRecord(UUID incidentId, UUID recordId) {
+        return jdbcTemplate.query("""
+                SELECT (payload->>\'incidentVersionAfterRecord\')::int FROM maintenance_activity
+                WHERE incident_id=? AND kind=\'RECORD_CONFIRMED\' AND payload->>\'recordId\'=?
+                ORDER BY occurred_at DESC LIMIT 1
+                """, rs -> rs.next() ? rs.getObject(1, Integer.class) : null, incidentId, recordId.toString());
     }
 
     private DraftFull draftFull(UUID id, UUID owner, boolean lock) {

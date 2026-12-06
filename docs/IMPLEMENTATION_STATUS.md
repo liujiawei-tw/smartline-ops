@@ -612,3 +612,79 @@
 - PASS：`npm run build`（TypeScript＋Vite）、Web Docker build、`git diff --check`、Impeccable detector（無發現）、主機 `nginx -t`、正式 HTTPS 首頁 favicon 宣告、`/favicon.svg` HTTP 200／image/svg+xml／位元組與原始檔一致、CSRF API。既有大型 chunk 提醒仍在，不影響建置成功。
 - 部署網址：https://159.69.186.207:9443/ 。部署結果另存 `data/deployment-cx33/favicon-results.json`（本機忽略工件）及主機 deployment 目錄。
 - NOT_RUN：瀏覽器圖示實際顯示、完整角色流程、Gemini／語音／E2E。本次未推送功能分支或修改 Git main；下一步可依授權另行發布此功能分支及整合 main。
+
+
+## 系統架構與基礎設施 HTML（文件交付）
+- 本機基準 `507a62a`，現有分支 `codex/add-favicon`；原工作樹乾淨，本輪僅新增架構文件並追加本節。未切換分支、提交、推送、合併或部署。
+- 新增 [系統架構與基礎設施](architecture/smartline-ops-architecture-overview.html)，單一自包含 HTML，內含兩張 1600×900 inline SVG。依使用者指定 Office Service Desk 參考檔沿用淺灰、深藍、青綠、卡片、字型堆疊與流程列格式；未改動技能安裝目錄或其他專案。
+- 系統圖依本機原始碼與最新 LLM 查詢規格：保留 quickRead、LLM 自選 RAG／MCP、同 JVM 真正私有 Streamable HTTP MCP、共用資料與人工正式確認。合併呈現後端領域模組與資料表，省略逐項 REST 路由、欄位及每台設備拓樸。
+- 基礎設施圖依 Compose／Nginx／CI 及已保存部署紀錄，明確區分正式 9443 入口與 repo 80／443 模板，標註 Web `5b07d0a`、Backend／Industrial `cfe917a` 與本機程式基準不同。未即時連線主機；入口 overlay、TLS 終結位置、自動備份／還原／續期未於本輪核對。
+- PASS：`python <diagram-design>/scripts/self_check.py docs/architecture/smartline-ops-architecture-overview.html`；`python <diagram-design>/scripts/verify_geometry.py docs/architecture/smartline-ops-architecture-overview.html`（0 finding）；`git diff --check`。Python 3.13.5。
+- NOT_RUN：依現行專案限制，不做截圖、瀏覽器 E2E 或視覺驗收；實際字型解析與渲染尚未視覺核對。純文件變更，未重跑應用編譯／測試、Gemini 或主機檢查。
+- `git fetch origin` 無法寫入 `.git/FETCH_HEAD`（Permission denied）；以本機現有檔案及已保存證據製圖，未宣稱核對最新遠端。下一步由使用者檢視 HTML 的版型與內容。
+
+
+## 2026-12-06 架構 HTML 滿寬單頁調整
+- 依使用者最後修正「可以上下捲動，但不要左右捲動」，保留同一 HTML 的架構與基礎設施兩個區段，移除 SVG 的 1600px 最小寬度及區段水平捲動，改為 width/max-width 100%、min-width 0、等比例縮放。頁面允許垂直捲動；圖面完整縮放，不以裁切取代內容。
+- 使用 ui-ux-pro-max 的 Web Horizontal Scroll 建議；本輪僅修改文件版型，配色、圖面內容與應用程式不變。
+- PASS：diagram-design `self_check.py`、`verify_geometry.py`（0 finding）、`git diff --check`。依專案限制未執行截圖或瀏覽器 E2E，實際瀏覽器視覺核對 NOT_RUN。未部署、提交或推送。
+
+
+### 2026-12-06 架構圖每張各佔滿版一頁
+- 依使用者進一步明確指定，系統架構總覽與基礎設施部署各自使用 100dvh（100vh fallback）完整視窗高度，向下捲動到下一頁；使用 proximity scroll snap 輔助對齊頁首。SVG 寬高 100% 並保留 xMidYMid meet，完整等比例呈現，不產生水平捲動；不同比例視窗的餘白沿用紙色。
+- PASS：diagram-design self_check、verify_geometry（0 finding）、git diff --check。瀏覽器與截圖依既有限制 NOT_RUN；未部署。
+
+
+### 2026-12-06 面試展示說明精簡
+- 依使用者要求，將架構 HTML 的現有說明改為簡短白話，面向具大三程度的面試讀者；保留 React、Spring Boot、RAG、MCP、pgvector 等必要技術名稱。未新增「負責什麼／怎麼串接／為什麼設計」說明框架。
+- 保留每張各佔滿版一頁、垂直切換與無水平捲動。107 個不同文字標籤已精簡，部署 commit 移至 HTML 備註；保留實際驗證與部署狀態限制。
+- PASS：diagram-design self_check、verify_geometry（0 finding）、git diff --check。未做瀏覽器／截圖驗收、應用程式變更或部署。
+
+
+### 2026-12-06 系統架構節點編號
+- 依面試展示需求，在第一頁 8 張元件卡片標題加上 1–8 編號：使用者、React、Spring Boot、MCP、PostgreSQL、知識文件、Gemini、FUXA／Node-RED。副標明確說明編號供閱讀、箭頭表示資料流向，避免將元件編號當成固定執行步驟；第二頁未修改。
+- PASS：diagram-design self_check、verify_geometry（0 finding）、git diff --check。未做瀏覽器或截圖驗收，未部署。
+
+
+### 2026-12-06 依參考圖重排卡片與移除說明區塊
+- 依使用者指定 Office Service Desk HTML 的方式，第一頁改成六欄：使用者、前端、後端、資料儲存、產線模擬、外部服務。圓形 1–6 編號放在欄位標頭；元件卡片不再逐張加號碼。後端／MCP、資料庫／文件採上下堆疊，產線模擬納入 Compose 邊界；保留私有 MCP 與實際服務分工。
+- 移除第一頁「文件查詢與維修紀錄」整區與第二頁「資料保存與維護」整區。保留兩張各佔一個視窗、上下捲動且無水平捲動。
+- PASS：diagram-design self_check、verify_geometry（0 finding）、git diff --check。依現有專案限制未做截圖／瀏覽器驗收，未部署或變更應用程式。
+
+
+### 2026-12-06 基礎設施頁技術棧
+- 依使用者要求，在第二頁空間加入「專案技術棧」，以 4 列、每列 9 項呈現 36 項實際使用技術，涵蓋前端、Java／Spring、AI／MCP、資料與文件解析、工業模擬及部署工具。各項有名稱與 inline SVG 圖示，未恢復已移除的資料保存與維護區塊。
+- 依 frontend/package.json、backend/pom.xml、Dockerfile 與 CI 核對。既有品牌圖示直接重用，其他以技能圖示庫及自製對應示意圖示／縮寫標記呈現；圖示來源註記於 HTML，未新增外部圖片或執行時依賴。
+- PASS：diagram-design self_check、verify_geometry（0 finding）、git diff --check。兩張各佔滿版一頁不變；未做瀏覽器／截圖驗收，未部署。
+
+
+### 2026-12-06 技術棧精簡為主要技術
+- 依使用者要求由 36 項減為 14 項主要技術，保留 React、TypeScript、Java、Spring Boot、Spring AI、Gemini、MCP、PostgreSQL、pgvector、FUXA、Node-RED、Docker Compose、Nginx、GitHub Actions。改為兩列，放大名稱與圖示，維持原滿版布局。
+- PASS：diagram-design self_check、verify_geometry（0 finding）、git diff --check。未做瀏覽器／截圖驗收，未部署。
+
+## 2026-12-06 AI 應用工程師面試 HTML 簡報
+- 新增 `docs/presentations/smartline-ops-interview.html`：7 頁含封面，繁體中文、1920×1080 固定 16:9、左右翻頁；沿用現行 tokens 的淺灰、白色、深藍綠與青綠，內嵌品牌波形及架構／流程圖，無遠端字型或執行資源依賴。
+- 依使用者確認，面向 AI 應用工程師面試與 5–10 分鐘講述；不含 Demo、專案成果與後續方向頁、不附講者備忘稿、不沿用姓名／個人專案封面署名。以開發挑戰與解決方式收尾。
+- 內容由使用者 MD 重整，並依 ChatService、application.yaml 與現行規格核對 RAG／MCP、quickRead 及人工確認邊界。Adastra 企業案例已核對公開原文並附可點選來源；預期效益、模擬環境及最新 AI 調度尚未完整驗證均保留適當頁註。
+- PASS：Python 3.13.5 HTMLParser 核對 7 頁、HTML／SVG 標籤閉合、ID 唯一與引用、無遠端資源依賴；Node.js v24.15.0 `node --check` 核對內嵌 JavaScript；`git diff --check`。支援鍵盤／觸控／滾輪、全螢幕與選用文字編輯及另存 HTML。
+- NOT_RUN：依專案限制未執行瀏覽器、截圖、E2E 或實際字型與版面視覺驗收；播放互動僅完成靜態與語法檢查。未更動應用程式、既有架構 HTML、Git 分支、正式環境或既有未提交內容；未提交、推送或部署。
+
+### 2026-12-06 面試簡報 favicon
+- 依使用者要求，將 `frontend/public/favicon.svg` 原始位元組以 SVG Base64 data URI 內嵌於面試 HTML 的 `rel="icon"`，保留單檔離線使用。
+- PASS：Python HTMLParser 讀取 favicon 宣告並解碼，比對前端 SVG 位元組完全一致；`git diff --check`。未做瀏覽器／截圖驗收，未部署或提交。
+
+
+### 2026-12-06 架構 HTML favicon
+- 將 frontend/public/favicon.svg 原始位元組以 data URL 內嵌為架構 HTML favicon，沿用前端波形品牌圖示；HTML 維持單檔，不依賴相對檔案或服務根目錄。
+- PASS：內嵌 favicon 解碼後與原始檔位元組完全一致、diagram-design self_check、git diff --check。瀏覽器分頁實際顯示 NOT_RUN；未部署。
+
+
+## 2026-12-06 README 展示化與文件整理
+
+- 基準 `507a62a`，沿用目前 `codex/add-favicon` 工作樹。保留原有本檔未提交內容及 `docs/architecture/`、`docs/presentations/`；本輪未修改既有 HTML、應用程式、資料、Git 分支或部署環境。
+- README 改為展示入口：背景、核心功能、架構技術、展示路徑與流程、快速啟動；保留 API 摘要、三角色權限、首位管理員建立及帳戶管理資訊，附合成資料與未驗證範圍說明。
+- 新增 `docs/README.md` 與 `docs/ui-ux/README.md` 分類索引；將更新步驟、模型設定、Linux 權限及工程細節整理至 `docs/DEVELOPMENT.md`，Flyway 核對與 V11–V13 歷史整理至 `docs/MIGRATIONS.md`。保留既有規格檔名及歷史文件路徑。
+- API 增加返回導覽與最新 UX 契約提示；展示手冊更新開發文件連結與流程優先說明。部署文件補上既有 favicon 部署紀錄，區分 9443 入口與較早 80／443 範本；未連線主機，不宣稱重新確認可用性。
+- PASS：Python 3.13.5 inline 靜態檢查，掃描 23 份 Markdown 的 110 個本機連結與 2 個章節錨點，無失效目標；本輪新增／編輯文件的程式碼圍欄、UTF-8 replacement character 及行尾空白檢查通過。`git diff --check` 通過。README 代表 API 與 Auth／Monitoring／Maintenance controller 路由、模型設定與 application.yaml 靜態核對。
+- BLOCKED：`git fetch origin` 因無法寫入 `.git/FETCH_HEAD`（Permission denied）未完成；本輪依本機檔案及既有部署紀錄整理，未改 Git 歷史或宣稱已同步遠端。
+- NOT_RUN：純文件變更，不重跑應用編譯／測試、CI、瀏覽器、截圖、語音／Gemini、主機可用性或完整驗收。未提交、推送、合併或部署。下一步可由 README 與文件索引檢視整理結果。

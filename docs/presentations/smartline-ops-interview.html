@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+CiAgPHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTQiIGZpbGw9IiMzMTUwNTkiIC8+CiAgPHN2ZyB4PSI2LjUiIHk9IjYuNSIgd2lkdGg9IjM1IiBoZWlnaHQ9IjM1IiB2aWV3Qm94PSIwIDAgNDggNDgiPgogICAgPHBhdGggZD0iTTQgMjVoMTBsNy0xMyA4IDI0IDctMTNoOCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjOURFM0Q3IiBzdHJva2Utd2lkdGg9IjMuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiAvPgogIDwvc3ZnPgo8L3N2Zz4K">
+<title>SmartLine-Ops｜AI 智慧產線維修管理系統</title>
+<style>
+/* === 固定畫布基底：由 frontend-slides viewport-base.css 原樣帶入 === */
+/* ===========================================
+   FIXED 16:9 STAGE: MANDATORY BASE STYLES
+   Include this ENTIRE file in every presentation.
+   Slides are authored at 1920×1080 and scaled as a whole.
+   =========================================== */
+
+/* 1. Lock the browser viewport */
+html,
+body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+    background: var(--stage-bg, #000);
+}
+
+/* 2. Full-window deck viewport */
+.deck-viewport {
+    position: fixed;
+    inset: 0;
+    overflow: hidden;
+    background: var(--stage-bg, #000);
+}
+
+/* 3. Fixed 16:9 design canvas.
+   JavaScript sets transform: translate(...) scale(...). */
+.deck-stage {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    transform-origin: 0 0;
+    background: var(--slide-bg, #fff);
+}
+
+/* 4. Slides stack inside the fixed stage.
+   Content must be laid out at 1920×1080, not reflowed per device. */
+.slide {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    display: block;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+    background: var(--slide-bg, #fff);
+}
+
+.slide.active,
+.slide.visible {
+    visibility: visible;
+    opacity: 1;
+    pointer-events: auto;
+    z-index: 1;
+}
+
+/* 5. Keep media inside authored slide bounds */
+img,
+video,
+canvas,
+svg {
+    max-width: 100%;
+    max-height: 100%;
+}
+
+/* 6. Presentation chrome stays outside the slide design system */
+.deck-controls {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    z-index: 1000;
+}
+
+/* 7. Print one fixed-size slide per page */
+@media print {
+    html,
+    body {
+        width: 1920px;
+        height: auto;
+        overflow: visible;
+        background: #fff;
+    }
+
+    .deck-viewport {
+        position: static;
+        overflow: visible;
+        background: #fff;
+    }
+
+    .deck-stage {
+        position: static;
+        width: auto;
+        height: auto;
+        transform: none !important;
+        background: none;
+    }
+
+    .slide {
+        position: relative;
+        display: block !important;
+        visibility: visible !important;
+        opacity: 1 !important;
+        pointer-events: auto !important;
+        width: 1920px;
+        height: 1080px;
+        break-after: page;
+        page-break-after: always;
+    }
+
+    .slide:last-child {
+        break-after: auto;
+        page-break-after: auto;
+    }
+
+    .deck-controls {
+        display: none !important;
+    }
+}
+
+/* 8. Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.2s !important;
+    }
+}
+
+
+/* === 品牌：沿用 frontend/src/ui/tokens.css，離線採本機中文字型 === */
+:root{--navy:#172C34;--navy-soft:#315059;--teal:#087C78;--teal-hover:#06615E;--teal-light:#E4F2F0;--canvas:#F1F3F5;--card:#FFFFFF;--ink:#172C34;--muted:#596C79;--line:#DCE3E8;--amber:#A65F08;--amber-light:#FFF3DF;--stage-bg:#DCE3E8;--slide-bg:#F1F3F5;font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;color:var(--ink);font-synthesis:none}
+*{box-sizing:border-box}body{margin:0}button,a{-webkit-tap-highlight-color:transparent}button{font:inherit}a{color:var(--teal);text-underline-offset:5px}button:focus-visible,a:focus-visible,[contenteditable=true]:focus-visible{outline:3px solid var(--teal);outline-offset:5px}
+.slide{padding:68px 100px 100px;transition:opacity .22s ease;isolation:isolate}
+.masthead{height:54px;display:flex;justify-content:space-between;align-items:center;margin-bottom:52px;font-size:25px;color:var(--muted)}
+.brand{display:flex;align-items:center;gap:16px;color:var(--ink);font-weight:750;letter-spacing:.4px}.brand svg{width:48px;height:48px}.section-label{font-size:23px;letter-spacing:3px;color:var(--muted)}
+.eyebrow{font-size:25px;font-weight:700;color:var(--teal);letter-spacing:3px;margin:0 0 17px}h1,h2,h3,p{margin:0}h2{font-size:64px;line-height:1.3;font-weight:750;letter-spacing:-1px}h3{font-size:34px;line-height:1.45;font-weight:700}.subtitle{font-size:30px;color:var(--muted);margin-top:18px;line-height:1.6}.accent{color:var(--teal)}.muted{color:var(--muted)}
+.footer{position:absolute;left:100px;right:100px;bottom:72px;display:flex;align-items:center;justify-content:space-between;gap:24px;border-top:1px solid var(--line);padding-top:18px;font-size:22px;color:var(--muted)}.footer small{font:inherit}.footer .topic{white-space:nowrap}.source{font-size:20px}
+.content{margin-top:42px}.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:36px}.soft{background:var(--teal-light);border-color:transparent}.dark{background:var(--navy);color:white;border-color:var(--navy)}.dark .muted{color:#C2D5D9}.tag{display:inline-flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px 18px;font-size:23px;background:var(--card)}.tag.soft{background:var(--teal-light);color:var(--teal);border:0}.tags{display:flex;gap:16px;flex-wrap:wrap}.num{display:inline-grid;place-items:center;width:48px;height:48px;flex-shrink:0;background:var(--teal-light);color:var(--teal);border-radius:50%;font-size:25px;font-weight:750}
+.statement{font-size:35px;line-height:1.6;border-left:6px solid var(--teal);padding:12px 0 12px 28px}.caption{font-size:24px;line-height:1.65;color:var(--muted)}.body{font-size:29px;line-height:1.65}.rule{height:1px;background:var(--line)}
+
+/* === 封面：工作流程與產線意象，不使用假產品截圖 === */
+.cover .masthead{margin-bottom:100px}.cover-grid{display:grid;grid-template-columns:1.15fr 1fr;gap:80px;align-items:center}.cover h1{font-size:108px;line-height:1.12;letter-spacing:-4px;margin-bottom:30px}.cover .chinese-title{font-size:47px;font-weight:700;line-height:1.5;letter-spacing:1px}.cover .lead{font-size:31px;line-height:1.75;color:var(--muted);margin:28px 0 46px}.cover-visual{height:500px;position:relative;padding:44px}.cover-visual .line-label{display:flex;justify-content:space-between;font-size:24px;color:var(--muted);margin-bottom:32px}.plant{width:100%;height:200px}.cover-process{display:flex;justify-content:space-between;align-items:center;margin-top:25px;font-size:27px;font-weight:650}.cover-process i{color:var(--teal);font-style:normal}.cover-note{margin-top:38px;font-size:24px;color:var(--muted);line-height:1.6}
+
+/* === 需求：從問題到解法的三列對照 === */
+.problem-grid{display:grid;grid-template-columns:1fr 90px 1fr;row-gap:18px;align-items:stretch}.problem-grid .panel{padding:16px 32px;display:flex;gap:24px;align-items:center;min-height:110px}.problem-grid h3{font-size:30px}.problem-grid p{font-size:24px;color:var(--muted);margin-top:4px}.direction{display:flex;align-items:center;justify-content:center;color:var(--teal);font-size:48px}.table-labels{display:grid;grid-template-columns:1fr 90px 1fr;font-size:25px;color:var(--muted);margin-bottom:18px}.case-line{margin-top:26px;font-size:24px;line-height:1.65}.case-line strong{color:var(--ink)}
+
+/* === 架構：HTML 節點與 SVG 連線分層，保留可編輯文字 === */
+.architecture{height:474px;position:relative;margin-top:36px}.architecture .links{position:absolute;inset:0;width:1720px;height:474px;z-index:-1}.node{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px 28px}.node h3{font-size:32px}.node p{font-size:24px;color:var(--muted);line-height:1.7;margin-top:7px}.node.front{left:0;top:105px;width:310px;height:192px}.node.back{left:410px;top:65px;width:440px;height:274px;background:var(--navy);color:white}.node.back p{color:#C2D5D9}.node.data{left:970px;top:0;width:350px;height:169px}.node.industry{left:970px;top:215px;width:350px;height:169px}.node.cloud{left:1420px;top:105px;width:300px;height:202px;background:var(--teal-light);border-color:transparent}.protocol{position:absolute;font-size:20px;background:var(--canvas);padding:4px 8px;color:var(--muted)}.architecture .private{font-size:22px;border:1px solid #53727A;padding:10px 14px;border-radius:10px;margin-top:16px;color:#fff}.stack-line{display:flex;gap:18px;align-items:center;font-size:25px;color:var(--muted);margin-top:5px}.stack-line strong{color:var(--ink)}
+
+/* === AI 查詢：選擇與回傳迴圈 === */
+.question{font-size:32px;padding:23px 32px;border-radius:16px;background:var(--card);border:1px solid var(--line);display:flex;gap:24px;align-items:center}.question strong{font-size:23px;color:var(--teal);letter-spacing:2px}.orchestration{display:grid;grid-template-columns:340px 74px 430px 74px 1fr;align-items:center;margin-top:30px}.orchestration .panel{padding:28px;height:220px}.orchestration h3{font-size:33px}.orchestration p{font-size:26px;line-height:1.7;margin-top:14px}.tool-pair{display:grid;gap:16px}.tool-pair .panel{height:102px;padding:18px 26px;display:flex;align-items:center;gap:24px}.tool-pair h3{font-size:32px;min-width:80px}.tool-pair p{font-size:24px;margin:0;line-height:1.5}.loop{margin:20px 0 0 414px;display:flex;align-items:center;gap:16px;color:var(--teal);font-size:25px}.loop svg{width:750px;height:45px}.answer{display:flex;justify-content:space-between;align-items:center;margin-top:22px;padding:20px 30px}.answer p{font-size:28px}.answer .caption{font-size:24px}.quick-note{margin-top:18px;font-size:22px;color:var(--muted)}
+
+/* === 可信度：四道檢查對應證據鏈 === */
+.trust-layout{display:grid;grid-template-columns:1.12fr 1fr;gap:42px}.trust-list{display:grid;gap:18px}.trust-row{display:flex;align-items:flex-start;gap:22px;padding:16px 25px}.trust-row h3{font-size:30px}.trust-row p{font-size:25px;line-height:1.6;color:var(--muted);margin-top:4px}.evidence{padding:28px}.evidence h3{font-size:31px;margin-bottom:22px}.evidence .caption{font-size:24px;margin-top:24px}.evidence .source-item{font-size:25px;line-height:1.6;margin:14px 0}.honest{margin-top:18px;font-size:26px;color:var(--amber);background:var(--amber-light);padding:14px 24px;border-radius:10px}
+
+/* === 維修流程：六步蛇形閱讀，編號與箭頭同時引導 === */
+.workflow{position:relative;height:455px;margin-top:40px}.workflow-grid{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:190px 190px;column-gap:70px;row-gap:65px}.workflow .panel{padding:26px 30px;position:relative}.workflow h3{font-size:32px;margin:10px 0 6px}.workflow p{font-size:25px;line-height:1.6;color:var(--muted)}.workflow .step-label{font-size:22px;color:var(--teal);font-weight:700;letter-spacing:2px}.workflow .path{position:absolute;inset:0;width:1720px;height:455px;z-index:-1}.workflow .six{grid-column:1;grid-row:2}.workflow .five{grid-column:2;grid-row:2}.workflow .four{grid-column:3;grid-row:2}.workflow .soft{border:1px solid #B6DCD6}.workflow-note{font-size:28px;margin-top:27px;display:flex;align-items:center;gap:22px}
+
+/* === 工程挑戰：原因與決策以三欄呈現 === */
+.challenges{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}.challenge{padding:34px;min-height:400px}.challenge .index{font-size:58px;font-weight:750;color:var(--teal);line-height:1}.challenge h3{font-size:34px;margin:24px 0}.challenge .before{font-size:26px;line-height:1.7;color:var(--muted);min-height:90px}.challenge .solution{font-size:28px;line-height:1.7;margin-top:24px;padding-top:22px;border-top:1px solid var(--line)}.closing{margin-top:36px;font-size:38px;font-weight:650;line-height:1.6}
+
+/* === 播放控制：畫布外工具列，不遮蔽正文 === */
+.deck-controls{bottom:12px;display:flex;gap:5px;align-items:center;padding:5px 8px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.97);color:var(--ink);font-size:14px;box-shadow:0 3px 16px #172c3410}.deck-controls button{background:transparent;color:var(--ink);border:0;border-radius:8px;min-width:40px;height:34px;cursor:pointer}.deck-controls button:hover{background:var(--teal-light);color:var(--teal)}.deck-controls button:disabled{opacity:.3;cursor:default}.page-counter{min-width:63px;text-align:center;font-variant-numeric:tabular-nums}.control-divider{width:1px;height:20px;background:var(--line);margin:0 4px}.progress{position:fixed;bottom:0;left:0;height:3px;background:var(--teal);transition:width .2s;z-index:1000}.help{position:fixed;right:18px;top:18px;padding:16px 20px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:1.9;z-index:1100;max-width:360px}.help[hidden]{display:none}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.edit-toggle{position:fixed;top:16px;left:16px;z-index:1102;border:1px solid var(--line);padding:10px 16px;border-radius:10px;background:var(--card);color:var(--ink);opacity:0;pointer-events:none}.edit-toggle.show,.edit-toggle.active,.edit-toggle:focus-visible{opacity:1;pointer-events:auto}.edit-hotzone{position:fixed;top:0;left:0;width:80px;height:65px;z-index:1101}.editing [data-edit]{outline:2px dashed #087c7866;outline-offset:5px}.editing #saveFile{display:block}#saveFile{display:none}[contenteditable=true]{cursor:text}.no-script{position:fixed;inset:0;z-index:9999;padding:10vh 10vw;background:var(--canvas);font-size:24px}
+@media print{@page{size:1920px 1080px;margin:0}.slide{print-color-adjust:exact;-webkit-print-color-adjust:exact}.progress,.help,.edit-hotzone,.edit-toggle{display:none!important}.slide [data-edit]{outline:0!important}}
+</style>
+</head>
+<body>
+<!-- 圖示沿用專案 favicon 的波形；所有 SVG 與文字均在本檔，不需網路。 -->
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs><symbol id="brand-mark" viewBox="0 0 48 48"><rect width="48" height="48" rx="14" fill="#315059"/><path d="M9 25h7l5-10 6 19 5-11h7" fill="none" stroke="#9DE3D7" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></symbol></defs></svg>
+<div class="deck-viewport"><main class="deck-stage" id="deckStage" aria-label="SmartLine-Ops 專案簡報">
+
+<!-- === 01 封面 === -->
+<section class="slide cover active" aria-labelledby="title-1">
+<header class="masthead"><div class="brand"><svg aria-hidden="true"><use href="#brand-mark"/></svg>SmartLine-Ops</div><span class="section-label">智慧產線 × AI 應用</span></header>
+<div class="cover-grid">
+<div><p class="eyebrow" data-edit>讓設備資訊走進維修流程</p><h1 id="title-1" data-edit>SmartLine-Ops</h1><p class="chinese-title" data-edit>AI 智慧產線維修管理系統</p><p class="lead" data-edit>整合設備狀態、技術文件與維修經驗，<br>協助現場人員查資料、做判斷、留紀錄。</p><div class="tags"><span class="tag soft">即時監控</span><span class="tag soft">RAG ＋ MCP</span><span class="tag soft">維修工作流程</span></div></div>
+<div class="cover-visual panel"><div class="line-label"><span>模擬產線</span><span>2 條產線・6 台設備</span></div>
+<svg class="plant" viewBox="0 0 680 200" role="img" aria-label="輸送帶、機械手臂與影像檢測設備的產線示意"><path d="M45 145H635" fill="none" stroke="#DCE3E8" stroke-width="5"/><g stroke="#315059" stroke-width="5" stroke-linejoin="round" fill="#E4F2F0"><rect x="25" y="90" width="165" height="48" rx="13"/><path d="M42 140v32m131-32v32"/><circle cx="52" cy="114" r="8"/><circle cx="90" cy="114" r="8"/><circle cx="128" cy="114" r="8"/><circle cx="166" cy="114" r="8"/><path d="M78 90V57h64v33"/><path d="M290 170h92l-17-30h-57z"/><path d="M335 143l-34-58 56-46 43 36" fill="none" stroke="#087C78" stroke-width="19" stroke-linecap="round"/><circle cx="301" cy="85" r="12" fill="white"/><circle cx="357" cy="39" r="12" fill="white"/><path d="M398 75l20 6m-22-2 2 24m20-20-5 21" fill="none"/><path d="M505 169V44h133v125" fill="none"/><rect x="548" y="54" width="48" height="33" rx="8"/><circle cx="572" cy="71" r="7" fill="white"/><rect x="519" y="126" width="105" height="26" rx="7"/></g><path d="M570 93v26" stroke="#087C78" stroke-width="3" stroke-dasharray="5 5"/><path d="M213 114h36m-10-9 10 9-10 9m200-9h36m-10-9 10 9-10 9" stroke="#087C78" stroke-width="3" fill="none"/></svg>
+<div class="cover-process"><span>發現異常</span><i>→</i><span>查詢排查</span><i>→</i><span>記錄交付</span></div><p class="cover-note" data-edit>讓 AI 輔助現場工作，<br>由人員核對資訊與確認操作。</p></div>
+</div><footer class="footer"><span>以軟體工程整合生成式 AI 與工業模擬</span><span class="topic">專案介紹</span></footer>
+</section>
+
+<!-- === 02 背景與價值 === -->
+<section class="slide" aria-labelledby="title-2"><header class="masthead"><div class="brand"><svg aria-hidden="true"><use href="#brand-mark"/></svg>SmartLine-Ops</div><span class="section-label">需求與價值</span></header>
+<p class="eyebrow">01 ／ 專案背景</p><h2 id="title-2" data-edit>設備停下來，資訊卻散在不同地方</h2><p class="subtitle" data-edit>把監控、文件與維修紀錄串起來，減少來回查找與重複整理。</p>
+<div class="content"><div class="table-labels"><span>現場遇到的問題</span><span></span><span>SmartLine-Ops 的做法</span></div><div class="problem-grid">
+<div class="panel"><span class="num">1</span><div><h3 data-edit>資料分散，排查要切換系統</h3><p data-edit>設備狀態、手冊與歷史紀錄各自獨立</p></div></div><div class="direction" aria-hidden="true">→</div><div class="panel soft"><div><h3 data-edit>自然語言整合查詢</h3><p data-edit>RAG 查文件，MCP 查業務資料</p></div></div>
+<div class="panel"><span class="num">2</span><div><h3 data-edit>維修仰賴經驗，知識不易傳承</h3><p data-edit>相似故障的處理方式不容易找到</p></div></div><div class="direction" aria-hidden="true">→</div><div class="panel soft"><div><h3 data-edit>參考手冊與歷史案例</h3><p data-edit>附上資料來源，輔助工程師判斷</p></div></div>
+<div class="panel"><span class="num">3</span><div><h3 data-edit>做完維修，還要重新整理報告</h3><p data-edit>現場工作與正式紀錄容易脫節</p></div></div><div class="direction" aria-hidden="true">→</div><div class="panel soft"><div><h3 data-edit>工作紀錄持續累積</h3><p data-edit>文字／語音輸入，AI 整理後由人核對</p></div></div></div>
+<p class="case-line" data-edit><strong>企業案例啟發｜Volkswagen Group × Adastra</strong><br>公開案例將設備文件、歷史故障與 SAP 資料整合為維修助手；本專案以模擬環境實作資訊整合與維修流程。</p></div>
+<footer class="footer"><span class="source">案例來源：<a href="https://adastracorp.com/insights/adastra-and-vw-group-co-presented-ai-driven-maintenance/" target="_blank" rel="noopener noreferrer">Adastra・AI-Driven Maintenance（2025-12-04）</a></span><span>上述價值為預期效益，尚無企業效率量測</span></footer></section>
+
+<!-- === 03 整體架構 === -->
+<section class="slide" aria-labelledby="title-3"><header class="masthead"><div class="brand"><svg aria-hidden="true"><use href="#brand-mark"/></svg>SmartLine-Ops</div><span class="section-label">系統整合</span></header><p class="eyebrow">02 ／ 整體架構</p><h2 id="title-3" data-edit>前端處理操作，後端串接資料與 AI</h2><p class="subtitle" data-edit>單一 Spring Boot 應用，整合工業模擬、資料儲存與 Gemini 服務。</p>
+<div class="architecture" role="group" aria-label="系統元件與資料流向">
+<svg class="links" viewBox="0 0 1720 474" aria-hidden="true"><defs><marker id="arrow-arch" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse"><path d="M0 0L8 4L0 8" fill="none" stroke="#087C78" stroke-width="1.5"/></marker></defs><g fill="none" stroke="#087C78" stroke-width="3" marker-start="url(#arrow-arch)" marker-end="url(#arrow-arch)"><path d="M320 200H400"/><path d="M860 140H915V85H960"/><path d="M860 275H915V300H960"/><path d="M850 310H890V445H1370V200H1410"/></g></svg>
+<div class="node front" style="top:85px;height:240px"><h3>React<br>＋ TypeScript</h3><p data-edit style="font-size:22px">監控・AI・維修工作區<br>桌面與手機共用</p></div>
+<div class="node back"><h3>Java ／ Spring Boot</h3><p data-edit>REST・SSE・語音 WebSocket<br>業務規則・權限・人工確認</p><div class="private" data-edit>Spring AI ＋ 私有 MCP Client／Server</div></div>
+<div class="node data" style="height:195px"><h3>PostgreSQL<br>＋ pgvector</h3><p data-edit style="font-size:22px">設備・維修・文件向量</p></div>
+<div class="node industry" style="top:220px;height:200px"><h3 style="font-size:30px">FUXA ＋ Node-RED</h3><p data-edit style="font-size:22px">模擬設備訊號、警報與控制回報</p></div>
+<div class="node cloud"><h3>Gemini API</h3><p data-edit>對話・Embedding<br>即時語音轉文字</p></div>
+<span class="protocol" style="left:310px;top:350px">REST ／ SSE ／ WebSocket</span><span class="protocol" style="left:1140px;top:400px">設備資料由後端驗證後保存</span></div>
+<div class="stack-line"><strong>部署方式</strong><span>Docker Compose 四服務</span><span>／</span><span>Nginx 統一入口</span><span>／</span><span>GitHub Actions 建置</span><span>／</span><span>Gemini 雲端推論</span></div>
+<footer class="footer"><span>MCP 在同一 JVM 內透過真正的私有 Streamable HTTP 溝通；端點不對公網開放</span><span class="topic">架構設計</span></footer></section>
+
+<!-- === 04 AI 調度 === -->
+<section class="slide" aria-labelledby="title-4"><header class="masthead"><div class="brand"><svg aria-hidden="true"><use href="#brand-mark"/></svg>SmartLine-Ops</div><span class="section-label">AI 核心設計</span></header><p class="eyebrow">03 ／ RAG ＋ MCP</p><h2 id="title-4" data-edit>由 LLM 決定查什麼，後端把關怎麼查</h2><p class="subtitle" data-edit>模型依問題選擇工具與參數，拿到資料後再決定補查或回答。</p>
+<div class="content"><div class="question"><strong>使用者提問</strong><span data-edit>「這台輸送帶為什麼過載？以前怎麼處理？」</span></div>
+<div class="orchestration"><div class="panel dark"><h3>LLM 理解問題</h3><p data-edit>選擇查詢工具<br>產生結構化參數</p></div><div class="direction" aria-hidden="true">→</div><div class="panel"><h3>Java 驗證與執行</h3><p data-edit>工具白名單・參數檢查<br>使用者權限・呼叫上限</p></div><div class="direction" aria-hidden="true">→</div><div class="tool-pair"><div class="panel soft"><h3>RAG</h3><p data-edit>查手冊、SOP 等文件<br>本地知識檢索工具</p></div><div class="panel"><h3>MCP</h3><p data-edit>查設備、警報與維修紀錄<br>私有業務工具</p></div></div></div>
+<div class="loop"><svg viewBox="0 0 750 45" aria-hidden="true"><path d="M740 0V24H18m13-10L18 24l13 10" fill="none" stroke="#087C78" stroke-width="3"/></svg><span>結果回傳 LLM，必要時補查</span></div>
+<div class="answer panel soft"><p data-edit><strong>回答：</strong>整理設備現況、文件依據與相似案例</p><span class="caption">附來源，區分事實與推測</span></div><p class="quick-note" data-edit>例外：保留 quickRead() 精確唯讀快速查詢；RAG 不經 MCP。</p></div>
+<footer class="footer"><span>核心實作：ChatService.runToolLoop()・KnowledgeService.search()・McpProtocolClient</span><span class="topic">最新調度改版的真實模型流程尚待完整驗證</span></footer></section>
+
+<!-- === 05 可信度 === -->
+<section class="slide" aria-labelledby="title-5"><header class="masthead"><div class="brand"><svg aria-hidden="true"><use href="#brand-mark"/></svg>SmartLine-Ops</div><span class="section-label">回答可信度</span></header><p class="eyebrow">04 ／ 降低無依據回答</p><h2 id="title-5" data-edit>先找對資料，再讓 AI 說明</h2><p class="subtitle" data-edit>檢索範圍、相似度與來源追溯，共同限制回答的依據。</p>
+<div class="content trust-layout"><div class="trust-list">
+<div class="panel trust-row"><span class="num">1</span><div><h3 data-edit>文件與型號要正確</h3><p data-edit>僅查 READY 的有效版本，依設備型號過濾。</p></div></div>
+<div class="panel trust-row"><span class="num">2</span><div><h3 data-edit>檢索要有相關性</h3><p data-edit>同一 Embedding 模型與維度，設定筆數與相似度門檻。</p></div></div>
+<div class="panel trust-row"><span class="num">3</span><div><h3 data-edit>每個來源都能追溯</h3><p data-edit>保留文件版本、位置及紀錄 ID；核對來源是否存在。</p></div></div>
+<div class="panel trust-row"><span class="num">4</span><div><h3 data-edit>資料不足就明確說明</h3><p data-edit>模型可補查或詢問，不把可能原因當成已確認根因。</p></div></div></div>
+<div><div class="panel evidence"><h3>回答應有的證據結構</h3><div class="source-item" data-edit><strong class="accent">設備事實</strong>　警報、量測與觀察時間</div><div class="source-item" data-edit><strong class="accent">文件依據</strong>　手冊版本、頁碼或段落</div><div class="source-item" data-edit><strong class="accent">歷史參考</strong>　相似維修紀錄與處理結果</div><p class="caption" data-edit>AI 提供排查方向，工程師確認實際原因。</p></div><div class="honest" data-edit>RAG 能降低幻覺風險，無法保證完全消除。</div></div></div>
+<footer class="footer"><span>目前檢索設定：Top-K 5・Cosine Similarity ≥ 0.30；門檻仍須以評估校準</span><span class="topic">保留檢索證據與來源定位</span></footer></section>
+
+<!-- === 06 工作流程 === -->
+<section class="slide" aria-labelledby="title-6"><header class="masthead"><div class="brand"><svg aria-hidden="true"><use href="#brand-mark"/></svg>SmartLine-Ops</div><span class="section-label">維修工作流程</span></header><p class="eyebrow">05 ／ 從異常到交付</p><h2 id="title-6" data-edit>現場工作持續累積，最後核對成果</h2><p class="subtitle" data-edit>AI 是選用工具；人員可以直接使用文字或語音完成紀錄。</p>
+<div class="workflow"><svg class="path" viewBox="0 0 1720 455" aria-hidden="true"><defs><marker id="arrow-work" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="none" stroke="#087C78" stroke-width="1.5"/></marker></defs><g stroke="#087C78" stroke-width="3" fill="none" marker-end="url(#arrow-work)"><path d="M530 95h60"/><path d="M1125 95h60"/><path d="M1455 197v47"/><path d="M1190 350h-60"/><path d="M595 350h-60"/></g></svg><div class="workflow-grid">
+<div class="panel"><div class="step-label">01 ／ 發現異常</div><h3 data-edit>監控設備與警報</h3><p data-edit>查看最新狀態、量測與多重警報。</p></div>
+<div class="panel"><div class="step-label">02 ／ 建立案件</div><h3 data-edit>操作員報修，工程師接手</h3><p data-edit>保留同一設備與案件上下文。</p></div>
+<div class="panel"><div class="step-label">03 ／ 查詢排查</div><h3 data-edit>AI 輔助手冊與案例查詢</h3><p data-edit>由工程師判斷並執行實際處理。</p></div>
+<div class="panel four"><div class="step-label">04 ／ 累積紀錄</div><h3 data-edit>邊工作，邊留下處理內容</h3><p data-edit>文字與語音可獨立使用。</p></div>
+<div class="panel five"><div class="step-label">05 ／ 保存成果</div><h3 data-edit>整理正文，人工核對</h3><p data-edit>AI 整理可復原，確認後保存正式紀錄。</p></div>
+<div class="panel soft six"><div class="step-label">06 ／ 設備交付</div><h3 data-edit>核對恢復狀態後結案</h3><p data-edit>確認警報、運轉狀態與控制回執。</p></div></div></div>
+<div class="workflow-note"><span class="tag soft">經驗累積</span><span data-edit>正式維修紀錄可供下一次查詢，無須重新訓練模型。</span></div>
+<footer class="footer"><span>保存維修成果、解除警報、恢復運轉與交付分別驗證；不因存檔就自動結案</span><span class="topic">人工確認與後端安全條件持續保留</span></footer></section>
+
+<!-- === 07 工程決策：最後一頁，不加入 Demo 或成果展望頁 === -->
+<section class="slide" aria-labelledby="title-7"><header class="masthead"><div class="brand"><svg aria-hidden="true"><use href="#brand-mark"/></svg>SmartLine-Ops</div><span class="section-label">開發挑戰與解決方式</span></header><p class="eyebrow">06 ／ 工程決策</p><h2 id="title-7" data-edit>讓 AI 融入流程，也守住操作邊界</h2><p class="subtitle" data-edit>從查詢彈性、操作安全與現場使用三個面向調整設計。</p>
+<div class="content challenges"><article class="panel challenge"><div class="index">01</div><h3 data-edit>查詢受到固定邏輯限制</h3><p class="before" data-edit>Java 預先決定查哪些資料，<br>難以因應不同問題。</p><p class="solution" data-edit><strong class="accent">交由 LLM 選工具與補查</strong><br>Java 負責參數驗證、執行與回傳證據。</p></article>
+<article class="panel challenge"><div class="index">02</div><h3 data-edit>模型理解不等於操作授權</h3><p class="before" data-edit>自然語言可能有歧義，<br>也可能遇到重送或舊資料。</p><p class="solution" data-edit><strong class="accent">權限、版本與人工確認</strong><br>搭配短效授權與冪等，避免未授權或重複操作。</p></article>
+<article class="panel challenge"><div class="index">03</div><h3 data-edit>功能齊全，工作卻不連續</h3><p class="before" data-edit>頁面分散、重複輸入，<br>容易打斷現場維修。</p><p class="solution" data-edit><strong class="accent">以案件串起工作空間</strong><br>持續記錄、保留草稿，並在原地引導下一步。</p></article></div>
+<p class="closing" data-edit>讓 AI 成為維修工作的一部分，<span class="accent">把資料變成可核對的行動依據。</span></p>
+<footer class="footer"><span>冪等：同一次請求重送，不重複建立紀錄或執行操作</span><span class="topic">本專案使用工業模擬環境，未連接實體機台</span></footer></section>
+</main></div>
+
+<!-- === 播放介面 === -->
+<nav class="deck-controls" aria-label="簡報控制"><button id="prev" aria-label="上一頁" title="上一頁（←）">←</button><span class="page-counter" id="counter" aria-hidden="true">1 / 7</span><button id="next" aria-label="下一頁" title="下一頁（→）">→</button><span class="control-divider"></span><button id="fullscreen" title="全螢幕（F）" aria-label="切換全螢幕">全螢幕</button><button id="helpToggle" title="快捷鍵說明" aria-label="快捷鍵說明" aria-expanded="false" aria-controls="help">?</button><button id="saveFile" title="下載已修改的 HTML">儲存 HTML</button></nav>
+<div class="progress" id="progress" aria-hidden="true"></div><div class="sr-only" aria-live="polite" id="announcement"></div>
+<aside class="help" id="help" hidden>← ／ →：上一頁／下一頁<br>空白鍵、Page Down：下一頁<br>Home ／ End：首頁／末頁<br>F：切換全螢幕　Esc：關閉說明<br>E：編輯文字；關閉編輯後繼續翻頁<br>觸控可左右滑動；滑鼠滾輪可翻頁</aside>
+<div class="edit-hotzone" id="editHotzone" aria-hidden="true"></div><button class="edit-toggle" id="editToggle" title="編輯文字（E）">編輯文字</button>
+<noscript><div class="no-script">這份 HTML 簡報需要 JavaScript 才能左右翻頁。請使用允許 JavaScript 的瀏覽器開啟。</div></noscript>
+<script>
+/* === 播放控制：固定 1920×1080，縮放整張畫布 === */
+class SlidePresentation {
+  constructor(){
+    this.slides=[...document.querySelectorAll('.slide')];this.stage=document.getElementById('deckStage');this.currentSlide=0;this.editing=false;this.lastWheel=0;this.touch=null;
+    this.counter=document.getElementById('counter');this.prev=document.getElementById('prev');this.next=document.getElementById('next');this.editButton=document.getElementById('editToggle');
+    this.texts=[...document.querySelectorAll('[data-edit]')];this.storageKey='smartline-interview-v1';
+    this.texts.forEach((el,i)=>{el.dataset.editId=String(i);el.addEventListener('input',()=>this.saveEdits());el.addEventListener('paste',e=>{if(!this.editing)return;e.preventDefault();const text=e.clipboardData.getData('text/plain');const selection=window.getSelection();if(selection&&selection.rangeCount){const range=selection.getRangeAt(0);if(!el.contains(range.commonAncestorContainer))return;range.deleteContents();const node=document.createTextNode(text);range.insertNode(node);range.setStartAfter(node);range.collapse(true);selection.removeAllRanges();selection.addRange(range);this.saveEdits()}})});this.restoreEdits();
+    this.scale();window.addEventListener('resize',()=>this.scale());
+    this.prev.addEventListener('click',()=>this.showSlide(this.currentSlide-1));this.next.addEventListener('click',()=>this.showSlide(this.currentSlide+1));
+    document.getElementById('fullscreen').addEventListener('click',()=>this.fullscreen());document.getElementById('helpToggle').addEventListener('click',()=>this.toggleHelp());
+    document.addEventListener('keydown',e=>this.key(e));window.addEventListener('hashchange',()=>this.fromHash());
+    document.addEventListener('wheel',e=>{if(this.editing||e.ctrlKey||Math.abs(e.deltaY)<25)return;const t=Date.now();if(t-this.lastWheel<700)return;this.lastWheel=t;this.showSlide(this.currentSlide+Math.sign(e.deltaY))},{passive:true});
+    document.addEventListener('touchstart',e=>{if(e.touches.length===1)this.touch={x:e.touches[0].clientX,y:e.touches[0].clientY};else this.touch=null},{passive:true});
+    document.addEventListener('touchend',e=>{if(!this.touch||this.editing)return;const dx=e.changedTouches[0].clientX-this.touch.x,dy=e.changedTouches[0].clientY-this.touch.y;this.touch=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.4)this.showSlide(this.currentSlide+(dx<0?1:-1))},{passive:true});
+    this.editButton.addEventListener('click',()=>this.toggleEdit());document.getElementById('saveFile').addEventListener('click',()=>this.exportFile());
+    const hotzone=document.getElementById('editHotzone');let timeout;for(const el of [hotzone,this.editButton]){el.addEventListener('mouseenter',()=>{clearTimeout(timeout);this.editButton.classList.add('show')});el.addEventListener('mouseleave',()=>{timeout=setTimeout(()=>{if(!this.editing)this.editButton.classList.remove('show')},400)})}hotzone.addEventListener('click',()=>this.toggleEdit());
+    this.fromHash();
+  }
+  scale(){const s=Math.min(innerWidth/1920,innerHeight/1080);this.stage.style.transform=`translate(${(innerWidth-1920*s)/2}px,${(innerHeight-1080*s)/2}px) scale(${s})`}
+  fromHash(){const match=location.hash.match(/^#slide-(\d+)$/);this.showSlide(match?Number(match[1])-1:0)}
+  showSlide(index){if(this.editing)return;this.currentSlide=Math.max(0,Math.min(index,this.slides.length-1));this.slides.forEach((el,i)=>{const active=i===this.currentSlide;el.classList.toggle('active',active);el.classList.toggle('visible',active);el.setAttribute('aria-hidden',String(!active));el.inert=!active});this.prev.disabled=this.currentSlide===0;this.next.disabled=this.currentSlide===this.slides.length-1;this.counter.textContent=`${this.currentSlide+1} / ${this.slides.length}`;document.getElementById('progress').style.width=`${(this.currentSlide+1)/this.slides.length*100}%`;document.getElementById('announcement').textContent=`第 ${this.currentSlide+1} 頁，共 ${this.slides.length} 頁。${this.slides[this.currentSlide].querySelector('h1,h2').textContent}`;try{history.replaceState(null,'',`#slide-${this.currentSlide+1}`)}catch{}}
+  key(e){if(e.ctrlKey||e.metaKey||e.altKey)return;const target=e.target;if(target.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))return;if(e.key==='Escape'){this.toggleHelp(false);return}if(e.key.toLowerCase()==='e'){e.preventDefault();this.toggleEdit();return}if(this.editing)return;if(e.key.toLowerCase()==='f'){e.preventDefault();this.fullscreen();return}if(e.key==='?'||e.key.toLowerCase()==='h'){this.toggleHelp();return}if(['ArrowRight','ArrowDown','PageDown',' '].includes(e.key)){if(e.key===' '&&target.tagName==='BUTTON')return;e.preventDefault();this.showSlide(this.currentSlide+1)}if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();this.showSlide(this.currentSlide-1)}if(e.key==='Home'){e.preventDefault();this.showSlide(0)}if(e.key==='End'){e.preventDefault();this.showSlide(this.slides.length-1)}}
+  async fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else this.toggleHelp(true)}catch{this.toggleHelp(true)}}
+  toggleHelp(value){const help=document.getElementById('help');help.hidden=value===undefined?!help.hidden:!value;document.getElementById('helpToggle').setAttribute('aria-expanded',String(!help.hidden))}
+  /* === 選用文字編輯：僅儲存文字，不執行貼入的 HTML === */
+  toggleEdit(){this.editing=!this.editing;document.body.classList.toggle('editing',this.editing);this.editButton.classList.toggle('active',this.editing);this.editButton.textContent=this.editing?'完成編輯':'編輯文字';this.texts.forEach(el=>{el.contentEditable=String(this.editing)});this.prev.disabled=this.editing||this.currentSlide===0;this.next.disabled=this.editing||this.currentSlide===this.slides.length-1;if(!this.editing){this.saveEdits();this.showSlide(this.currentSlide)}}
+  saveEdits(){try{localStorage.setItem(this.storageKey,JSON.stringify(this.texts.map(el=>el.innerText)))}catch{}}
+  restoreEdits(){try{const edits=JSON.parse(localStorage.getItem(this.storageKey)||'null');if(Array.isArray(edits)&&edits.length===this.texts.length)edits.forEach((text,i)=>{if(typeof text==='string'&&text!==this.texts[i].innerText){this.texts[i].textContent=text;this.texts[i].style.whiteSpace='pre-line'}})}catch{}}
+  exportFile(){const clone=document.documentElement.cloneNode(true);clone.querySelector('body').classList.remove('editing');clone.querySelectorAll('[data-edit]').forEach(el=>{el.removeAttribute('contenteditable');el.style.whiteSpace='pre-line';el.textContent=el.innerText||el.textContent});clone.querySelectorAll('.slide').forEach((el,i)=>{el.classList.toggle('active',i===0);el.classList.toggle('visible',i===0);el.removeAttribute('inert');el.removeAttribute('aria-hidden')});clone.querySelector('.edit-toggle').classList.remove('active','show');clone.querySelector('.edit-toggle').textContent='編輯文字';const blob=new Blob(['<!DOCTYPE html>\n'+clone.outerHTML],{type:'text/html;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='SmartLine-Ops_面試簡報.html';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}
+}
+new SlidePresentation();
+</script>
+</body>
+</html>

@@ -1,5 +1,9 @@
 # SmartLine-Ops｜API 實作契約與本機驗證
 
+[返回專案介紹](../README.md) · [文件索引](README.md) · [帳戶與權限摘要](../README.md#使用者帳戶與權限)
+
+> 閱讀順序：先看共通與領域契約，再依日期套用後續增量；歷史本機驗證不代表現行版本已通過。維修正文／原因介面的最新要求依 [現場 UX 改版計畫](ui-ux/FIELD_UX_REDESIGN_PLAN.md)，舊原因相容欄位與歷史資料保留，不再作為新維修的獨立輸入、衍生或確認流程。
+
 ## 2026-12-05 LLM 主導 RAG／MCP 查詢改版
 保留既有 quickRead() 精確唯讀路徑；其餘自然語言查詢由 Gemini 自主選工具及參數，經 JSON TOOL_CALL 有界迴圈執行真實私有 MCP tools/list/call 或本地 search_knowledge；移除固定預取及一般 Java 文字分類。新增 list_maintenance_records、list_alarm_history、get_maintenance_workflow，擴充 list_maintenance_incidents 分頁/總數/條件，修正相似案例 query 搜尋。原 REST 回覆、寫入授權、正式確認、安全及 UI 不變。僅必要靜態與編譯檢查；未做真實模型及 API 運行驗證。詳細規格：[LLM_DRIVEN_MCP_REDESIGN.md](LLM_DRIVEN_MCP_REDESIGN.md)。
 

@@ -1,4 +1,14 @@
-# SmartLine-Ops｜部署計畫（尚未執行）
+# SmartLine-Ops｜部署與維運
+
+[返回專案介紹](../README.md) · [文件索引](README.md) · [實作狀態](IMPLEMENTATION_STATUS.md)
+
+## 已保存的環境紀錄（2026-12-05）
+
+依 [實作狀態](IMPLEMENTATION_STATUS.md)的「登入品牌 favicon 與 CX33 更新」紀錄，線上入口為 [https://159.69.186.207:9443/](https://159.69.186.207:9443/)，Web 映像為 `5b07d0a25a50d1e6164fffe4709bfeb3080ec917`，Backend／Industrial 保持 `cfe917a`。該次核對包含首頁、favicon、CSRF API 與 Nginx 設定，不代表完整角色流程、Gemini、語音或 E2E 通過。本次文件整理未重新連線主機，亦未核對憑證續期及備份排程。
+
+下方保留的是較早部署計畫與範本，其 80／443 設計及「尚未部署」敘述屬當時基準，不代表目前 9443 環境；不得直接以範本覆寫既有主機設定。後續變更仍需使用者當次明確授權。
+
+## 原部署計畫與操作基準
 
 > 2026-12-05 Fluid Workspace 整合基準 `b39d9c5`，由 `feature/maintenance-workflow-refinement` 整合至 `main`（使用者明確授權）。[CI 47500158028](https://github.com/liujiawei-tw/smartline-ops/actions/runs/47500158028)：migration-history PASS；verify FAIL（100 項後端測試，1 failure、1 error）；browser-acceptance FAIL（已記錄 262 筆 PASS 檢查，正式紀錄確認等待回應逾時）；publish-images SKIPPED。第五階段尚未完整通過，正式部署未執行。 舊正式部署 gate 仍有效。CI 產出 image 不代表已部署；本輪 API 調整需要以同一已驗收 commit 的 Web/Backend 映像配套更新，禁止混用新舊寫入契約。
 

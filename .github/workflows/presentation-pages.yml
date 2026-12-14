@@ -1,0 +1,55 @@
+name: Publish interview presentation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/presentations/smartline-ops-interview.html'
+      - '.github/workflows/presentation-pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Prepare presentation
+        shell: bash
+        run: |
+          # 僅發布簡報，不將其他專案文件或程式碼放入網站。
+          set -euo pipefail
+          mkdir -p _site
+          test -s docs/presentations/smartline-ops-interview.html
+          cp docs/presentations/smartline-ops-interview.html _site/index.html
+          touch _site/.nojekyll
+
+      - name: Upload presentation
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
